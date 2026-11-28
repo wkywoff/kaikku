@@ -538,6 +538,7 @@
   }
   .volume {
     flex: 0 1 112px;
+    width: 112px;
     min-width: 48px;
     display: flex;
   }
