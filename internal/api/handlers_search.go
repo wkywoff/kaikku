@@ -46,11 +46,53 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	tracks, artists, albums := cloneTracks(found.tracks), slices.Clone(found.artists), cloneAlbums(found.albums)
 	s.enrichLater(s.Deezer.EnrichContributorsCached(tracks))
 	s.overlayFor(artistPtrs(artists), albumPtrs(albums), tracks)
-	tracks = append(append([]deezer.Track{}, own.tracks...), visibleTracks(r, tracks)...)
-	artists = append(append([]deezer.Artist{}, own.artists...), artists...)
-	albums = append(append([]deezer.Album{}, visibleAlbums(r, own.albums)...), visibleAlbums(r, albums)...)
+	tracks = mergeOwn(q, own.tracks, visibleTracks(r, tracks), func(t deezer.Track) []string { return []string{t.Title, t.Artist} })
+	artists = mergeOwn(q, own.artists, artists, func(a deezer.Artist) []string { return []string{a.Name} })
+	albums = mergeOwn(q, visibleAlbums(r, own.albums), visibleAlbums(r, albums), func(a deezer.Album) []string { return []string{a.Title, a.ArtistName} })
 	writeJSON(w, http.StatusOK, map[string]any{"tracks": tracks, "artists": artists, "albums": albums,
 		"users": s.searchPeople(currentUser(r), q)})
+}
+
+const ownFirstMinRunes = 3
+
+func mergeOwn[T any](q string, own, found []T, names func(T) []string) []T {
+	var first, rest []T
+	for _, x := range own {
+		if namedBy(q, names(x)...) {
+			first = append(first, x)
+		} else {
+			rest = append(rest, x)
+		}
+	}
+	return append(append(append(make([]T, 0, len(own)+len(found)), first...), found...), rest...)
+}
+
+func namedBy(q string, names ...string) bool {
+	lq := strings.Join(strings.Fields(strings.ToLower(q)), " ")
+	if lq == "" {
+		return false
+	}
+	long := len([]rune(lq)) >= ownFirstMinRunes
+	for _, combo := range nameCombos(names) {
+		if combo == lq || long && (strings.HasPrefix(combo, lq) || strings.Contains(combo, " "+lq)) {
+			return true
+		}
+	}
+	return false
+}
+
+func nameCombos(names []string) []string {
+	var parts []string
+	for _, n := range names {
+		if n = strings.Join(strings.Fields(strings.ToLower(n)), " "); n != "" {
+			parts = append(parts, n)
+		}
+	}
+	combos := slices.Clone(parts)
+	if len(parts) == 2 {
+		combos = append(combos, parts[0]+" "+parts[1], parts[1]+" "+parts[0])
+	}
+	return combos
 }
 
 type searchResult struct {

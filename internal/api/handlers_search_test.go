@@ -254,3 +254,73 @@ func TestSearch_EmptyListsNotNull(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedBy(t *testing.T) {
+	for _, c := range []struct {
+		q     string
+		names []string
+		want  bool
+	}{
+		{"a", []string{"Anna"}, false},
+		{"a", []string{"A"}, true},
+		{"ann", []string{"Anna"}, true},
+		{"nna", []string{"Anna"}, false},
+		{"bel", []string{"Anna Bell"}, true},
+		{"  OWN   ep ", []string{"Own EP"}, true},
+		{"own artist own", []string{"Own EP", "Own Artist"}, true},
+		{"first own", []string{"First", "Own Artist"}, true},
+		{"irst", []string{"First", "Own Artist"}, false},
+		{"", []string{""}, false},
+	} {
+		if got := namedBy(c.q, c.names...); got != c.want {
+			t.Errorf("namedBy(%q, %q) = %v, want %v", c.q, c.names, got, c.want)
+		}
+	}
+}
+
+func TestSearch_OwnUploadsFirstOnlyWhenNamed(t *testing.T) {
+	db, router, admin, srv := newTestServer(t)
+	stranger := invitedUser(t, router, admin, "searcher")
+	pub := seedOwnRelease(t, db, "", false)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":41,"title":"Alright","duration":100,"artist":{"id":5,"name":"Adele"},"album":{"id":6,"title":"Ad"}}],"total":1}`))
+	})
+	mux.HandleFunc("/search/artist", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":5,"name":"Adele"}],"total":1}`))
+	})
+	mux.HandleFunc("/search/album", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":6,"title":"Ad","artist":{"id":5,"name":"Adele"}}],"total":1}`))
+	})
+	dz := httptest.NewServer(mux)
+	defer dz.Close()
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+
+	var found struct {
+		Tracks  []struct{ ID string }
+		Albums  []struct{ ID string }
+		Artists []struct{ ID string }
+	}
+	first := func(q string) (track, album, artist string) {
+		t.Helper()
+		found.Tracks, found.Albums, found.Artists = nil, nil, nil
+		json.Unmarshal(call(t, router, "GET", "/api/search?q="+url.QueryEscape(q), stranger, "", http.StatusOK), &found)
+		if len(found.Tracks) == 0 || len(found.Albums) == 0 || len(found.Artists) == 0 {
+			t.Fatalf("search %q: %+v", q, found)
+		}
+		return found.Tracks[0].ID, found.Albums[0].ID, found.Artists[0].ID
+	}
+
+	if track, album, artist := first("t"); track != "41" || album != "6" || artist != "5" {
+		t.Errorf("a loose match put uploads first: track %s album %s artist %s", track, album, artist)
+	}
+	if !slices.ContainsFunc(found.Artists, func(a struct{ ID string }) bool { return a.ID == pub.artist }) {
+		t.Errorf("a loose match dropped the upload: %+v", found.Artists)
+	}
+	if _, album, artist := first("own"); album != pub.album || artist != pub.artist {
+		t.Errorf("a named upload is not first: album %s artist %s", album, artist)
+	}
+	if track, _, _ := first("first"); track != pub.tracks[0] {
+		t.Errorf("a named upload track is not first: %s", track)
+	}
+}
