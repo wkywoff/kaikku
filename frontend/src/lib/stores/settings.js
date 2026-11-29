@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   trackView: 'list',
   pageTint: 'full',
   animatedBg: true,
+  idleMode: 'cover',
   playerTint: 'plate',
   autoplay: false,
 };
@@ -32,6 +33,7 @@ export function sanitize(s) {
     trackView: s.trackView === 'compact' ? 'compact' : 'list',
     pageTint: s.pageTint === 'header' ? 'header' : 'full',
     animatedBg: s.animatedBg !== false,
+    idleMode: ['all', 'cover', 'off'].includes(s.idleMode) ? s.idleMode : 'cover',
     playerTint: ['full', 'plate', 'off'].includes(s.playerTint) ? s.playerTint : 'plate',
     autoplay: !!s.autoplay,
   };

@@ -227,7 +227,8 @@
     const done = MORPHS[e.animationName];
     if (done) lyricsMorph = { ...lyricsMorph, [done]: STILL };
   }
-  $: canIdle = !!track && !showQueue && !$contextMenu;
+  $: idleMode = $settings.idleMode;
+  $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && !(lyricsShown && idleMode === 'cover');
   $: (canIdle, restartIdle());
 
   function restartIdle() {

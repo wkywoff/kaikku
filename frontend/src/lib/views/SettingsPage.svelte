@@ -21,6 +21,7 @@
 
   pageTint().none();
 
+  const hasMouse = matchMedia('(hover: hover) and (pointer: fine)').matches;
   let version = '';
   api.health().then((h) => (version = /^\d/.test(h.version) ? `v${h.version}` : h.version)).catch(() => {});
 
@@ -209,6 +210,15 @@
       </div>
       <Switch checked={$settings.animatedBg} label={$t('settings.animatedBg')} on:click={() => settings.set('animatedBg', !$settings.animatedBg)} />
     </div>
+    {#if hasMouse}
+      <div class="row">
+        <div class="label">
+          <span>{$t('settings.idleMode')}</span>
+          <small>{$t('settings.idleModeHint')}</small>
+        </div>
+        <Segmented options={['all', 'cover', 'off'].map((v) => [v, $t(`settings.idleMode.${v}`)])} value={$settings.idleMode} label={$t('settings.idleMode')} on:change={(e) => settings.set('idleMode', e.detail)} />
+      </div>
+    {/if}
     <div class="row">
       <div class="label">
         <span>{$t('settings.playerTint')}</span>
