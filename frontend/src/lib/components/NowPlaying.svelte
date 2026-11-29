@@ -200,20 +200,41 @@
 
   const IDLE_AFTER = 3500;
   const IDLE_EDGE = 48;
+  const IDLE_THUMB = 88;
+  const IDLE_THUMB_GAP = 20;
+  const IDLE_TEXT_GAP = 40;
+  const IDLE_FADE_MS = 600;
+  const IDLE_LINE_INSET = 8;
+  const IDLE_LYRICS_SHARE = 0.8;
+  const IDLE_LYRICS_GROW = 0.76;
+  const LYRICS_ACTIVE_AT = 0.22;
   const mouseDesktop = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 901px)');
   let npEl;
   let artEl;
   let metaEl;
+  let lyricsEl;
   let idle = false;
   let idleTimer = 0;
-  let artShift = { x: 0, y: 0 };
-  let metaShift = { x: 0, y: 0 };
-  $: canIdle = !!track && !side && !$contextMenu;
+  let wideTimer = 0;
+  let metaWide = false;
+  let artShift = { x: 0, y: 0, s: 1 };
+  let metaShift = { x: 0, y: 0, w: 0 };
+  let lyricsBox = { x: 0, y: 0, w: 0, h: 0 };
+  const STILL = { x: 0, y: 0, s: 1 };
+  let lyricsMorph = { grow: STILL, shrink: STILL };
+  const MORPHS = { 'np-lyrics-grow': 'grow', 'np-lyrics-shrink': 'shrink' };
+  function settleMorph(e) {
+    const done = MORPHS[e.animationName];
+    if (done) lyricsMorph = { ...lyricsMorph, [done]: STILL };
+  }
+  $: canIdle = !!track && !showQueue && !$contextMenu;
   $: (canIdle, restartIdle());
 
   function restartIdle() {
     idle = false;
+    metaWide = false;
     clearTimeout(idleTimer);
+    clearTimeout(wideTimer);
     if (canIdle && mouseDesktop.matches) idleTimer = setTimeout(enterIdle, IDLE_AFTER);
   }
   function enterIdle() {
@@ -221,12 +242,49 @@
     const box = npEl.getBoundingClientRect();
     const art = artEl.getBoundingClientRect();
     const meta = metaEl.getBoundingClientRect();
+    if (lyricsShown && lyricsEl) lyricsIdleLayout(box, art, meta, lyricsEl.getBoundingClientRect());
+    else coverIdleLayout(box, art, meta);
+    idle = true;
+    wideTimer = setTimeout(() => (metaWide = true), IDLE_FADE_MS);
+  }
+  function coverIdleLayout(box, art, meta) {
     artShift = {
       x: box.left + box.width / 2 - (art.left + art.width / 2),
       y: box.top + box.height / 2 - (art.top + art.height / 2),
+      s: 1,
     };
-    metaShift = { x: box.left + IDLE_EDGE - meta.left, y: box.bottom - IDLE_EDGE - meta.bottom };
-    idle = true;
+    const metaLeft = box.left + IDLE_EDGE;
+    const artLeft = box.left + box.width / 2 - art.width / 2;
+    metaShift = { x: metaLeft - meta.left, y: box.bottom - IDLE_EDGE - meta.bottom, w: Math.max(meta.width, artLeft - IDLE_TEXT_GAP - metaLeft) };
+  }
+  function lyricsMorphBetween(column, page) {
+    const columnActive = column.top + column.height * LYRICS_ACTIVE_AT;
+    const pageActive = page.top + page.height * LYRICS_ACTIVE_AT;
+    const s = IDLE_LYRICS_GROW;
+    return {
+      grow: { x: column.left - page.left, y: columnActive - page.top - s * page.height * LYRICS_ACTIVE_AT, s },
+      shrink: { x: page.left - column.left, y: pageActive - column.top - (column.height * LYRICS_ACTIVE_AT) / s, s: 1 / s },
+    };
+  }
+  function lyricsIdleLayout(box, art, meta, lyrics) {
+    const thumbTop = box.bottom - IDLE_EDGE - IDLE_THUMB;
+    artShift = { x: box.left + IDLE_EDGE - art.left, y: thumbTop - art.top, s: IDLE_THUMB / art.width };
+    const metaLeft = box.left + IDLE_EDGE + IDLE_THUMB + IDLE_THUMB_GAP;
+    const lyricsTop = box.top + IDLE_EDGE;
+    const textMargin = metaLeft - box.left;
+    const lyricsLeft = metaLeft - IDLE_LINE_INSET;
+    lyricsBox = {
+      x: lyricsLeft - lyrics.left,
+      y: lyricsTop - lyrics.top,
+      w: Math.min(box.width - 2 * textMargin, box.width * IDLE_LYRICS_SHARE) + 2 * IDLE_LINE_INSET,
+      h: thumbTop - IDLE_THUMB_GAP - lyricsTop,
+    };
+    lyricsMorph = lyricsMorphBetween(lyrics, { left: lyricsLeft, top: lyricsTop, height: lyricsBox.h });
+    metaShift = {
+      x: metaLeft - meta.left,
+      y: thumbTop + IDLE_THUMB / 2 - (meta.top + meta.height / 2),
+      w: Math.max(meta.width, box.left + box.width / 2 - metaLeft),
+    };
   }
   function onActivity(e) {
     if (e.type === 'pointermove' && (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY))) return;
@@ -264,6 +322,7 @@
       window.removeEventListener('keydown', wake, true);
       window.removeEventListener('click', onClickCapture, true);
       clearTimeout(idleTimer);
+      clearTimeout(wideTimer);
       for (const type of activity) window.removeEventListener(type, onActivity, { capture: true });
       document.removeEventListener('fullscreenchange', onFsChange);
       window.removeEventListener('keydown', onKey, true);
@@ -273,7 +332,7 @@
   });
 </script>
 
-<div class="np-shell" class:idle use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
+<div class="np-shell" class:idle class:meta-wide={metaWide} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
   <MeshBackground cover={track?.coverUrl || null} animated={$settings.animatedBg && !dragging && s.isPlaying} />
   <div class="now-playing" class:dock-hidden={dockHidden} bind:this={npEl}>
     <div class="top">
@@ -285,7 +344,7 @@
 
     {#if track}
       <div class="body" class:with-side={side} class:queue-mode={showQueue} style="--dock-h: {dockH}px">
-        <div class="art" bind:this={artEl} style="--idle-x: {artShift.x}px; --idle-y: {artShift.y}px">
+        <div class="art" bind:this={artEl} style="--idle-x: {artShift.x}px; --idle-y: {artShift.y}px; --idle-s: {artShift.s}">
           <div
             class="art-slide"
             use:swipeTrack={{
@@ -313,7 +372,7 @@
 
         <div class="panel">
           <div class="title-row">
-            <div class="meta" bind:this={metaEl} style="--idle-x: {metaShift.x}px; --idle-y: {metaShift.y}px">
+            <div class="meta" bind:this={metaEl} style="--idle-x: {metaShift.x}px; --idle-y: {metaShift.y}px; --idle-w: {metaShift.w}px">
               {#if track.albumHref}
                 <a class="title" href={track.albumHref} use:link use:marquee={track.title} on:click={close} title={track.title}><span>{track.title}</span></a>
               {:else}
@@ -356,7 +415,7 @@
         </div>
 
         {#if lyricsShown}
-          <div class="side-col lyrics-col">
+          <div class="side-col lyrics-col" bind:this={lyricsEl} on:animationend={settleMorph} style="--idle-x: {lyricsBox.x}px; --idle-y: {lyricsBox.y}px; --idle-w: {lyricsBox.w}px; --idle-h: {lyricsBox.h}px; --grow-x: {lyricsMorph.grow.x}px; --grow-y: {lyricsMorph.grow.y}px; --grow-s: {lyricsMorph.grow.s}; --shrink-x: {lyricsMorph.shrink.x}px; --shrink-y: {lyricsMorph.shrink.y}px; --shrink-s: {lyricsMorph.shrink.s}">
             {#key track.deezerId}<LyricsView deezerId={track.deezerId} />{/key}
           </div>
         {:else if showQueue}
@@ -659,10 +718,18 @@
   }
 
   @media (min-width: 901px) {
+    .np-shell {
+      --idle-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
     .art,
     .meta {
-      --idle-ease: cubic-bezier(0.22, 1, 0.36, 1);
       transition: transform 0.9s var(--idle-ease);
+    }
+    .art {
+      transform-origin: 0 0;
+      transition:
+        transform 0.9s var(--idle-ease),
+        border-radius 0.9s var(--idle-ease);
     }
     .top,
     .dock,
@@ -674,8 +741,58 @@
     }
     .idle .art,
     .idle .meta {
-      transform: translate(var(--idle-x), var(--idle-y));
       transition-duration: 1.4s;
+    }
+    .idle .meta {
+      transform: translate(var(--idle-x), var(--idle-y));
+    }
+    .idle .art {
+      transform: translate(var(--idle-x), var(--idle-y)) scale(var(--idle-s));
+      border-radius: calc(8px / var(--idle-s));
+    }
+    .lyrics-col {
+      position: relative;
+    }
+    .lyrics-col :global(.lyrics) {
+      transform-origin: 0 0;
+      animation: np-lyrics-shrink 0.9s var(--idle-ease);
+    }
+    .idle .lyrics-col :global(.lyrics) {
+      position: absolute;
+      left: var(--idle-x);
+      top: var(--idle-y);
+      width: var(--idle-w);
+      height: var(--idle-h);
+      animation: np-lyrics-grow 1.4s var(--idle-ease);
+    }
+    .idle .lyrics-col :global(.line) {
+      font-size: clamp(32px, 3.4vw, 64px);
+      text-wrap: balance;
+    }
+    .idle .lyrics-col :global(.static .line) {
+      font-size: clamp(26px, 2.6vw, 44px);
+    }
+    .idle .lyrics-col :global(.line:hover) {
+      background: none;
+    }
+    .idle .lyrics-col :global(.lyrics:not(.static) .line:hover) {
+      filter: blur(calc(var(--d) * 0.5px));
+    }
+    @keyframes -global-np-lyrics-grow {
+      from {
+        opacity: 0.3;
+        transform: translate(var(--grow-x), var(--grow-y)) scale(var(--grow-s));
+      }
+    }
+    @keyframes -global-np-lyrics-shrink {
+      from {
+        opacity: 0.3;
+        transform: translate(var(--shrink-x), var(--shrink-y)) scale(var(--shrink-s));
+      }
+    }
+    .meta-wide .meta {
+      flex: none;
+      width: var(--idle-w);
     }
     .idle .top,
     .idle .dock,
@@ -698,6 +815,10 @@
     .idle .art,
     .idle .meta {
       transition-duration: 0s;
+    }
+    .lyrics-col :global(.lyrics),
+    .idle .lyrics-col :global(.lyrics) {
+      animation: none;
     }
   }
 
