@@ -209,6 +209,10 @@
   const IDLE_LYRICS_SHARE = 0.8;
   const IDLE_LYRICS_GROW = 0.76;
   const LYRICS_ACTIVE_AT = 0.22;
+  const IDLE_RETRY_MS = 400;
+  const COVER_VH = 0.56;
+  const COVER_VW = 0.42;
+  const COVER_TITLE = { min: 24, vw: 0.03, max: 40 };
   const mouseDesktop = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 901px)');
   let npEl;
   let artEl;
@@ -221,7 +225,7 @@
   let titleHidden = false;
   let swapTimer = 0;
   let artShift = { x: 0, y: 0, s: 1 };
-  let metaShift = { x: 0, y: 0, w: 0 };
+  let metaShift = { x: 0, y: 0, w: 0, s: 1 };
   let lyricsBox = { x: 0, y: 0, w: 0, h: 0 };
   const STILL = { x: 0, y: 0, s: 1 };
   let lyricsMorph = { grow: STILL, shrink: STILL };
@@ -232,49 +236,116 @@
   }
   $: idleMode = $settings.idleMode;
   let lyricsState = 'loading';
-  $: lyricsIdle = idleMode === 'all' && lyricsState === 'ready';
-  $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && (!lyricsShown || lyricsIdle);
+  let idleLayout = null;
+  let wideDue = false;
+  let pendingSwap = null;
+  let metaNaturalWidth = 0;
+  $: wantedLayout = idleLayoutFor(lyricsShown, lyricsState, idleMode);
+  $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && wantedLayout !== null;
   $: (canIdle, restartIdle());
+  $: if (idle) followLayout(wantedLayout);
 
+  function idleLayoutFor(lyricsOn, state, mode) {
+    if (!lyricsOn || state === 'none' || state === 'error') return 'cover';
+    if (state === 'loading') return 'pending';
+    return mode === 'all' ? 'lyrics' : null;
+  }
   function swapTitle(wide) {
     clearTimeout(swapTimer);
     titleHidden = true;
+    pendingSwap = wide ? 'wide' : 'narrow';
     swapTimer = setTimeout(() => {
       metaWide = wide;
       titleHidden = false;
+      pendingSwap = null;
     }, TITLE_SWAP_MS);
   }
   function restartIdle() {
     idle = false;
+    wideDue = false;
     clearTimeout(idleTimer);
     clearTimeout(wideTimer);
     if (metaWide) {
-      if (!titleHidden) swapTitle(false);
+      if (pendingSwap !== 'narrow') swapTitle(false);
     } else {
       clearTimeout(swapTimer);
+      pendingSwap = null;
       titleHidden = false;
     }
     if (canIdle && mouseDesktop.matches) idleTimer = setTimeout(enterIdle, IDLE_AFTER);
   }
   function enterIdle() {
     if (!npEl || !artEl || !metaEl) return;
-    const box = npEl.getBoundingClientRect();
-    const art = artEl.getBoundingClientRect();
-    const meta = metaEl.getBoundingClientRect();
-    if (lyricsShown && lyricsEl) lyricsIdleLayout(box, art, meta, lyricsEl.getBoundingClientRect());
-    else coverIdleLayout(box, art, meta);
+    if (wantedLayout === 'pending') {
+      idleTimer = setTimeout(enterIdle, IDLE_RETRY_MS);
+      return;
+    }
+    if (!metaWide) metaNaturalWidth = metaEl.offsetWidth;
+    applyLayout(wantedLayout);
     idle = true;
-    wideTimer = setTimeout(() => swapTitle(true), IDLE_FADE_MS);
+    wideTimer = setTimeout(() => {
+      wideDue = true;
+      swapTitle(true);
+    }, IDLE_FADE_MS);
+  }
+  function followLayout(layout) {
+    if (layout === 'pending' || layout === null || layout === idleLayout) return;
+    clearTimeout(swapTimer);
+    titleHidden = true;
+    pendingSwap = 'layout';
+    swapTimer = setTimeout(() => {
+      applyLayout(layout);
+      if (wideDue) metaWide = true;
+      titleHidden = false;
+      pendingSwap = null;
+    }, TITLE_SWAP_MS);
+  }
+  function applyLayout(layout) {
+    const box = npEl.getBoundingClientRect();
+    const art = restingRect(artEl);
+    const meta = restingRect(metaEl);
+    if (layout === 'lyrics' && lyricsEl) {
+      lyricsIdleLayout(box, art, meta, restingRect(lyricsEl));
+      idleLayout = 'lyrics';
+    } else {
+      coverIdleLayout(box, art, meta);
+      idleLayout = 'cover';
+    }
+  }
+  function restingRect(el) {
+    const box = npEl.getBoundingClientRect();
+    let left = box.left - npEl.scrollLeft;
+    let top = box.top - npEl.scrollTop;
+    for (let e = el; e && e !== npEl; e = e.offsetParent) {
+      left += e.offsetLeft;
+      top += e.offsetTop;
+    }
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    return { left, top, width, height, right: left + width, bottom: top + height };
   }
   function coverIdleLayout(box, art, meta) {
+    const size = Math.min(window.innerHeight * COVER_VH, window.innerWidth * COVER_VW);
+    const artLeft = box.left + (box.width - size) / 2;
     artShift = {
-      x: box.left + box.width / 2 - (art.left + art.width / 2),
-      y: box.top + box.height / 2 - (art.top + art.height / 2),
-      s: 1,
+      x: artLeft - art.left,
+      y: box.top + (box.height - size) / 2 - art.top,
+      s: Math.abs(size - art.width) < 1 ? 1 : size / art.width,
     };
     const metaLeft = box.left + IDLE_EDGE;
-    const artLeft = box.left + box.width / 2 - art.width / 2;
-    metaShift = { x: metaLeft - meta.left, y: box.bottom - IDLE_EDGE - meta.bottom, w: Math.max(meta.width, artLeft - IDLE_TEXT_GAP - metaLeft) };
+    const s = coverTitleScale();
+    const room = artLeft - IDLE_TEXT_GAP - metaLeft;
+    metaShift = {
+      x: metaLeft - meta.left,
+      y: box.bottom - IDLE_EDGE - meta.bottom,
+      w: s === 1 ? Math.max(metaNaturalWidth, room) : room / s,
+      s,
+    };
+  }
+  function coverTitleScale() {
+    const coverSize = Math.min(COVER_TITLE.max, Math.max(COVER_TITLE.min, window.innerWidth * COVER_TITLE.vw));
+    const size = parseFloat(getComputedStyle(metaEl.querySelector('.title')).fontSize);
+    return !size || Math.abs(coverSize - size) < 0.5 ? 1 : coverSize / size;
   }
   function lyricsMorphBetween(column, page) {
     const columnActive = column.top + column.height * LYRICS_ACTIVE_AT;
@@ -302,7 +373,8 @@
     metaShift = {
       x: metaLeft - meta.left,
       y: thumbTop + IDLE_THUMB / 2 - (meta.top + meta.height / 2),
-      w: Math.max(meta.width, box.left + box.width / 2 - metaLeft),
+      w: Math.max(metaNaturalWidth, box.left + box.width / 2 - metaLeft),
+      s: 1,
     };
   }
   function onActivity(e) {
@@ -352,7 +424,7 @@
   });
 </script>
 
-<div class="np-shell" class:idle class:meta-wide={metaWide} class:title-hidden={titleHidden} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
+<div class="np-shell" class:idle class:idle-lyrics={idle && idleLayout === 'lyrics'} class:idle-cover={idle && idleLayout === 'cover'} class:meta-wide={metaWide} class:title-hidden={titleHidden} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
   <MeshBackground cover={track?.coverUrl || null} animated={$settings.animatedBg && !dragging && s.isPlaying} />
   <div class="now-playing" class:dock-hidden={dockHidden} bind:this={npEl}>
     <div class="top">
@@ -392,7 +464,7 @@
 
         <div class="panel">
           <div class="title-row">
-            <div class="meta" bind:this={metaEl} style="--idle-x: {metaShift.x}px; --idle-y: {metaShift.y}px; --idle-w: {metaShift.w}px">
+            <div class="meta" bind:this={metaEl} style="--idle-x: {metaShift.x}px; --idle-y: {metaShift.y}px; --idle-w: {metaShift.w}px; --idle-s: {metaShift.s}">
               {#if track.albumHref}
                 <a class="title" href={track.albumHref} use:link use:marquee={track.title} on:click={close} title={track.title}><span>{track.title}</span></a>
               {:else}
@@ -763,8 +835,11 @@
     .idle .meta {
       transition-duration: 1.4s;
     }
+    .meta {
+      transform-origin: 0 100%;
+    }
     .idle .meta {
-      transform: translate(var(--idle-x), var(--idle-y));
+      transform: translate(var(--idle-x), var(--idle-y)) scale(var(--idle-s));
     }
     .idle .art {
       transform: translate(var(--idle-x), var(--idle-y)) scale(var(--idle-s));
@@ -772,12 +847,16 @@
     }
     .lyrics-col {
       position: relative;
+      transition: opacity 0.4s ease;
+    }
+    .idle-cover .lyrics-col {
+      opacity: 0;
     }
     .lyrics-col :global(.lyrics) {
       transform-origin: 0 0;
       animation: np-lyrics-shrink 0.9s var(--idle-ease);
     }
-    .idle .lyrics-col :global(.lyrics) {
+    .idle-lyrics .lyrics-col :global(.lyrics) {
       position: absolute;
       left: var(--idle-x);
       top: var(--idle-y);
@@ -785,11 +864,11 @@
       height: var(--idle-h);
       animation: np-lyrics-grow 1.4s var(--idle-ease);
     }
-    .idle .lyrics-col :global(.line) {
+    .idle-lyrics .lyrics-col :global(.line) {
       font-size: clamp(32px, 3.4vw, 64px);
       text-wrap: balance;
     }
-    .idle .lyrics-col :global(.static .line) {
+    .idle-lyrics .lyrics-col :global(.static .line) {
       font-size: clamp(26px, 2.6vw, 44px);
     }
     .idle .lyrics-col :global(.line:hover) {
@@ -845,7 +924,7 @@
       transition-duration: 0s;
     }
     .lyrics-col :global(.lyrics),
-    .idle .lyrics-col :global(.lyrics) {
+    .idle-lyrics .lyrics-col :global(.lyrics) {
       animation: none;
     }
   }
