@@ -14,8 +14,7 @@
   import { t } from '../i18n.js';
 
   export let deezerId = null;
-
-  let state = 'loading';
+  export let state = 'loading';
   let lyrics = null;
   let box;
   let active = -1;

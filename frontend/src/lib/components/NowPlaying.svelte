@@ -228,7 +228,9 @@
     if (done) lyricsMorph = { ...lyricsMorph, [done]: STILL };
   }
   $: idleMode = $settings.idleMode;
-  $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && !(lyricsShown && idleMode === 'cover');
+  let lyricsState = 'loading';
+  $: lyricsIdle = idleMode === 'all' && lyricsState === 'ready';
+  $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && (!lyricsShown || lyricsIdle);
   $: (canIdle, restartIdle());
 
   function restartIdle() {
@@ -417,7 +419,7 @@
 
         {#if lyricsShown}
           <div class="side-col lyrics-col" bind:this={lyricsEl} on:animationend={settleMorph} style="--idle-x: {lyricsBox.x}px; --idle-y: {lyricsBox.y}px; --idle-w: {lyricsBox.w}px; --idle-h: {lyricsBox.h}px; --grow-x: {lyricsMorph.grow.x}px; --grow-y: {lyricsMorph.grow.y}px; --grow-s: {lyricsMorph.grow.s}; --shrink-x: {lyricsMorph.shrink.x}px; --shrink-y: {lyricsMorph.shrink.y}px; --shrink-s: {lyricsMorph.shrink.s}">
-            {#key track.deezerId}<LyricsView deezerId={track.deezerId} />{/key}
+            {#key track.deezerId}<LyricsView deezerId={track.deezerId} bind:state={lyricsState} />{/key}
           </div>
         {:else if showQueue}
           <div class="side-col queue-col"><QueueView /></div>
