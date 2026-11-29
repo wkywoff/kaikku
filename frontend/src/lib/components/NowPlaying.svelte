@@ -204,6 +204,7 @@
   const IDLE_THUMB_GAP = 20;
   const IDLE_TEXT_GAP = 40;
   const IDLE_FADE_MS = 600;
+  const TITLE_SWAP_MS = 220;
   const IDLE_LINE_INSET = 8;
   const IDLE_LYRICS_SHARE = 0.8;
   const IDLE_LYRICS_GROW = 0.76;
@@ -217,6 +218,8 @@
   let idleTimer = 0;
   let wideTimer = 0;
   let metaWide = false;
+  let titleHidden = false;
+  let swapTimer = 0;
   let artShift = { x: 0, y: 0, s: 1 };
   let metaShift = { x: 0, y: 0, w: 0 };
   let lyricsBox = { x: 0, y: 0, w: 0, h: 0 };
@@ -233,11 +236,24 @@
   $: canIdle = !!track && !showQueue && !$contextMenu && idleMode !== 'off' && (!lyricsShown || lyricsIdle);
   $: (canIdle, restartIdle());
 
+  function swapTitle(wide) {
+    clearTimeout(swapTimer);
+    titleHidden = true;
+    swapTimer = setTimeout(() => {
+      metaWide = wide;
+      titleHidden = false;
+    }, TITLE_SWAP_MS);
+  }
   function restartIdle() {
     idle = false;
-    metaWide = false;
     clearTimeout(idleTimer);
     clearTimeout(wideTimer);
+    if (metaWide) {
+      if (!titleHidden) swapTitle(false);
+    } else {
+      clearTimeout(swapTimer);
+      titleHidden = false;
+    }
     if (canIdle && mouseDesktop.matches) idleTimer = setTimeout(enterIdle, IDLE_AFTER);
   }
   function enterIdle() {
@@ -248,7 +264,7 @@
     if (lyricsShown && lyricsEl) lyricsIdleLayout(box, art, meta, lyricsEl.getBoundingClientRect());
     else coverIdleLayout(box, art, meta);
     idle = true;
-    wideTimer = setTimeout(() => (metaWide = true), IDLE_FADE_MS);
+    wideTimer = setTimeout(() => swapTitle(true), IDLE_FADE_MS);
   }
   function coverIdleLayout(box, art, meta) {
     artShift = {
@@ -326,6 +342,7 @@
       window.removeEventListener('click', onClickCapture, true);
       clearTimeout(idleTimer);
       clearTimeout(wideTimer);
+      clearTimeout(swapTimer);
       for (const type of activity) window.removeEventListener(type, onActivity, { capture: true });
       document.removeEventListener('fullscreenchange', onFsChange);
       window.removeEventListener('keydown', onKey, true);
@@ -335,7 +352,7 @@
   });
 </script>
 
-<div class="np-shell" class:idle class:meta-wide={metaWide} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
+<div class="np-shell" class:idle class:meta-wide={metaWide} class:title-hidden={titleHidden} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
   <MeshBackground cover={track?.coverUrl || null} animated={$settings.animatedBg && !dragging && s.isPlaying} />
   <div class="now-playing" class:dock-hidden={dockHidden} bind:this={npEl}>
     <div class="top">
@@ -797,10 +814,18 @@
       flex: none;
       width: var(--idle-w);
     }
+    .meta > * {
+      transition: opacity 0.22s ease;
+    }
+    .title-hidden .meta > * {
+      opacity: 0;
+    }
     .idle .top,
     .idle .dock,
     .idle .title-row :global(.like),
-    .idle .title-row .more {
+    .idle .title-row .more,
+    .meta-wide .title-row :global(.like),
+    .meta-wide .title-row .more {
       opacity: 0;
       visibility: hidden;
       transition:
