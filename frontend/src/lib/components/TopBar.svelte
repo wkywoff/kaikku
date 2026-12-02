@@ -5,6 +5,7 @@
   import Library from '@lucide/svelte/icons/library';
   import SearchField from './SearchField.svelte';
   import AccountMenu from './AccountMenu.svelte';
+  import Logo from './Logo.svelte';
   import { t } from '../i18n.js';
 
   let searchField;
@@ -26,10 +27,7 @@
 
 <header class="topbar">
   <a class="brand" href={paths.home()} use:link aria-label="kaikku">
-    <svg class="mark" viewBox="0 0 100 100" width="32" height="32" aria-hidden="true">
-      <path d="M30 0 H70 C88 0 100 12 100 30 V70 C100 88 88 100 70 100 H30 C12 100 0 88 0 70 V30 C0 12 12 0 30 0 Z" fill="#FF4D2E" />
-      <path d="M30 22 V78 M34 50 C45.3 51.9 51.9 47.2 54 36 C56.1 24.8 62.7 20.1 74 22 M34 50 C45.3 48.1 51.9 52.8 54 64 C56.1 75.2 62.7 79.9 74 78" fill="none" stroke="#141414" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
+    <Logo />
     <span class="brand-name">kaikku</span>
   </a>
 
