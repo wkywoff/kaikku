@@ -87,3 +87,7 @@ export function wrappedSeasonYear(now = new Date()) {
   if (now.getMonth() === 0 && now.getDate() <= 15) return y - 1;
   return null;
 }
+
+export function wrappedYearChoices(years, shown) {
+  return [...new Set([...years, shown])].sort((a, b) => a - b);
+}

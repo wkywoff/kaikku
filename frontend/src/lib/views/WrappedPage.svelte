@@ -8,7 +8,7 @@
   import { refresh, playRows, playAlbum } from '../library.js';
   import { createPlaylist } from '../stores/collection.js';
   import { rowFromDeezerTrack } from '../rows.js';
-  import { plural, longDate } from '../format.js';
+  import { plural, longDate, wrappedSeasonYear, wrappedYearChoices } from '../format.js';
   import { num, word, count, WRAPPED_TINT } from '../wrappedText.js';
   import { albumMenuItems } from '../cardMenu.js';
   import TrackList from '../components/TrackList.svelte';
@@ -30,7 +30,7 @@
 
   pageTint().color(WRAPPED_TINT);
 
-  $: load($navStore.year);
+  $: load($navStore.year || wrappedSeasonYear() || '');
   let seq = 0;
   async function load(year) {
     const my = ++seq;
@@ -50,6 +50,7 @@
   $: maxMonth = Math.max(1, ...(data?.months || [0]));
   $: maxHour = Math.max(1, ...(data?.hours || [0]));
   $: bestMonth = data ? data.months.indexOf(Math.max(...data.months)) : -1;
+  $: yearChoices = data ? wrappedYearChoices(data.years, data.year) : [];
   $: partial = !!data?.since && data.since > `${data.year}-01-15`;
 
   let perRow = 2;
@@ -101,8 +102,8 @@
     <p class="error-text">{error}</p>
   {:else if data}
     <PageHead title={$t('wrapped.heading', { year: data.year })}>
-      {#if data.years.length > 1}
-        {#each data.years as y}
+      {#if yearChoices.length > 1}
+        {#each yearChoices as y}
           <a class="pill" class:active={y === data.year} href={paths.wrapped(y)} use:link>{y}</a>
         {/each}
       {/if}

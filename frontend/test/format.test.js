@@ -15,6 +15,7 @@ import {
   recordCategory,
   recordTypeLabel,
   wrappedSeasonYear,
+  wrappedYearChoices,
 } from '../src/lib/format.js';
 
 test('russian plurals', () => {
@@ -98,4 +99,11 @@ test('wrappedSeasonYear: Wrapped on the home page only from 1 December to 15 Jan
   assert.equal(wrappedSeasonYear(new Date(2027, 0, 15, 22)), 2026);
   assert.equal(wrappedSeasonYear(new Date(2027, 0, 16)), null);
   assert.equal(wrappedSeasonYear(new Date(2026, 6, 10)), null);
+});
+
+test('wrappedYearChoices: the shown year is offered even without plays', () => {
+  assert.deepEqual(wrappedYearChoices([2026], 2027), [2026, 2027]);
+  assert.deepEqual(wrappedYearChoices([2025, 2026], 2026), [2025, 2026]);
+  assert.deepEqual(wrappedYearChoices([2026], 2025), [2025, 2026]);
+  assert.deepEqual(wrappedYearChoices([], 2026), [2026]);
 });
