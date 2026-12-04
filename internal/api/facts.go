@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"kaikku/internal/deezer"
 	"kaikku/internal/musicbrainz"
 	"kaikku/internal/safe"
 )
@@ -398,6 +398,7 @@ func (s *Server) factsBatch(ctx context.Context) bool {
 		       SELECT 1 FROM artist_facts f WHERE f.deezer_id = x.id
 		          AND f.checked_at > now() - CASE WHEN f.mbid IS NULL THEN interval '14 days' ELSE interval '60 days' END)
 		 GROUP BY id
+		 ORDER BY random()
 		 LIMIT $1`, factsBatch)
 	if err != nil {
 		log.Printf("artist facts: %v", err)
@@ -423,18 +424,27 @@ func (s *Server) factsBatch(ctx context.Context) bool {
 		err := s.fetchFacts(cctx, a.id, a.name)
 		cancel()
 		s.factsLoading.Delete(a.id)
-		if musicBrainzBusy(err) {
-			log.Printf("artist facts: %v (next pass later)", err)
-			return false
+		if goneFromDeezer(err) {
+			s.rememberNoFacts(a.id)
+			continue
 		}
 		if err != nil {
-			log.Printf("artist facts: %s (%s): %v", a.id, a.name, err)
+			log.Printf("artist facts: %s (%s): %v (next pass later)", a.id, a.name, err)
+			return false
 		}
 	}
 	return len(todo) == factsBatch
 }
 
-func musicBrainzBusy(err error) bool {
-	var se *musicbrainz.StatusError
-	return errors.As(err, &se) && (se.Code == http.StatusServiceUnavailable || se.Code == http.StatusTooManyRequests)
+func (s *Server) rememberNoFacts(id string) {
+	if _, err := s.DB.Exec(
+		`INSERT INTO artist_facts (deezer_id) VALUES ($1)
+		 ON CONFLICT (deezer_id) DO UPDATE SET checked_at = now()`, id); err != nil {
+		log.Printf("facts of %s: %v", id, err)
+	}
+}
+
+func goneFromDeezer(err error) bool {
+	var apiErr *deezer.APIError
+	return errors.As(err, &apiErr) && apiErr.NotFound()
 }

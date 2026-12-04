@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,9 +25,10 @@ const (
 )
 
 type fakeMusicBrainz struct {
-	url     string
-	lookups atomic.Int32
-	busy    atomic.Bool
+	url      string
+	lookups  atomic.Int32
+	requests atomic.Int32
+	busy     atomic.Bool
 }
 
 func newFakeMusicBrainz(t *testing.T) *fakeMusicBrainz {
@@ -47,10 +50,6 @@ func newFakeMusicBrainz(t *testing.T) *fakeMusicBrainz {
 		w.Write([]byte(`{"release-groups":[{"title":"Unrelated"}]}`))
 	})
 	mux.HandleFunc("/artist/"+mbTestArtist, func(w http.ResponseWriter, r *http.Request) {
-		if f.busy.Load() {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
 		f.lookups.Add(1)
 		fmt.Fprintf(w, `{"id":%q,"name":"Test Artist","type":"Person","country":"AU",
 			"area":{"id":%q,"name":"Sydney"},"begin-area":null,"life-span":{"begin":"2000-05-16","end":null},
@@ -74,7 +73,14 @@ func newFakeMusicBrainz(t *testing.T) *fakeMusicBrainz {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.requests.Add(1)
+		if f.busy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	return f
@@ -204,14 +210,48 @@ func TestArtistFacts_BatchReplacesOldTags(t *testing.T) {
 func TestArtistFacts_BusyMusicBrainzSavesNothing(t *testing.T) {
 	_, _, f := newBioTestServer(t)
 	f.mb.busy.Store(true)
-	err := f.srv.fetchFacts(context.Background(), "1", "Test Artist")
-	if !musicBrainzBusy(err) {
+	var se *musicbrainz.StatusError
+	if err := f.srv.fetchFacts(context.Background(), "1", "Test Artist"); !errors.As(err, &se) || se.Code != http.StatusServiceUnavailable {
 		t.Fatalf("err = %v", err)
 	}
 	var n int
 	f.srv.DB.QueryRow(`SELECT count(*) FROM artist_facts`).Scan(&n)
 	if n != 0 {
 		t.Fatal("a failed lookup is not remembered")
+	}
+}
+
+func TestArtistFacts_BatchStopsWhenMusicBrainzIsDown(t *testing.T) {
+	_, _, f := newBioTestServer(t)
+	db := f.srv.DB
+	db.Exec(`INSERT INTO artist_tags (deezer_id, tags, name) VALUES ('1', '[]', 'Test Artist'), ('2', '[]', 'Other Artist')`)
+	f.mb.busy.Store(true)
+	if full := f.srv.factsBatch(context.Background()); full {
+		t.Fatal("a stopped batch is not full")
+	}
+	if n := f.mb.requests.Load(); n != 4 {
+		t.Fatalf("%d requests, want one lookup tried 4 times and nothing after it", n)
+	}
+	var n int
+	db.QueryRow(`SELECT count(*) FROM artist_facts`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d artists remembered during an outage", n)
+	}
+}
+
+func TestArtistFacts_ArtistGoneFromDeezer(t *testing.T) {
+	_, _, f := newBioTestServer(t)
+	db := f.srv.DB
+	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
+	}))
+	t.Cleanup(dz.Close)
+	f.srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+	db.Exec(`INSERT INTO artist_tags (deezer_id, tags, name) VALUES ('404404', '[]', 'Gone')`)
+	f.srv.factsBatch(context.Background())
+	var mbid sql.NullString
+	if err := db.QueryRow(`SELECT mbid FROM artist_facts WHERE deezer_id = '404404'`).Scan(&mbid); err != nil || mbid.Valid {
+		t.Fatalf("gone artist: %v %v", mbid, err)
 	}
 }
 
