@@ -21,6 +21,7 @@ import (
 	"kaikku/internal/deezer"
 	"kaikku/internal/lastfm"
 	"kaikku/internal/media"
+	"kaikku/internal/musicbrainz"
 	"kaikku/internal/ytdlp"
 )
 
@@ -85,6 +86,7 @@ func main() {
 		StorageDir:       storageDir,
 		Streams:          streams,
 		Lastfm:           lastfm.New(os.Getenv("LASTFM_API_KEY"), os.Getenv("LASTFM_API_SECRET")),
+		MusicBrainz:      loadMusicBrainz(),
 		FrontendIndex:    os.Getenv("FRONTEND_INDEX"),
 		PublicURL:        os.Getenv("MEDIA_BASE_URL"),
 		UploadQuotaBytes: uploadQuota,
@@ -110,7 +112,7 @@ func main() {
 	defer stop()
 	dz.WatchRegions(ctx)
 	srv.StartLastfm(ctx)
-	srv.StartTagger(ctx)
+	srv.StartArtistFacts(ctx)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -128,6 +130,13 @@ func main() {
 	}
 	<-stopped
 	log.Printf("stopped")
+}
+
+func loadMusicBrainz() *musicbrainz.Client {
+	if os.Getenv("MUSICBRAINZ") == "off" {
+		return nil
+	}
+	return musicbrainz.New()
 }
 
 func loadStreamHub() (*api.StreamHub, error) {

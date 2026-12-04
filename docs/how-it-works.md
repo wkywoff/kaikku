@@ -11,7 +11,7 @@ API ──────────── PostgreSQL ─────────�
  ├─ Deezer catalogue + admin edits        ├─ yt-dlp: find and download
  ├─ streams tracks not downloaded yet     └─ ffmpeg: remux, measure loudness
  ├─ Deezer images via /api/img
- ├─ lyrics, Last.fm
+ ├─ lyrics, Last.fm scrobbling, MusicBrainz
  └─ Subsonic API for apps
 ```
 
@@ -43,6 +43,15 @@ instead of showing empty pages. Single albums, tracklists, artists and tracks
 are still served to a closed IP, so they fall back to it. Changes are logged as
 `deezer: direct is closed`. The worker only looks up single tracks, so it stays
 on the direct IP.
+
+Genres and facts about an artist (where they come from, when they were born
+or formed) come from MusicBrainz, one request a second. A Deezer artist is
+matched by the ISRCs of their top tracks, or else by name, and only when one
+of their MusicBrainz release groups has the title of a Deezer release: no
+genres is better than a namesake's. Artists people play, like or follow are
+checked in the background every 15 minutes and again after 60 days (14 if
+MusicBrainz didn't have them, `artist_facts`); an artist page opened before
+that asks for its own artist. Genres an admin types in stay.
 
 ## Downloads
 

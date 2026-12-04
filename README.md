@@ -55,6 +55,8 @@ app, or use any Subsonic app.
   updated daily.
 - Genre pages, search across the catalogue, a year in music in December
   and January.
+- Artist pages show genres, where the artist comes from and when they were
+  born or formed, from MusicBrainz.
 
 **Friends**
 - Profiles with public playlists. Follow each other to become friends.
@@ -152,8 +154,7 @@ yt-dlp updates itself every day; YouTube breaks old versions often.
 - **Last.fm**: create an app at
   [last.fm/api/account/create](https://www.last.fm/api/account/create)
   (callback `<your site>/lastfm`) and set `LASTFM_API_KEY` and
-  `LASTFM_API_SECRET`. This turns on scrobbling, genres and genre pages,
-  genre mixes and artist bios from Last.fm.
+  `LASTFM_API_SECRET`. This turns on scrobbling.
 - **A second IP for Deezer**: Deezer limits requests per IP. With many
   listeners, set `DEEZER_PROXY` to a SOCKS5 proxy such as Cloudflare WARP.
   It is also required if Deezer doesn't serve your server's country

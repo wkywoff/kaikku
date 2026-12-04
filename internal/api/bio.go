@@ -53,20 +53,21 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 	if isLocalID(id) {
 		owner = s.bioOwner(id)
 	}
-	var tags []artistTag
-	var tagsCustom bool
-	tagsDone := make(chan struct{})
-	go func() {
-		defer close(tagsDone)
-		guard("artist tags", func() error { tags, tagsCustom = s.artistTags(r.Context(), id); return nil })
-	}()
-	bio := s.artistBio(r.Context(), id, bioLang(r))
-	<-tagsDone
+	lang := bioLang(r)
+	facts, known := s.storedFacts(id, lang)
+	if !known {
+		s.loadFactsSoon(id)
+		facts, known = s.storedFacts(id, lang)
+	}
+	tags, tagsCustom := s.artistTags(id)
+	bio := s.artistBio(r.Context(), id, lang)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"text": bio.Text, "source": bio.Source, "url": bio.URL,
-		"editable":    v.editable(owner),
-		"tags":        tagNames(tags),
-		"tags_custom": tagsCustom,
+		"editable":      v.editable(owner),
+		"tags":          tagNames(tags),
+		"tags_custom":   tagsCustom,
+		"facts":         facts,
+		"facts_pending": !known && s.MusicBrainz != nil && validDeezerID(id),
 	})
 }
 
@@ -108,41 +109,21 @@ func (s *Server) artistBio(ctx context.Context, id, lang string) artistBio {
 }
 
 func (s *Server) fetchBio(ctx context.Context, id, lang string) (artistBio, bool) {
+	none := artistBio{Source: "none"}
+	if s.DeezerSite == nil {
+		return none, true
+	}
 	ctx, cancel := context.WithTimeout(ctx, bioFetchTime)
 	defer cancel()
-	ok := true
-	var dz artistBio
-	if s.DeezerSite != nil {
-		text, err := s.DeezerSite.ArtistBio(ctx, id, lang)
-		if err != nil {
-			log.Printf("bio of %s: deezer: %v", id, err)
-			ok = false
-		}
-		dz = artistBio{Text: bioText(text), Source: "deezer", URL: "https://www.deezer.com/artist/" + id}
-		if dz.Text != "" && inLang(dz.Text, lang) {
-			return dz, ok
-		}
+	text, err := s.DeezerSite.ArtistBio(ctx, id, lang)
+	if err != nil {
+		log.Printf("bio of %s: deezer: %v", id, err)
+		return none, false
 	}
-	var lf artistBio
-	if s.Lastfm != nil {
-		if a, err := s.catalogArtist(id); err != nil {
-			ok = false
-		} else if text, link, err := s.Lastfm.ArtistBio(ctx, a.Name, lang); err != nil {
-			log.Printf("bio of %s: last.fm: %v", id, err)
-			ok = false
-		} else {
-			lf = artistBio{Text: bioText(text), Source: "lastfm", URL: link}
-		}
+	if text = bioText(text); text != "" {
+		return artistBio{Text: text, Source: "deezer", URL: "https://www.deezer.com/artist/" + id}, true
 	}
-	switch {
-	case lf.Text != "" && inLang(lf.Text, lang):
-		return lf, ok
-	case dz.Text != "":
-		return dz, ok
-	case lf.Text != "":
-		return lf, ok
-	}
-	return artistBio{Source: "none"}, ok
+	return none, true
 }
 
 func (s *Server) handlePutArtistBio(w http.ResponseWriter, r *http.Request) {
@@ -202,15 +183,13 @@ func (s *Server) bioEditor(w http.ResponseWriter, r *http.Request) (string, bool
 }
 
 var (
-	lastfmTail = regexp.MustCompile(`(?s)\s*<a href="https?://www\.last\.fm/[^"]*">[^<]*</a>\.?[^<]*$`)
-	bioBreak   = regexp.MustCompile(`(?i)<br\s*/?>`)
-	bioPara    = regexp.MustCompile(`(?i)</p\s*>`)
-	bioTag     = regexp.MustCompile(`<[^>]*>`)
-	bioBlank   = regexp.MustCompile(`\n{3,}`)
+	bioBreak = regexp.MustCompile(`(?i)<br\s*/?>`)
+	bioPara  = regexp.MustCompile(`(?i)</p\s*>`)
+	bioTag   = regexp.MustCompile(`<[^>]*>`)
+	bioBlank = regexp.MustCompile(`\n{3,}`)
 )
 
 func bioText(s string) string {
-	s = lastfmTail.ReplaceAllString(s, "")
 	s = bioBreak.ReplaceAllString(s, "\n")
 	s = bioPara.ReplaceAllString(s, "\n\n")
 	s = bioTag.ReplaceAllString(s, "")
@@ -228,20 +207,4 @@ func normalizeBio(s string) string {
 		s = string([]rune(s)[:bioMaxRunes])
 	}
 	return s
-}
-
-func inLang(s, lang string) bool {
-	var cyr, lat int
-	for _, r := range s {
-		switch {
-		case unicode.Is(unicode.Cyrillic, r):
-			cyr++
-		case unicode.Is(unicode.Latin, r):
-			lat++
-		}
-	}
-	if lang == "ru" {
-		return cyr > lat
-	}
-	return lat > cyr
 }

@@ -131,48 +131,6 @@ func (c *Client) Love(ctx context.Context, sk string, t Track, on bool) error {
 	return c.call(ctx, method, url.Values{"sk": {sk}, "artist": {t.Artist}, "track": {t.Title}}, nil)
 }
 
-func (c *Client) ArtistBio(ctx context.Context, name, lang string) (bio, link string, err error) {
-	var r struct {
-		Artist struct {
-			URL string `json:"url"`
-			Bio struct {
-				Content string `json:"content"`
-			} `json:"bio"`
-		} `json:"artist"`
-	}
-	err = c.get(ctx, "artist.getInfo", url.Values{"artist": {name}, "lang": {lang}, "autocorrect": {"0"}}, &r)
-	var e *Error
-	if errors.As(err, &e) && e.Code == 6 {
-		return "", "", nil
-	}
-	if err != nil {
-		return "", "", err
-	}
-	return r.Artist.Bio.Content, r.Artist.URL, nil
-}
-
-type Tag struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-}
-
-func (c *Client) ArtistTopTags(ctx context.Context, name string) ([]Tag, error) {
-	var r struct {
-		TopTags struct {
-			Tag []Tag `json:"tag"`
-		} `json:"toptags"`
-	}
-	err := c.get(ctx, "artist.getTopTags", url.Values{"artist": {name}, "autocorrect": {"0"}}, &r)
-	var e *Error
-	if errors.As(err, &e) && e.Code == 6 {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return r.TopTags.Tag, nil
-}
-
 func (c *Client) sign(v url.Values) string {
 	keys := make([]string, 0, len(v))
 	for k := range v {
@@ -201,17 +159,6 @@ func (c *Client) call(ctx context.Context, method string, v url.Values, out any)
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return c.do(req, out)
-}
-
-func (c *Client) get(ctx context.Context, method string, v url.Values, out any) error {
-	v.Set("method", method)
-	v.Set("api_key", c.Key)
-	v.Set("format", "json")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.root()+"?"+v.Encode(), nil)
-	if err != nil {
-		return err
-	}
 	return c.do(req, out)
 }
 

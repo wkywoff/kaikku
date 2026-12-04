@@ -16,7 +16,8 @@ reads from the repository folder. Start from
 | Variable | Default | What it does |
 |---|---|---|
 | `MEDIA_BASE_URL` | `http://localhost:8080` | The site's public address, e.g. `https://music.example.com`, no trailing slash. Used for full links in link previews and for artwork in Subsonic apps. Tracks play without it. |
-| `LASTFM_API_KEY`, `LASTFM_API_SECRET` | off | A Last.fm app ([create one](https://www.last.fm/api/account/create), callback `<site>/lastfm`). Turns on scrobbling, genres and genre pages, genre mixes and Last.fm artist bios. |
+| `LASTFM_API_KEY`, `LASTFM_API_SECRET` | off | A Last.fm app ([create one](https://www.last.fm/api/account/create), callback `<site>/lastfm`). Turns on scrobbling. |
+| `MUSICBRAINZ` | on | `off` stops asking [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) for artists' genres, where they come from and when they were born or formed. Without it there are no genre pages or genre mixes, except for genres an admin typed in. |
 | `LRCRED_CONTACT` | off | Your email for [lrc.red](https://lrc.red/api), a lyrics source with word and syllable timing, backing vocals and duet voices, found by ISRC. Its terms ask apps to send a contact in the User-Agent and to credit lrc.red where its lyrics are shown (the lyrics view links to it). |
 | `AUDIO_KEEP_DAYS` | `3` | Days (1–14) to keep audio nobody plays. It's downloaded again on the next play; uploads and files an admin replaced are kept. |
 | `WORKER_CONCURRENCY` | `3` | Downloads at the same time. |

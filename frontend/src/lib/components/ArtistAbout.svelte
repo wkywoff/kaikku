@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { api } from '../api.js';
   import { artistBios as bioCache } from '../artistCache.js';
   import { t } from '../i18n.js';
@@ -6,13 +7,17 @@
   import { toast } from '../stores/toast.js';
   import Pencil from '@lucide/svelte/icons/pencil';
   import X from '@lucide/svelte/icons/x';
+  import MapPin from '@lucide/svelte/icons/map-pin';
+  import CalendarDays from '@lucide/svelte/icons/calendar-days';
   import SectionHead from './SectionHead.svelte';
   import { paths, link } from '../stores/nav.js';
   import { tagSlug } from '../mixes.js';
+  import { factLabels } from '../artistFacts.js';
 
   export let artistId;
 
   const MAX_TAGS = 5;
+  const FACTS_RETRY_MS = 6000;
 
   let bio = null;
   let expanded = false;
@@ -23,21 +28,31 @@
   $: load(artistId, $lang);
 
   let seq = 0;
-  async function load(id, l) {
+  let retry;
+  async function load(id, l, again = false) {
+    clearTimeout(retry);
     const my = ++seq;
     const key = `${id}:${l}`;
-    bio = bioCache.get(key) || null;
-    expanded = editing = editingTags = false;
+    if (!again) {
+      bio = bioCache.get(key) || null;
+      expanded = editing = editingTags = false;
+    }
     try {
       const b = await api.artistBio(id, l);
       bioCache.set(key, b);
-      if (my === seq) bio = b;
+      if (my !== seq) return;
+      bio = again ? { ...bio, facts: b.facts, facts_pending: b.facts_pending, tags: b.tags, tags_custom: b.tags_custom } : b;
+      if (b.facts_pending && !again) retry = setTimeout(() => load(id, l, true), FACTS_RETRY_MS);
     } catch {
     }
   }
 
+  onDestroy(() => clearTimeout(retry));
+
+  $: facts = factLabels(bio?.facts, $lang, $t);
+
   $: long = !!bio?.text && (bio.text.length > 420 || bio.text.split('\n').length > 4);
-  $: sourceName = bio?.source === 'lastfm' ? 'Last.fm' : bio?.source === 'deezer' ? 'Deezer' : '';
+  $: sourceName = bio?.source === 'deezer' ? 'Deezer' : '';
 
   function startEdit() {
     draft = bio?.text || '';
@@ -103,7 +118,7 @@
   }
 </script>
 
-{#if bio && (bio.text || bio.editable || bio.tags?.length)}
+{#if bio && (bio.text || bio.editable || bio.tags?.length || facts.length)}
   <section>
     <SectionHead title={$t('artist.about')}>
       <svelte:fragment slot="extra">
@@ -126,7 +141,7 @@
         </div>
       </form>
     {:else}
-      {#if bio.text || bio.tags?.length || editingTags}
+      {#if bio.text || bio.tags?.length || editingTags || facts.length}
         <div class="card">
           {#if bio.text}
             <p class="text" class:clamped={long && !expanded}>{bio.text}</p>
@@ -134,8 +149,15 @@
               <button class="text-btn more" on:click={() => (expanded = !expanded)}>{expanded ? $t('artist.bioLess') : $t('artist.bioMore')}</button>
             {/if}
           {/if}
+          {#if facts.length}
+            <ul class="tags facts" class:alone={!bio.text} aria-label={$t('artist.facts')}>
+              {#each facts as fact}
+                <li><span class="chip"><svelte:component this={fact.icon === 'place' ? MapPin : CalendarDays} size={13} aria-hidden="true" />{fact.text}</span></li>
+              {/each}
+            </ul>
+          {/if}
           {#if editingTags}
-            <form class="tag-edit" class:alone={!bio.text} on:submit|preventDefault={addTag}>
+            <form class="tag-edit" class:alone={!bio.text && !facts.length} on:submit|preventDefault={addTag}>
               <ul class="tags editing" aria-label={$t('artist.tags')}>
                 {#each tagDraft as tag, i (tag)}
                   <li>
@@ -155,7 +177,7 @@
               </div>
             </form>
           {:else if bio.tags?.length}
-            <ul class="tags" class:alone={!bio.text} aria-label={$t('artist.tags')}>
+            <ul class="tags" class:alone={!bio.text && !facts.length} aria-label={$t('artist.tags')}>
               {#each bio.tags as tag}<li><a class="chip" href={paths.genre(tagSlug(tag))} use:link>{tag}</a></li>{/each}
               {#if bio.editable}
                 <li><button class="edit-tags" title={$t('artist.tagsEdit')} aria-label={$t('artist.tagsEdit')} on:click={startTags}><Pencil size={13} /></button></li>
@@ -206,7 +228,7 @@
     .source:hover {
       text-decoration: underline;
     }
-    .tags .chip:hover {
+    .tags a.chip:hover {
       background: var(--bg-hover);
       color: var(--text);
     }
@@ -221,6 +243,15 @@
   }
   .tags.alone {
     margin-top: 0;
+  }
+  .facts + .tags {
+    margin-top: 8px;
+  }
+  .facts .chip {
+    gap: 5px;
+    max-width: 100%;
+    padding-left: 8px;
+    white-space: normal;
   }
   .adds {
     display: flex;

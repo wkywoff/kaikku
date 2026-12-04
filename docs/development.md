@@ -159,7 +159,8 @@ internal/deezer       Deezer client: rate limit, two egresses, cache
 internal/ytdlp        finding and downloading the recording, the "warm" helper
 internal/ingest       worker: download queue, audio, housekeeping
 internal/lyrics       lyrics sources and parsers
-internal/lastfm       Last.fm scrobbling, bios, tags
+internal/lastfm       Last.fm scrobbling
+internal/musicbrainz  MusicBrainz client: genres and facts about artists
 internal/media        signed links for nginx
 migrations/           NNNN_*.sql and migrate.sh, which applies them in order
 docker/               entrypoint, yt-dlp updates, nginx template, backups

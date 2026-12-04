@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"kaikku/internal/auth"
@@ -13,6 +14,7 @@ import (
 	"kaikku/internal/lastfm"
 	"kaikku/internal/lyrics"
 	"kaikku/internal/media"
+	"kaikku/internal/musicbrainz"
 )
 
 type Server struct {
@@ -30,6 +32,10 @@ type Server struct {
 
 	Lastfm     *lastfm.Client
 	lastfmWake chan struct{}
+
+	MusicBrainz  *musicbrainz.Client
+	placeNames   sync.Map
+	factsLoading sync.Map
 
 	FrontendIndex    string
 	UploadQuotaBytes uint64
