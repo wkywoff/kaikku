@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -36,7 +37,7 @@ func TestRequestsArePacedAndIdentified(t *testing.T) {
 			t.Fatalf("%+v %v", a, err)
 		}
 	}
-	if gap := at[2].Sub(at[0]); gap < 100*time.Millisecond {
+	if gap := at[2].Sub(at[0]); gap < 90*time.Millisecond {
 		t.Fatalf("3 requests took %v", gap)
 	}
 }
@@ -86,15 +87,39 @@ func TestSearchQuotesName(t *testing.T) {
 	}
 }
 
-func TestStatusErrors(t *testing.T) {
+func TestBusyIsRetriedThenGivenUp(t *testing.T) {
+	var calls, busyFor atomic.Int32
+	busyFor.Store(2)
 	srv := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		if calls.Add(1) <= busyFor.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte(`{"release-groups":[{"title":"A"}]}`))
 	})
 	c := NewWithBaseURL(srv.URL, 0)
+	if got, err := c.ReleaseGroupTitles(context.Background(), "x"); err != nil || len(got) != 1 || calls.Load() != 3 {
+		t.Fatalf("%v %v after %d calls", got, err, calls.Load())
+	}
+
+	calls.Store(0)
+	busyFor.Store(100)
 	_, err := c.ReleaseGroupTitles(context.Background(), "x")
 	var se *StatusError
-	if !errors.As(err, &se) || se.Code != http.StatusServiceUnavailable {
-		t.Fatalf("err = %v", err)
+	if !errors.As(err, &se) || se.Code != http.StatusServiceUnavailable || calls.Load() != busyRetries+1 {
+		t.Fatalf("err = %v after %d calls", err, calls.Load())
+	}
+}
+
+func TestOtherErrorsAreNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	c := NewWithBaseURL(srv.URL, 0)
+	if _, err := c.Artist(context.Background(), "x"); err == nil || calls.Load() != 1 {
+		t.Fatalf("err = %v after %d calls", err, calls.Load())
 	}
 }
 

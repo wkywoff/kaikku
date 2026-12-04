@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	apiRoot    = "https://musicbrainz.org/ws/2"
-	userAgent  = "kaikku (https://github.com/wkywoff/kaikku)"
-	requestGap = 1100 * time.Millisecond
-	maxBody    = 4 << 20
+	apiRoot       = "https://musicbrainz.org/ws/2"
+	userAgent     = "kaikku (https://github.com/wkywoff/kaikku)"
+	requestGap    = 1100 * time.Millisecond
+	busyRetries   = 3
+	busyPauseGaps = 3
+	maxBody       = 4 << 20
 )
 
 type Client struct {
@@ -65,12 +67,31 @@ func (c *Client) wait(ctx context.Context) error {
 	}
 }
 
+func (c *Client) backOff(pause time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if until := time.Now().Add(pause); until.After(c.next) {
+		c.next = until
+	}
+}
+
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+	q.Set("fmt", "json")
+	for attempt := 1; ; attempt++ {
+		err := c.getOnce(ctx, c.base+path+"?"+q.Encode(), out)
+		var se *StatusError
+		if !errors.As(err, &se) || se.Code != http.StatusServiceUnavailable || attempt > busyRetries {
+			return err
+		}
+		c.backOff(busyPauseGaps * c.gap * time.Duration(attempt))
+	}
+}
+
+func (c *Client) getOnce(ctx context.Context, target string, out any) error {
 	if err := c.wait(ctx); err != nil {
 		return err
 	}
-	q.Set("fmt", "json")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return err
 	}
