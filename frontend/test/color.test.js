@@ -128,6 +128,20 @@ test('mesh: four distinct colours, the player colour first, dark tints kept, nev
   for (const c of [...two.mesh, ...dark.mesh, ...one.mesh]) assert.ok(light(c) >= 13 && light(c) <= 42, c);
 });
 
+test('mesh of a flat dark cover stays its own hue and dark instead of turning pink', () => {
+  const hue = (c) => Number(c.match(/hsl\((\d+)/)[1]);
+  const sat = (c) => Number(c.match(/ (\d+)% /)[1]);
+  const light = (c) => Number(c.match(/(\d+)%\)$/)[1]);
+  const data = image([[68, 3, 57, 1024]]);
+  const plum = paletteFrom(pickColor(data), clusterColours(data));
+  assert.equal(new Set(plum.mesh).size, 4, plum.mesh.join());
+  for (const c of plum.mesh) {
+    assert.ok(Math.abs(hue(c) - 310) <= 5, c);
+    assert.ok(light(c) <= 34, c);
+    if (light(c) > 25) assert.ok(sat(c) <= 70, c);
+  }
+});
+
 test('hslToRgb reads the palette strings back', () => {
   assert.deepEqual(hslToRgb('hsl(0 100% 50%)'), { r: 255, g: 0, b: 0 });
   assert.deepEqual(hslToRgb('hsl(240 100% 25%)'), { r: 0, g: 0, b: 128 });

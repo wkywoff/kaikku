@@ -190,7 +190,7 @@ export function paletteFrom(rgb, clusters = []) {
     accentText: '#121212',
     header: grey ? hsl(0, 0, 0.33) : headerTone(h, clamp(s * 1.25, 0.55, 0.95), l),
     page: grey ? hsl(0, 0, 0.11) : hsl(h, clamp(s * 1.25, 0.55, 0.95), 0.18),
-    mesh: meshFrom(grey ? null : { h, s: clamp(s * 1.2, 0.55, 0.85), l: 0.36 }, clusters),
+    mesh: grey ? meshFrom(null, clusters) : meshFrom(meshMain(h, s, l), clusters, meshCeiling(l)),
   };
 }
 
@@ -217,18 +217,27 @@ function dominantTint(clusters) {
 
 const MESH_MIN_L = 0.13;
 const MESH_MAX_L = 0.42;
+const SINGLE_HUE_TURN = 0.2;
 
-function meshFrom(main, clusters) {
+function meshMain(h, s, coverL) {
+  const l = clamp(coverL + 0.12, 0.2, 0.36);
+  const lift = Math.max(0, l - coverL);
+  return { h, s: clamp(s * 1.2, 0.55, 0.85) - 1.5 * lift, l };
+}
+
+const meshCeiling = (coverL) => clamp(coverL + 0.2, 0.3, MESH_MAX_L);
+const hueGap = (a, b) => Math.abs(((a.h - b.h + 540) % 360) - 180);
+
+function meshFrom(main, clusters, maxL = MESH_MAX_L) {
   const picked = [];
   const norm = (c) => {
     const x = rgbToHsl(c);
     const col = tinted(c);
     return { h: col ? x.h : 0, s: col ? clamp(x.s * 1.3, 0.25, 0.8) : 0, l: clamp(x.l + 0.05, MESH_MIN_L, MESH_MAX_L) };
   };
-  const similar = (a, b) => {
-    const dh = Math.abs(((a.h - b.h + 540) % 360) - 180);
+  const similar = (a, b, minGap = 0.07) => {
     const bothGrey = a.s === 0 && b.s === 0;
-    return Math.abs(a.l - b.l) < 0.07 && (bothGrey || (a.s > 0 && b.s > 0 && dh < 25));
+    return Math.abs(a.l - b.l) < minGap && (bothGrey || (a.s > 0 && b.s > 0 && hueGap(a, b) < 25));
   };
   if (main) picked.push(main);
   const score = (c) => c.n * (0.4 + 6 * chroma(c));
@@ -246,19 +255,22 @@ function meshFrom(main, clusters) {
     [25, 0.06],
     [-25, -0.06],
   ];
+  const oneHue = picked.every((c) => !c.s || hueGap(c, picked[0]) < 25);
+  const turn = oneHue ? SINGLE_HUE_TURN : 1;
+  const minGap = oneHue ? 0.05 : 0.07;
   for (let i = 0; i < picked.length && picked.length < 4; i++) {
     const base = picked[i];
     for (const [dh, dl] of variants) {
       if (picked.length >= 4) break;
-      const x = { h: (base.h + (base.s ? dh : 0) + 360) % 360, s: base.s, l: clamp(base.l + dl, MESH_MIN_L, MESH_MAX_L) };
-      if (!picked.some((y) => similar(x, y))) picked.push(x);
+      const x = { h: (base.h + (base.s ? dh * turn : 0) + 360) % 360, s: base.s, l: clamp(base.l + dl, MESH_MIN_L, maxL) };
+      if (!picked.some((y) => similar(x, y, minGap))) picked.push(x);
     }
   }
   while (picked.length < 4) picked.push(picked[picked.length % 2]);
   const ls = picked.slice(0, 4).map((c) => c.l);
   if (Math.max(...ls) - Math.min(...ls) < 0.16) {
-    const mid = clamp(ls.reduce((a, b) => a + b, 0) / ls.length, MESH_MIN_L + 0.08, MESH_MAX_L - 0.1);
-    [0.1, -0.08, 0.03, -0.05].forEach((d, i) => (picked[i] = { ...picked[i], l: clamp(mid + d, MESH_MIN_L, MESH_MAX_L) }));
+    const mid = clamp(ls.reduce((a, b) => a + b, 0) / ls.length, MESH_MIN_L + 0.08, maxL - 0.1);
+    [0.1, -0.08, 0.03, -0.05].forEach((d, i) => (picked[i] = { ...picked[i], l: clamp(mid + d, MESH_MIN_L, maxL) }));
   }
   return picked.slice(0, 4).map((c) => hsl(c.h, c.s, c.l));
 }
