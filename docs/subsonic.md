@@ -21,7 +21,7 @@ logins are counted per username, as on the site.
 ## What apps see
 
 - **Library**: your liked songs, saved albums and followed artists.
-- **Search and artist pages**: the whole Deezer catalogue, plus uploaded
+- **Search and artist pages**: the whole Deezer catalog, plus uploaded
   releases.
 - **Playlists**: your own, those you collaborate on and your friends'
   public playlists.

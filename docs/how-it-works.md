@@ -8,7 +8,7 @@ Browser / app ──HTTP(S)──▶ nginx
                            └─ /media/        audio by signed link (secure_link, Range)
 
 API ──────────── PostgreSQL ──────────── worker
- ├─ Deezer catalogue + admin edits        ├─ yt-dlp: find and download
+ ├─ Deezer catalog + admin edits          ├─ yt-dlp: find and download
  ├─ streams tracks not downloaded yet     └─ ffmpeg: remux, measure loudness
  ├─ Deezer images via /api/img
  ├─ lyrics, Last.fm scrobbling, MusicBrainz
@@ -19,13 +19,13 @@ Two Go processes share one database: the **API** answers the site and the
 apps, the **worker** downloads audio. nginx serves the web app and the
 downloaded files.
 
-## Catalogue
+## Catalog
 
 Everything you browse (search, artists, albums, covers) comes from Deezer's
 public API, no key needed. Pages are built from Deezer's answers with the
 admin's edits on top (`internal/api/overlay.go`). Everything is keyed by
 Deezer ID, so namesakes never merge. Your own uploads get `k…` IDs and sit
-next to the catalogue.
+next to the catalog.
 
 Deezer allows 50 requests per 5 s per IP, shared by the API and the worker;
 `internal/deezer` keeps to its share. Subsonic apps and imports get their
@@ -88,7 +88,7 @@ same ISRC share one file.
 iOS Safari included, so it's only remuxed into `.m4a` (`+faststart`),
 never re-encoded. If it's missing, the audio is encoded to AAC 192k.
 Loudness is measured once and stored; the player uses it when volume
-normalisation is on (−14 LUFS).
+normalization is on (−14 LUFS).
 
 ## Picking the recording
 

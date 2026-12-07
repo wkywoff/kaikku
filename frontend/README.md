@@ -36,7 +36,7 @@ How it fits together:
 - **Player**: `src/lib/stores/player.js`, mounted in `App.svelte` outside
   the screens. Two `<audio>` elements go through `createMediaElementSource`
   → their own `GainNode` → a shared `destination`: crossfade or gapless,
-  volume and normalisation (`gain_db`). Not `decodeAudioData`: it keeps the
+  volume and normalization (`gain_db`). Not `decodeAudioData`: it keeps the
   whole track uncompressed in memory and crashes mobile tabs. On iOS audio
   plays straight from `<audio>` (`directAudio`), without Web Audio. The
   queue, the current track and the position survive a reload (localStorage);
@@ -73,7 +73,7 @@ How it fits together:
   edit buttons. Artists and songs are edited in `EditDialog.svelte`; a
   release, own or from Deezer, on one page (`views/ReleaseEditPage.svelte`,
   shared parts in `components/release/`).
-- **Colours**: pages and the player take the cover's colour
+- **Colors**: pages and the player take the cover's color
   (`src/lib/color.js`, `stores/theme.js`); Deezer images go through
   `/api/img` at the needed size (`src/lib/imageproxy.js`).
 - **Invites**: in the admin's account menu; the one-time link
@@ -83,7 +83,7 @@ How it fits together:
 
 `npm test`: `node:test` with fake `Audio`/`AudioContext` (jsdom has no Web
 Audio): queue, volume, crossfade and gapless, retry on error, saved queue,
-autoplay, history; routes, colours, formats. `npm run lint`: ESLint
+autoplay, history; routes, colors, formats. `npm run lint`: ESLint
 (`eslint.config.js`). See also [docs/development.md](../docs/development.md).
 
 ## Development

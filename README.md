@@ -13,7 +13,7 @@
 ![kaikku: home page](docs/screenshots/home.png)
 
 kaikku looks and works like the big streaming apps, but runs on your
-server. You search a huge catalogue (from Deezer), press play, and the
+server. You search a huge catalog (from Deezer), press play, and the
 track starts in a second or two: the audio is found on YouTube and saved to
 your server while you listen, so the next time it plays from your disk.
 Sign-up is by invite. Listen in the browser, install it on your phone as an
@@ -29,11 +29,11 @@ app, or use any Subsonic app.
 
 **Listening**
 - Any track plays right away, downloaded or not.
-- Crossfade (1–12 s) or gapless playback, volume normalisation.
+- Crossfade (1–12 s) or gapless playback, volume normalization.
 - Queue with drag-and-drop, shuffle, repeat, artist and song radio,
   autoplay of similar music when the queue ends.
 - Sleep timer, lock-screen controls and media keys.
-- Full-screen player in the cover's colours.
+- Full-screen player in the cover's colors.
 
 **Lyrics**
 - Synced lyrics, word by word where available, with backing vocals; tap a
@@ -53,7 +53,7 @@ app, or use any Subsonic app.
   "You might like", your friends' playlists.
 - Mixes made from your listening: On Repeat, Rediscover and genre mixes,
   updated daily.
-- Genre pages, search across the catalogue, a year in music in December
+- Genre pages, search across the catalog, a year in music in December
   and January.
 - Artist pages show genres, where the artist comes from and when they were
   born or formed, from MusicBrainz.
@@ -82,7 +82,7 @@ app, or use any Subsonic app.
 
 Works on phones (its own layout, gestures, installable as an app) and
 desktops, in English and Russian. Not supported: offline listening; on
-iPhone, crossfade and volume normalisation.
+iPhone, crossfade and volume normalization.
 
 <p align="center">
   <img src="docs/screenshots/album.png" width="49%" alt="Album page with the queue">

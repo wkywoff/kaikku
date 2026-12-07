@@ -109,7 +109,7 @@ func parseProbe(out []byte) (*UploadInfo, error) {
 		return nil, fmt.Errorf("unsupported format %q", p.Format.FormatName)
 	}
 	if p.Format.ProbeScore < minProbeScore {
-		return nil, fmt.Errorf("not recognised as %s (probe score %d)", info.Format, p.Format.ProbeScore)
+		return nil, fmt.Errorf("not recognized as %s (probe score %d)", info.Format, p.Format.ProbeScore)
 	}
 	info.Duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
 	tags := map[string]string{}
