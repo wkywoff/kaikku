@@ -8,10 +8,14 @@
   import { playRows, playAlbum, playingContext, isContext } from '../../library.js';
   import { sized } from '../../imageproxy.js';
   import { recordTypeLabel } from '../../format.js';
-  import { SCORES, place, unplace, tierOf, unplaced, updateTier, addTier, removeTier, moveTier, setScore, ratedCount } from '../../tierlist/model.js';
+  import { SCORES, place, unplace, tierOf, unplaced, updateTier, addTier, removeTier, moveTier, setScore, ratedCount, sharesOneCover } from '../../tierlist/model.js';
+  import { tierlistModel, tierlistBlob } from '../../tierlist/render.js';
+  import { me } from '../../stores/me.js';
   import PageHead from '../PageHead.svelte';
   import TierTile from './TierTile.svelte';
   import TierEditDialog from './TierEditDialog.svelte';
+  import ImageDialog from '../ImageDialog.svelte';
+  import Image from '@lucide/svelte/icons/image';
   import Disc3 from '@lucide/svelte/icons/disc-3';
   import Play from '@lucide/svelte/icons/play';
   import Pause from '@lucide/svelte/icons/pause';
@@ -31,7 +35,7 @@
   $: byId = new Map(draft.items.map((item) => [item.id, item]));
   $: pool = draft.system === 'scores' ? [] : unplaced(draft);
   $: rated = ratedCount(draft);
-  $: textOnly = draft.items.length > 1 && new Set(draft.items.map((item) => item.coverUrl || '')).size === 1;
+  $: textOnly = sharesOneCover(draft.items);
 
   $: playingNow = $isPlaying ? $nowPlaying : null;
   $: playingCtx = $isPlaying ? $playingContext : null;
@@ -66,6 +70,7 @@
   }
 
   let editing = null;
+  let picture = null;
 
   function tierMenu(e, tier, i) {
     openMenu(
@@ -132,6 +137,9 @@
 </script>
 
 <PageHead title={draft.title} intro={rated === draft.items.length ? $t('tier.allRated') : $t('tier.rated', { n: rated, total: draft.items.length })}>
+  <button class="pill primary" disabled={!rated} on:click={() => (picture = tierlistBlob(tierlistModel(draft, { username: $me?.username, lang: $lang })))}>
+    <Image size={16} /> {$t('tier.picture')}
+  </button>
   <button class="pill" on:click={() => dispatch('restart')}><RotateCcw size={16} /> {$t('tier.restart')}</button>
 </PageHead>
 
@@ -201,6 +209,10 @@
       </div>
     </section>
   {/if}
+{/if}
+
+{#if picture}
+  <ImageDialog title={$t('tier.picture')} image={picture} fileName="kaikku-tierlist.png" on:close={() => (picture = null)} />
 {/if}
 
 {#if editing}

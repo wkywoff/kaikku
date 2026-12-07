@@ -109,6 +109,10 @@ export function ratedCount(draft) {
   return draft.items.length - unplaced(draft).length;
 }
 
+export function sharesOneCover(items) {
+  return items.length > 1 && new Set(items.map((item) => item.coverUrl || '')).size === 1;
+}
+
 export function releaseYears(albums) {
   return [...new Set(albums.map((a) => yearOf(a.release_date)).filter(Boolean))].sort((a, b) => b - a);
 }

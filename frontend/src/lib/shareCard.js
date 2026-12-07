@@ -10,8 +10,8 @@ const TOP = 5;
 const U = CARD_W / 360;
 const PAD = 26;
 const INNER = 360 - PAD * 2;
-const DISPLAY = 'Unbounded, "Onest Variable", system-ui, sans-serif';
-const TEXT = '"Onest Variable", system-ui, sans-serif';
+export const DISPLAY = 'Unbounded, "Onest Variable", system-ui, sans-serif';
+export const TEXT = '"Onest Variable", system-ui, sans-serif';
 
 export function shareCardModel(data, { lang = 'ru', username = '' } = {}) {
   const tr = (key, params) => translate(lang, key, params);
@@ -56,7 +56,7 @@ export function fitText(text, maxWidth, measure) {
   return lo ? chars.slice(0, lo).join('').trimEnd() + '…' : '';
 }
 
-function loadImage(url) {
+export function loadImage(url) {
   if (!url) return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
@@ -67,7 +67,7 @@ function loadImage(url) {
   });
 }
 
-function roundedPath(ctx, x, y, w, h, r) {
+export function roundedPath(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -78,7 +78,7 @@ function roundedPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawArt(ctx, img, x, y, size, r) {
+export function drawArt(ctx, img, x, y, size, r) {
   ctx.save();
   roundedPath(ctx, x, y, size, size, r);
   ctx.clip();
@@ -93,7 +93,7 @@ function drawArt(ctx, img, x, y, size, r) {
   ctx.restore();
 }
 
-function drawMark(ctx, x, y, size) {
+export function drawMark(ctx, x, y, size) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size / 100, size / 100);
