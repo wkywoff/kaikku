@@ -26,7 +26,8 @@ test('sized picks the image size: Deezer by URL, downloaded covers via /api/cove
   assert.equal(sized('/media/covers/artists/b224ceb79c858a8557b7ef1575c1df55.jpg', 64), '/api/cover/64/covers/artists/b224ceb79c858a8557b7ef1575c1df55.jpg');
   assert.equal(sized('/media/covers/custom/76a15063f67fb553a762eb0fb4fafa74.jpg', 120), '/api/cover/200/covers/custom/76a15063f67fb553a762eb0fb4fafa74.jpg');
   assert.equal(sized('/media/covers/3007dedab68318ab6e68b09ca79f17f7.jpg', 1000), '/api/cover/640/covers/3007dedab68318ab6e68b09ca79f17f7.jpg');
-  assert.equal(sized(`/api/img/artist/${hash}/250x250-000000-80-0-0.jpg`, 120), `/api/img/artist/${hash}/120x120-000000-80-0-0.jpg`);
+  assert.equal(sized(`/api/img/artist/${hash}/250x250-000000-80-0-0.jpg`, 120), `/api/img/artist/${hash}/200x200-000000-80-0-0.jpg`);
+  assert.equal(sized(`/api/img/cover/${hash}/250x250-000000-80-0-0.jpg`, 2000), `/api/img/cover/${hash}/1000x1000-000000-80-0-0.jpg`);
   assert.equal(sized('blob:http://localhost/abc', 300), 'blob:http://localhost/abc');
   assert.equal(sized(null, 300), null);
 });
@@ -56,4 +57,16 @@ test('artworkFor gives the lock screen three sizes of the cover', async () => {
   const art = artworkFor('/media/covers/ab/cd.jpg');
   assert.deepEqual(art.map((a) => a.sizes), ['200x200', '300x300', '640x640']);
   assert.ok(art.every((a) => a.type === 'image/jpeg'));
+});
+
+test('image sizes match the ones the server cuts', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { LOCAL_COVER_SIZES, DEEZER_IMAGE_SIZES } = await import('../src/lib/imageproxy.js');
+  const serverSizes = async (file, name) => {
+    const src = await readFile(new URL(`../../internal/api/${file}`, import.meta.url), 'utf8');
+    const map = src.match(new RegExp(`var ${name} = map\\[[a-z]+\\]bool\\{([^}]*)\\}`))[1];
+    return [...map.matchAll(/"?(\d+)"?:\s*true/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  };
+  assert.deepEqual(await serverSizes('covers.go', 'coverSizes'), LOCAL_COVER_SIZES);
+  assert.deepEqual(await serverSizes('images.go', 'imageSizes'), DEEZER_IMAGE_SIZES);
 });

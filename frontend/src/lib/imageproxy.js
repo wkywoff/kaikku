@@ -15,13 +15,15 @@ const SIZED = /^(\/api\/img\/[a-z]+\/[0-9a-f]{32}\/)\d+x\d+-/;
 const LOCAL_COVER = /^\/media\/(covers\/.+\.jpg)$/;
 
 export const LOCAL_COVER_SIZES = [64, 200, 300, 320, 640];
+export const DEEZER_IMAGE_SIZES = [56, 64, 200, 250, 300, 320, 500, 640, 1000];
 
-const localCoverSize = (px) => LOCAL_COVER_SIZES.find((size) => size >= px) || LOCAL_COVER_SIZES[LOCAL_COVER_SIZES.length - 1];
+const fitSize = (sizes, px) => sizes.find((size) => size >= px) || sizes[sizes.length - 1];
 
 export function sized(url, px) {
   if (!url) return url;
-  if (LOCAL_COVER.test(url)) return url.replace(LOCAL_COVER, `/api/cover/${localCoverSize(px)}/$1`);
-  return url.replace(SIZED, `$1${px}x${px}-`);
+  if (LOCAL_COVER.test(url)) return url.replace(LOCAL_COVER, `/api/cover/${fitSize(LOCAL_COVER_SIZES, px)}/$1`);
+  const size = fitSize(DEEZER_IMAGE_SIZES, px);
+  return url.replace(SIZED, `$1${size}x${size}-`);
 }
 
 export function artworkFor(url) {
