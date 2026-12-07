@@ -99,7 +99,7 @@ func TestServerError_SkipsClientGone(t *testing.T) {
 
 	serverError(httptest.NewRecorder(), req, "query failed", context.Canceled)
 	if buf.Len() == 0 {
-		t.Error("a cancelled query of a live request is not logged")
+		t.Error("a canceled query of a live request is not logged")
 	}
 	buf.Reset()
 	cancel()

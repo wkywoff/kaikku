@@ -54,7 +54,7 @@ func TestSizedCover(t *testing.T) {
 			t.Fatalf("pass %d: want a 64x64 JPEG, got %v %v", i, img.Bounds(), err)
 		}
 		if r, g, b, _ := img.At(32, 32).RGBA(); r>>8 < 180 || g>>8 > 70 || b>>8 > 90 {
-			t.Errorf("colour changed: %d %d %d", r>>8, g>>8, b>>8)
+			t.Errorf("color changed: %d %d %d", r>>8, g>>8, b>>8)
 		}
 		if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
 			t.Errorf("Cache-Control = %q", cc)

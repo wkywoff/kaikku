@@ -1204,7 +1204,7 @@ test('logging out stops the music and forgets the queue, also after a reload', a
 
 test('a library song whose file the server removed plays again through Deezer', async () => {
   streamedUrls.length = 0;
-  const entry = { id: 'evicted1', deezerId: 'dzEv', title: 'Old favourite' };
+  const entry = { id: 'evicted1', deezerId: 'dzEv', title: 'Old favorite' };
   await player.playQueue([entry], 0);
   assert.ok(streamedUrls.some((u) => u.endsWith('/stream/deezer/dzEv/url')), 'после 404 — поток через Deezer');
   let s;

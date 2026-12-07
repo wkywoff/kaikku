@@ -18,7 +18,7 @@ test('mixTitle and subtitle', () => {
   assert.equal(mixSubtitle({ artists: [] }, t), 'mix.kind');
 });
 
-test('mix colour is stable and valid', () => {
+test('mix color is stable and valid', () => {
   assert.equal(mixHue('tag-phonk'), mixHue('tag-phonk'));
   assert.notEqual(mixHue('tag-phonk'), mixHue('tag-rap'));
   const c = mixColor('tag-phonk');

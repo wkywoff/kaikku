@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickColor, averageDown, clusterColours, paletteFrom, rgbToHsl, hslToRgb, DEFAULT_PALETTE } from '../src/lib/color.js';
+import { pickColor, averageDown, clusterColors, paletteFrom, rgbToHsl, hslToRgb, DEFAULT_PALETTE } from '../src/lib/color.js';
 
 function image(pixels) {
   const out = [];
@@ -16,7 +16,7 @@ test('a vivid spot beats a larger near-black background', () => {
   assert.ok(rgb.r > 150 && rgb.g < 80, `got ${JSON.stringify(rgb)}`);
 });
 
-test('a saturated colour beats a larger grey area', () => {
+test('a saturated color beats a larger gray area', () => {
   const rgb = pickColor(image([
     [120, 120, 120, 500],
     [40, 90, 200, 200],
@@ -24,7 +24,7 @@ test('a saturated colour beats a larger grey area', () => {
   assert.ok(rgb.b > 150, `got ${JSON.stringify(rgb)}`);
 });
 
-test('a monochrome cover yields a grey palette with a light accent', () => {
+test('a monochrome cover yields a gray palette with a light accent', () => {
   const rgb = pickColor(image([[90, 90, 90, 300], [20, 20, 20, 300]]));
   const p = paletteFrom(rgb);
   assert.match(p.accent, /hsl\(0 0% 9\d%\)/);
@@ -44,7 +44,7 @@ test('palette keeps the hue and makes the accent readable on dark', () => {
   assert.ok(p.accent.endsWith('66%)'), p.accent);
 });
 
-test('a pale tinted cover gets its tint, not grey (thin blue lines on a pale background)', () => {
+test('a pale tinted cover gets its tint, not gray (thin blue lines on a pale background)', () => {
   const rgb = pickColor(image([
     [225, 228, 232, 700],
     [60, 100, 150, 120],
@@ -57,7 +57,7 @@ test('a pale tinted cover gets its tint, not grey (thin blue lines on a pale bac
   assert.ok(!p.base.includes(' 0% '), `должен быть цветной: ${p.base}`);
 });
 
-test('a black-and-silver cover stays grey even with a few coloured specks', () => {
+test('a black-and-silver cover stays gray even with a few colored specks', () => {
   const rgb = pickColor(image([
     [10, 10, 10, 800],
     [180, 182, 185, 210],
@@ -66,7 +66,7 @@ test('a black-and-silver cover stays grey even with a few coloured specks', () =
   assert.match(paletteFrom(rgb).base, /hsl\(0 0% /);
 });
 
-test('whole-page colour: deep and saturated, the same hue as the header and the player', () => {
+test('whole-page color: deep and saturated, the same hue as the header and the player', () => {
   const red = paletteFrom(pickColor(image([[150, 20, 20, 700], [60, 5, 5, 324]])));
   const [, rh, rs, rl] = red.page.match(/hsl\((\d+) (\d+)% (\d+)%\)/).map(Number);
   assert.ok((rh <= 10 || rh >= 350) && rs >= 80 && rl <= 20, red.page);
@@ -82,7 +82,7 @@ test('whole-page colour: deep and saturated, the same hue as the header and the 
   assert.ok(hl > rl + 10, red.header);
 });
 
-test('header colour is bright where white text allows it and darker where it would not', () => {
+test('header color is bright where white text allows it and darker where it would not', () => {
   const header = (rgb) => paletteFrom(rgb).header;
   const light = (c) => Number(c.match(/ (\d+)%\)$/)[1]);
   const red = header({ r: 200, g: 10, b: 10 });
@@ -95,8 +95,8 @@ test('header colour is bright where white text allows it and darker where it wou
   assert.ok(light(maroon) >= 22 && light(maroon) <= 25, maroon);
 });
 
-test('clusterColours keeps dark tinted areas apart from dark warm ones', () => {
-  const cl = clusterColours(image([
+test('clusterColors keeps dark tinted areas apart from dark warm ones', () => {
+  const cl = clusterColors(image([
     [14, 13, 22, 400],
     [26, 17, 15, 400],
     [70, 66, 72, 224],
@@ -105,25 +105,25 @@ test('clusterColours keeps dark tinted areas apart from dark warm ones', () => {
   assert.ok(hues.some((h) => h > 230 && h < 270), `есть фиолетовый: ${hues}`);
   assert.ok(hues.some((h) => h < 30), `есть тёплый: ${hues}`);
   assert.ok(Math.abs(cl.reduce((a, c) => a + c.n, 0) - 1) < 1e-9);
-  assert.deepEqual(clusterColours([]), []);
+  assert.deepEqual(clusterColors([]), []);
 });
 
-test('mesh: four distinct colours, the player colour first, dark tints kept, never too light', () => {
+test('mesh: four distinct colors, the player color first, dark tints kept, never too light', () => {
   const hue = (c) => Number(c.match(/hsl\((\d+)/)[1]);
   const sat = (c) => Number(c.match(/ (\d+)% /)[1]);
   const light = (c) => Number(c.match(/(\d+)%\)$/)[1]);
   const red = { r: 200, g: 30, b: 40 };
-  const two = paletteFrom(red, clusterColours(image([[200, 30, 40, 600], [30, 60, 200, 424]])));
+  const two = paletteFrom(red, clusterColors(image([[200, 30, 40, 600], [30, 60, 200, 424]])));
   assert.equal(two.mesh.length, 4);
   assert.equal(hue(two.mesh[0]), hue(two.base));
   assert.ok(two.mesh.some((c) => hue(c) > 220 && hue(c) < 240), two.mesh.join());
   assert.equal(new Set(two.mesh).size, 4, two.mesh.join());
   const data = image([[14, 13, 22, 400], [26, 17, 15, 400], [70, 66, 72, 224]]);
-  const dark = paletteFrom(pickColor(data), clusterColours(data));
+  const dark = paletteFrom(pickColor(data), clusterColors(data));
   assert.ok(hue(dark.page) > 230 && hue(dark.page) < 270 && sat(dark.page) <= 40 && light(dark.page) <= 12, dark.page);
   assert.equal(hue(dark.base), hue(dark.page));
   assert.ok(dark.mesh.some((c) => sat(c) > 0 && hue(c) > 230 && hue(c) < 270), dark.mesh.join());
-  const one = paletteFrom({ r: 30, g: 60, b: 200 }, clusterColours(image([[30, 60, 200, 1024]])));
+  const one = paletteFrom({ r: 30, g: 60, b: 200 }, clusterColors(image([[30, 60, 200, 1024]])));
   assert.equal(new Set(one.mesh).size, 4, one.mesh.join());
   for (const c of [...two.mesh, ...dark.mesh, ...one.mesh]) assert.ok(light(c) >= 13 && light(c) <= 42, c);
 });
@@ -133,7 +133,7 @@ test('mesh of a flat dark cover stays its own hue and dark instead of turning pi
   const sat = (c) => Number(c.match(/ (\d+)% /)[1]);
   const light = (c) => Number(c.match(/(\d+)%\)$/)[1]);
   const data = image([[68, 3, 57, 1024]]);
-  const plum = paletteFrom(pickColor(data), clusterColours(data));
+  const plum = paletteFrom(pickColor(data), clusterColors(data));
   assert.equal(new Set(plum.mesh).size, 4, plum.mesh.join());
   for (const c of plum.mesh) {
     assert.ok(Math.abs(hue(c) - 310) <= 5, c);
@@ -157,7 +157,7 @@ function canvasPixels(width, height, at) {
   return out;
 }
 
-test('averageDown mixes every source pixel, so a noisy cover gives one stable colour', () => {
+test('averageDown mixes every source pixel, so a noisy cover gives one stable color', () => {
   const noisy = canvasPixels(300, 300, (x, y) => ((x + y) % 2 ? [0, 0, 255, 255] : [100, 100, 155, 255]));
   const shifted = canvasPixels(300, 300, (x, y) => ((x + y) % 2 ? [100, 100, 155, 255] : [0, 0, 255, 255]));
   const a = pickColor(averageDown(noisy, 300, 300, 32));
@@ -178,7 +178,7 @@ test('averageDown fills the grid from an image smaller than it', () => {
   for (let i = 0; i < out.length; i += 4) assert.deepEqual([...out.slice(i, i + 4)], [10, 20, 30, 255]);
 });
 
-test('averageDown ignores the colour of transparent pixels', () => {
+test('averageDown ignores the color of transparent pixels', () => {
   const out = averageDown([200, 100, 0, 255, 0, 0, 255, 0], 2, 1, 1);
   assert.deepEqual([...out], [200, 100, 0, 128]);
   assert.deepEqual([...averageDown([0, 0, 255, 0], 1, 1, 1)], [0, 0, 0, 0]);

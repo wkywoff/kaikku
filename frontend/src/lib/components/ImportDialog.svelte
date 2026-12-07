@@ -21,7 +21,7 @@
   let matches = [];
   let done = 0;
   let title = '';
-  let cancelled = false;
+  let canceled = false;
   let fileInput;
   let textarea;
 
@@ -31,10 +31,10 @@
   onMount(() => {
     textarea?.focus();
   });
-  onDestroy(() => (cancelled = true));
+  onDestroy(() => (canceled = true));
 
   function close() {
-    cancelled = true;
+    canceled = true;
     dispatch('close');
   }
 
@@ -77,17 +77,17 @@
     step = 'matching';
     matches = [];
     done = 0;
-    for (let i = 0; i < tracks.length && !cancelled; i += BATCH) {
+    for (let i = 0; i < tracks.length && !canceled; i += BATCH) {
       const batch = tracks.slice(i, i + BATCH);
       matches = [...matches, ...(await matchBatch(batch))];
       done = Math.min(tracks.length, i + BATCH);
     }
-    if (cancelled) return;
+    if (canceled) return;
     if (matches.filter(Boolean).length > 1) {
       step = 'settling';
       matches = await settleAlbums(matches);
     }
-    if (!cancelled) step = 'done';
+    if (!canceled) step = 'done';
   }
 
   async function settleAlbums(list) {
@@ -100,7 +100,7 @@
   }
 
   async function matchBatch(batch) {
-    for (let attempt = 0; attempt < 3 && !cancelled; attempt++) {
+    for (let attempt = 0; attempt < 3 && !canceled; attempt++) {
       try {
         return (await api.importMatch(batch)).matches;
       } catch {

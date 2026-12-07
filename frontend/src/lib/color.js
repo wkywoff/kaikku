@@ -47,7 +47,7 @@ function bestWindow(sectors) {
   return { i: best, w: bestW };
 }
 
-function windowColour(sectors, i) {
+function windowColor(sectors, i) {
   const acc = { q: 0, r: 0, g: 0, b: 0 };
   for (const d of [-1, 0, 1]) {
     const sec = sectors[(i + d + SECTORS) % SECTORS];
@@ -67,12 +67,12 @@ export function pickColor(data) {
     const v = Math.round((all.r + all.g + all.b) / (3 * all.n));
     return { r: v, g: v, b: v };
   }
-  return windowColour(sectors, best);
+  return windowColor(sectors, best);
 }
 
 const CHROMA_GAIN = 4;
 
-export function clusterColours(data, k = 6) {
+export function clusterColors(data, k = 6) {
   const orig = [];
   const px = [];
   for (let i = 0; i + 3 < data.length; i += 4) {
@@ -84,19 +84,19 @@ export function clusterColours(data, k = 6) {
   }
   if (!px.length) return [];
   const byLum = [...px].sort((x, y) => x[0] + x[1] + x[2] - (y[0] + y[1] + y[2]));
-  let centres = Array.from({ length: k }, (_, i) => [...byLum[Math.floor(((i + 0.5) * byLum.length) / k)]]);
+  let centers = Array.from({ length: k }, (_, i) => [...byLum[Math.floor(((i + 0.5) * byLum.length) / k)]]);
   const owner = new Array(px.length).fill(0);
   for (let iter = 0; iter < 10; iter++) {
     for (let j = 0; j < px.length; j++) {
       let best = 0;
       let bestD = Infinity;
-      for (let c = 0; c < centres.length; c++) {
-        const d = (px[j][0] - centres[c][0]) ** 2 + (px[j][1] - centres[c][1]) ** 2 + (px[j][2] - centres[c][2]) ** 2;
+      for (let c = 0; c < centers.length; c++) {
+        const d = (px[j][0] - centers[c][0]) ** 2 + (px[j][1] - centers[c][1]) ** 2 + (px[j][2] - centers[c][2]) ** 2;
         if (d < bestD) (bestD = d), (best = c);
       }
       owner[j] = best;
     }
-    const sums = centres.map(() => [0, 0, 0, 0]);
+    const sums = centers.map(() => [0, 0, 0, 0]);
     for (let j = 0; j < px.length; j++) {
       const t = sums[owner[j]];
       t[0] += px[j][0];
@@ -104,9 +104,9 @@ export function clusterColours(data, k = 6) {
       t[2] += px[j][2];
       t[3]++;
     }
-    centres = sums.map((t, c) => (t[3] ? [t[0] / t[3], t[1] / t[3], t[2] / t[3], t[3]] : [...centres[c].slice(0, 3), 0]));
+    centers = sums.map((t, c) => (t[3] ? [t[0] / t[3], t[1] / t[3], t[2] / t[3], t[3]] : [...centers[c].slice(0, 3), 0]));
   }
-  const sums = centres.map(() => [0, 0, 0, 0]);
+  const sums = centers.map(() => [0, 0, 0, 0]);
   for (let j = 0; j < orig.length; j++) {
     const t = sums[owner[j]];
     t[0] += orig[j][0];
@@ -169,8 +169,8 @@ export const DEFAULT_PALETTE = {
 export function paletteFrom(rgb, clusters = []) {
   if (!rgb) return DEFAULT_PALETTE;
   let { h, s, l } = rgbToHsl(rgb);
-  const grey = s < 0.12;
-  const tint = grey ? dominantTint(clusters) : null;
+  const gray = s < 0.12;
+  const tint = gray ? dominantTint(clusters) : null;
   if (tint) {
     ({ h, s } = tint);
     return {
@@ -184,13 +184,13 @@ export function paletteFrom(rgb, clusters = []) {
     };
   }
   return {
-    base: hsl(h, grey ? 0 : clamp(s, 0.42, 0.62), 0.3),
-    dark: hsl(h, grey ? 0 : clamp(s, 0.3, 0.5), 0.15),
-    accent: grey ? hsl(0, 0, 0.91) : hsl(h, clamp(s, 0.55, 0.85), 0.66),
+    base: hsl(h, gray ? 0 : clamp(s, 0.42, 0.62), 0.3),
+    dark: hsl(h, gray ? 0 : clamp(s, 0.3, 0.5), 0.15),
+    accent: gray ? hsl(0, 0, 0.91) : hsl(h, clamp(s, 0.55, 0.85), 0.66),
     accentText: '#121212',
-    header: grey ? hsl(0, 0, 0.33) : headerTone(h, clamp(s * 1.25, 0.55, 0.95), l),
-    page: grey ? hsl(0, 0, 0.11) : hsl(h, clamp(s * 1.25, 0.55, 0.95), 0.18),
-    mesh: grey ? meshFrom(null, clusters) : meshFrom(meshMain(h, s, l), clusters, meshCeiling(l)),
+    header: gray ? hsl(0, 0, 0.33) : headerTone(h, clamp(s * 1.25, 0.55, 0.95), l),
+    page: gray ? hsl(0, 0, 0.11) : hsl(h, clamp(s * 1.25, 0.55, 0.95), 0.18),
+    mesh: gray ? meshFrom(null, clusters) : meshFrom(meshMain(h, s, l), clusters, meshCeiling(l)),
   };
 }
 
@@ -236,8 +236,8 @@ function meshFrom(main, clusters, maxL = MESH_MAX_L) {
     return { h: col ? x.h : 0, s: col ? clamp(x.s * 1.3, 0.25, 0.8) : 0, l: clamp(x.l + 0.05, MESH_MIN_L, MESH_MAX_L) };
   };
   const similar = (a, b, minGap = 0.07) => {
-    const bothGrey = a.s === 0 && b.s === 0;
-    return Math.abs(a.l - b.l) < minGap && (bothGrey || (a.s > 0 && b.s > 0 && hueGap(a, b) < 25));
+    const bothGray = a.s === 0 && b.s === 0;
+    return Math.abs(a.l - b.l) < minGap && (bothGray || (a.s > 0 && b.s > 0 && hueGap(a, b) < 25));
   };
   if (main) picked.push(main);
   const score = (c) => c.n * (0.4 + 6 * chroma(c));
@@ -341,7 +341,7 @@ async function loadPalette(url) {
     await img.decode();
     const { data: pixels, width, height } = readPixels(img);
     const data = averageDown(pixels, width, height, PALETTE_GRID);
-    return paletteFrom(pickColor(data), clusterColours(data));
+    return paletteFrom(pickColor(data), clusterColors(data));
   } catch {
     return DEFAULT_PALETTE;
   }

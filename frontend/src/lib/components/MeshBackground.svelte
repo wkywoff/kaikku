@@ -41,12 +41,12 @@
     }`;
 
   const toVec = (c) => [c.r / 255, c.g / 255, c.b / 255];
-  function coloursOf(p) {
+  function colorsOf(p) {
     const mesh = (p.mesh || DEFAULT_PALETTE.mesh).map((c) => toVec(hslToRgb(c)));
     return { mesh, base: toVec(hslToRgb(p.dark || DEFAULT_PALETTE.dark)) };
   }
 
-  let from = coloursOf(DEFAULT_PALETTE);
+  let from = colorsOf(DEFAULT_PALETTE);
   let to = from;
   let fadeStart = 0;
   let requestFrame = () => {};
@@ -56,7 +56,7 @@
     paletteForImage(url).then((p) => {
       if (url !== cover) return;
       from = current(performance.now());
-      to = coloursOf(p);
+      to = colorsOf(p);
       fadeStart = performance.now();
       requestFrame();
     });
