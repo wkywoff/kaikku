@@ -1,5 +1,5 @@
 <script context="module">
-  const memory = { kind: 'artist', query: '' };
+  const memory = { kind: 'artist', query: '', filters: null };
 </script>
 
 <script>
@@ -10,7 +10,6 @@
   import { navStore, paths, link } from '../../stores/nav.js';
   import { playlists } from '../../stores/collection.js';
   import { artistPages } from '../../artistCache.js';
-  import { sized } from '../../imageproxy.js';
   import { recordCategory, recordTypeLabel, releasesCount, tracksCount, year as yearText } from '../../format.js';
   import { releaseYears } from '../../tierlist/model.js';
   import { releaseItem, pickReleases, albumTracks, playlistTracks, artistTracks } from '../../tierlist/source.js';
@@ -21,8 +20,8 @@
   import Artwork from '../Artwork.svelte';
   import EmptyState from '../EmptyState.svelte';
   import Skeleton from '../Skeleton.svelte';
+  import TierlistChosen from './TierlistChosen.svelte';
   import Search from '@lucide/svelte/icons/search';
-  import UserRound from '@lucide/svelte/icons/user-round';
 
   const dispatch = createEventDispatcher();
   const CATEGORIES = ['album', 'ep', 'single'];
@@ -87,14 +86,16 @@
         if (my !== seq) return;
         artistPages.set(src.id, data);
         ({ artist, albums } = data);
-        year = null;
-        types = [...CATEGORIES];
+        const kept = memory.filters?.id === src.id ? memory.filters : null;
+        what = kept?.what || 'releases';
+        year = kept?.year || null;
+        types = kept?.types || [...CATEGORIES];
       } else if (src.kind === 'album') {
         const { album, items } = await albumTracks(src.id);
-        if (my === seq) pick({ kind: 'album', id: src.id, name: album.title }, album.title, items);
+        if (my === seq) pick({ kind: 'album', id: src.id, name: album.title, image: album.cover_url || null }, album.title, items);
       } else {
         const { playlist, items } = await playlistTracks(src.id);
-        if (my === seq) pick({ kind: 'playlist', id: src.id, name: playlist.title }, playlist.title, items);
+        if (my === seq) pick({ kind: 'playlist', id: src.id, name: playlist.title, image: playlist.covers?.[0] || null }, playlist.title, items);
       }
     } catch (e) {
       if (my === seq) error = e.message;
@@ -114,6 +115,7 @@
   let types = [...CATEGORIES];
   let progress = null;
 
+  $: if (artist) memory.filters = { id: source?.id, what, year, types };
   $: years = releaseYears(albums);
   $: present = CATEGORIES.filter((c) => albums.some((a) => recordCategory(a.record_type) === c));
   $: activeTypes = types.filter((c) => present.includes(c));
@@ -129,7 +131,7 @@
     const my = seq;
     const titleKey = `${what === 'tracks' ? 'tier.titleTracks' : 'tier.titleReleases'}${year ? 'Year' : ''}`;
     const title = $t(titleKey, { name: artist.name, year });
-    const src = { kind: 'artist', id: String(artist.id), name: artist.name, what, year };
+    const src = { kind: 'artist', id: String(artist.id), name: artist.name, image: artist.picture_url || null, what, year };
     if (what === 'releases') {
       pick(src, title, chosen.map(releaseItem));
       return;
@@ -155,15 +157,9 @@
     <p class="error-text">{error}</p>
     <a class="pill" href={paths.tierlist()} use:link>{$t('tier.change')}</a>
   {:else if artist}
-    <div class="chosen">
-      <span class="pic">
-        {#if artist.picture_url}<img src={sized(artist.picture_url, 120)} alt="" />{:else}<UserRound size={28} />{/if}
-      </span>
-      <div class="chosen-text">
-        <div class="name">{artist.name}</div>
-        <a class="text-btn" href={paths.tierlist()} use:link>{$t('tier.change')}</a>
-      </div>
-    </div>
+    <TierlistChosen name={artist.name} image={artist.picture_url} round>
+      <a class="text-btn" href={paths.tierlist()} use:link>{$t('tier.change')}</a>
+    </TierlistChosen>
 
     <div class="options">
       <section>
@@ -304,43 +300,6 @@
   }
   .search input::placeholder {
     color: var(--text-dim);
-  }
-  .chosen {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 24px;
-  }
-  .pic {
-    width: 72px;
-    height: 72px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    overflow: hidden;
-    background: var(--bg-card);
-    color: var(--text-dim);
-  }
-  .pic img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .chosen-text {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-  }
-  .name {
-    font-family: var(--font-display);
-    font-size: 24px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    overflow-wrap: anywhere;
   }
   .options {
     display: flex;

@@ -3,10 +3,11 @@
   import { t } from '../../i18n.js';
   import { lang } from '../../stores/settings.js';
   import { sized } from '../../imageproxy.js';
-  import { recordTypeLabel } from '../../format.js';
+  import { recordTypeLabel, tracksCount, releasesCount } from '../../format.js';
   import { SYSTEMS } from '../../tierlist/model.js';
   import PageHead from '../PageHead.svelte';
   import Segmented from '../Segmented.svelte';
+  import TierlistChosen from './TierlistChosen.svelte';
   import Disc3 from '@lucide/svelte/icons/disc-3';
 
   export let picked;
@@ -18,6 +19,7 @@
   let selected = new Set(picked.items.map((item) => item.id));
 
   $: total = picked.items.length;
+  $: count = picked.items[0]?.kind === 'release' ? releasesCount : tracksCount;
   $: allOn = selected.size === total;
 
   function toggle(id) {
@@ -40,6 +42,10 @@
 
 <PageHead title={$t('tier.title')} />
 
+<TierlistChosen name={picked.source.name} image={picked.source.image} round={picked.source.kind === 'artist'}>
+  <button class="text-btn" on:click={() => dispatch('back')}>{$t(picked.source.kind === 'artist' ? 'tier.changeFilters' : 'tier.change')}</button>
+</TierlistChosen>
+
 <div class="setup">
   <label class="field">
     <span>{$t('tier.name')}</span>
@@ -52,8 +58,7 @@
   </div>
 
   <div class="actions">
-    <button class="pill primary lg" disabled={!selected.size} on:click={start}>{$t('tier.start')}</button>
-    <button class="pill lg" on:click={() => dispatch('back')}>{$t('tier.back')}</button>
+    <button class="pill primary lg" disabled={!selected.size} on:click={start}>{$t('tier.rate', { what: count(selected.size, $lang) })}</button>
   </div>
 
   <div class="list-head">
