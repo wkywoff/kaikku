@@ -14,9 +14,13 @@ export function proxyImages(value) {
 const SIZED = /^(\/api\/img\/[a-z]+\/[0-9a-f]{32}\/)\d+x\d+-/;
 const LOCAL_COVER = /^\/media\/(covers\/.+\.jpg)$/;
 
+export const LOCAL_COVER_SIZES = [64, 200, 300, 320, 640];
+
+const localCoverSize = (px) => LOCAL_COVER_SIZES.find((size) => size >= px) || LOCAL_COVER_SIZES[LOCAL_COVER_SIZES.length - 1];
+
 export function sized(url, px) {
   if (!url) return url;
-  if (LOCAL_COVER.test(url)) return url.replace(LOCAL_COVER, `/api/cover/${px}/$1`);
+  if (LOCAL_COVER.test(url)) return url.replace(LOCAL_COVER, `/api/cover/${localCoverSize(px)}/$1`);
   return url.replace(SIZED, `$1${px}x${px}-`);
 }
 
