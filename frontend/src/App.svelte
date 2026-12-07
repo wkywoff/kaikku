@@ -110,12 +110,13 @@
     settings: () => import('./lib/views/SettingsPage.svelte'),
     wrapped: () => import('./lib/views/WrappedPage.svelte'),
     wrappedAlbums: () => import('./lib/views/WrappedAlbumsPage.svelte'),
+    tierlist: () => import('./lib/views/TierlistPage.svelte'),
     uploads: () => import('./lib/views/UploadsPage.svelte'),
     releaseEdit: () => import('./lib/views/ReleaseEditPage.svelte'),
     missing: () => import('./lib/views/MissingPage.svelte'),
     user: () => import('./lib/views/UserPage.svelte'),
   };
-  const RARE = ['settings', 'wrapped', 'wrappedAlbums', 'uploads', 'releaseEdit', 'missing'];
+  const RARE = ['settings', 'wrapped', 'wrappedAlbums', 'tierlist', 'uploads', 'releaseEdit', 'missing'];
   const BY_ID = ['playlist', 'mix', 'genre', 'artist', 'discography', 'artistLiked', 'album', 'releaseEdit', 'user'];
   let loaded = {};
   const loading = new Set();
@@ -160,7 +161,7 @@
 
   $: routeKey = `${$navStore.view}:${$navStore.id || ''}`;
   $: instantTint = $navStore && fromHistory();
-  const SCREEN_TITLES = { library: 'library.title', liked: 'liked.title', search: 'search.label', settings: 'settings.title', wrapped: 'wrapped.title', wrappedAlbums: 'wrapped.albumsTitle', uploads: 'upload.title', missing: 'missing.title' };
+  const SCREEN_TITLES = { library: 'library.title', liked: 'liked.title', search: 'search.label', settings: 'settings.title', wrapped: 'wrapped.title', wrappedAlbums: 'wrapped.albumsTitle', tierlist: 'tier.title', uploads: 'upload.title', missing: 'missing.title' };
   $: screenTitle =
     $routeTitle?.key === routeKey
       ? `${$routeTitle.text} | ${APP_NAME}`

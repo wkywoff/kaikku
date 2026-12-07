@@ -30,6 +30,10 @@ test('every path builder round-trips through parseRoute', () => {
     [paths.releaseEdit('k3'), { view: 'releaseEdit', id: 'k3' }],
     [paths.releaseEdit('302127'), { view: 'releaseEdit', id: '302127' }],
     [paths.user('ann b'), { view: 'user', id: 'ann b' }],
+    [paths.tierlist(), { view: 'tierlist', source: null }],
+    [paths.tierlist('artist', '27'), { view: 'tierlist', source: { kind: 'artist', id: '27' } }],
+    [paths.tierlist('album', 'k3'), { view: 'tierlist', source: { kind: 'album', id: 'k3' } }],
+    [paths.tierlist('playlist', '7f1c2b'), { view: 'tierlist', source: { kind: 'playlist', id: '7f1c2b' } }],
   ];
   for (const [path, want] of cases) {
     const url = new URL(path, 'https://music.example');

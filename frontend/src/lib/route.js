@@ -13,6 +13,7 @@ export function parseRoute(pathname, search = '') {
     if (!/^\d{4}$/.test(b || '')) return { view: 'wrapped' };
     return c === 'albums' ? { view: 'wrappedAlbums', year: b } : { view: 'wrapped', year: b };
   }
+  if (a === 'tierlist') return { view: 'tierlist', source: tierlistSource(search) };
   if (a === 'collection' && b === 'tracks') return { view: 'liked' };
   if (a === 'playlist' && b) return { view: 'playlist', id: b };
   if (a === 'mix' && b) return { view: 'mix', id: b };
@@ -39,6 +40,14 @@ export function parseRoute(pathname, search = '') {
   return { view: 'home' };
 }
 
+export const TIERLIST_SOURCES = ['artist', 'album', 'playlist'];
+
+function tierlistSource(search) {
+  const params = new URLSearchParams(search);
+  const kind = TIERLIST_SOURCES.find((k) => params.get(k));
+  return kind ? { kind, id: params.get(kind) } : null;
+}
+
 const enc = encodeURIComponent;
 
 export const DISCOGRAPHY_FILTERS = ['all', 'album', 'ep', 'single'];
@@ -63,4 +72,5 @@ export const paths = {
   wrapped: (year = '') => (year ? `/wrapped/${enc(year)}` : '/wrapped'),
   wrappedAlbums: (year) => `/wrapped/${enc(year)}/albums`,
   user: (username) => `/user/${enc(username)}`,
+  tierlist: (kind = '', id = '') => (kind && id ? `/tierlist?${kind}=${enc(id)}` : '/tierlist'),
 };

@@ -26,6 +26,7 @@ any unknown path, so direct links open.
 /admin/missing                      admin: tracks that failed to download
 /wrapped[/<year>]                   year in review
 /wrapped/<year>/albums              every album played that year
+/tierlist[?artist=|album=|playlist=<id>]  tier list of releases or songs, saved as a picture
 /settings                           settings (/lastfm?token= comes back here)
 ```
 

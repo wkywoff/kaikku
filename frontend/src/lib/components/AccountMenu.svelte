@@ -12,6 +12,7 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Settings from '@lucide/svelte/icons/settings';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import ChartBarDecreasing from '@lucide/svelte/icons/chart-bar-decreasing';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import MonitorDown from '@lucide/svelte/icons/monitor-down';
@@ -26,6 +27,7 @@
       ...(name ? [{ label: $t('account.profile'), icon: UserRound, href: paths.user(name) }] : []),
       { label: $t('account.settings'), icon: Settings, href: paths.settings() },
       { label: $t('wrapped.title'), icon: Sparkles, href: paths.wrapped() },
+      { label: $t('tier.title'), icon: ChartBarDecreasing, href: paths.tierlist() },
       ...($installPrompt ? [{ label: $t('account.install'), icon: MonitorDown, onClick: () => install($installPrompt) }] : []),
       ...($me?.is_admin
         ? [
