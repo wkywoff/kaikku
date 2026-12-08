@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -216,7 +217,7 @@ func rankMusic(candidates []candidate, want Want, toleranceMs int) ([]candidate,
 		if !containsAny(artists, wantArtists) {
 			continue
 		}
-		score := 2*wordShare(title, wantTokens) - float64(diffMs)/float64(toleranceMs+1)
+		score := 2*wordShare(title, wantTokens) + 2*wordShare(wantTitle, ownTitleWords(title, wantArtists)) - float64(diffMs)/float64(toleranceMs+1)
 		if wantAlbum != "" && normalize(c.Album) == wantAlbum {
 			score++
 		}
@@ -234,6 +235,18 @@ func rankMusic(candidates []candidate, want Want, toleranceMs int) ([]candidate,
 		out[i] = s.c
 	}
 	return out, nil
+}
+
+var creditWords = map[string]bool{"feat": true, "ft": true, "featuring": true, "with": true, "and": true}
+
+func ownTitleWords(title string, artists []string) []string {
+	var words []string
+	for _, w := range strings.Fields(title) {
+		if !creditWords[w] && !slices.ContainsFunc(artists, func(a string) bool { return containsWord(a, w) }) {
+			words = append(words, w)
+		}
+	}
+	return words
 }
 
 func containsAny(s string, phrases []string) bool {

@@ -146,6 +146,39 @@ func TestRankMusic_AlbumAndArtist(t *testing.T) {
 	}
 }
 
+func TestRankMusic_PrefersTitleWithoutExtraWords(t *testing.T) {
+	cs := musicFixture(t, "ytmusic_violent_vira_common_decency.json")
+	for _, tc := range []struct {
+		want Want
+		id   string
+	}{
+		{Want{Artist: "Violent Vira", Title: "Common Decency", Album: "Lover Of A Ghost", DurationMs: 243000}, "9QmEs3Nzfaw"},
+		{Want{Artist: "Violent Vira", Title: "Common Decency (Spanish Version)", Album: "Lover Of A Ghost (Deluxe Version)", DurationMs: 242000}, "AiV0fW-ZTHM"},
+	} {
+		ranked, err := rankMusic(cs, tc.want, 4000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ranked[0].ID != tc.id {
+			t.Errorf("%q: best = %+v, want %s", tc.want.Title, ranked[0], tc.id)
+		}
+	}
+}
+
+func TestRankMusic_CreditedArtistIsNotAnExtraWord(t *testing.T) {
+	cs := []candidate{
+		{ID: "night", Title: "Song (Night Version)", Channel: "Artist", DurationMs: 200000},
+		{ID: "feat", Title: "Song (feat. Guest)", Channel: "Artist & Guest", DurationMs: 201000},
+	}
+	ranked, err := rankMusic(cs, Want{Artist: "Artist", OtherArtists: []string{"Guest"}, Title: "Song", DurationMs: 200000}, 4000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ranked[0].ID != "feat" {
+		t.Errorf("best = %+v, want the featured version", ranked[0])
+	}
+}
+
 func TestRankMusic_OtherVersionsAndDuration(t *testing.T) {
 	cs := []candidate{
 		{ID: "slow", Title: "Song (Slowed)", Channel: "Artist", DurationMs: 200000},
