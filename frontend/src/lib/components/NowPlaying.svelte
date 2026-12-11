@@ -8,6 +8,7 @@
   import { settings } from '../stores/settings.js';
   import { link, backCloses, reopening, reopensOnForward, afterHistorySettles } from '../stores/nav.js';
   import { marquee } from '../marquee.js';
+  import { createDockTap } from '../dockTap.js';
   import { t } from '../i18n.js';
   import PlayButton from './PlayButton.svelte';
   import ArtistLinks from './ArtistLinks.svelte';
@@ -194,9 +195,9 @@
   let dockH = 0;
   let dockHidden = false;
   let dockTimer = 0;
-  let swallowClick = false;
+  const dockTap = createDockTap(() => dock);
   function wake(e) {
-    swallowClick = dockHidden && e?.type === 'pointerdown' && !!dock && e.clientY >= dock.getBoundingClientRect().top;
+    dockTap.down(e, dockHidden);
     dockHidden = false;
     clearTimeout(dockTimer);
     if (lyricsShown && $isPlaying && narrow.matches) {
@@ -204,12 +205,7 @@
     }
   }
   $: (lyricsShown, $isPlaying, wake());
-  function onClickCapture(e) {
-    if (!swallowClick) return;
-    swallowClick = false;
-    e.stopPropagation();
-    e.preventDefault();
-  }
+  const onClickCapture = (e) => dockTap.click(e);
 
   const IDLE_AFTER = 3500;
   const IDLE_EDGE = 48;
