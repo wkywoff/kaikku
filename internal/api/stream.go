@@ -105,12 +105,16 @@ type streamDownload struct {
 	changed chan struct{}
 	written int64
 	size    int64
+	header  []byte
+	cut     int64
 	done    bool
 	err     error
 }
 
 type streamState struct {
 	written, size int64
+	header        []byte
+	cut           int64
 	done          bool
 	err           error
 	changed       <-chan struct{}
@@ -119,7 +123,7 @@ type streamState struct {
 func (d *streamDownload) state() streamState {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return streamState{d.written, d.size, d.done, d.err, d.changed}
+	return streamState{d.written, d.size, d.header, d.cut, d.done, d.err, d.changed}
 }
 
 func (d *streamDownload) update(f func()) {
@@ -254,10 +258,13 @@ func (h *StreamHub) download(ctx context.Context, job streamJob, d *streamDownlo
 				return "", err
 			}
 			size := int64(-1)
+			var header []byte
+			var cut int64
 			if !sizeKnown && !sizeHopeless {
 				head = append(head, buf[:min(n, streamHeaderLimit-len(head))]...)
 				if s, ok, needMore := media.DashFileSize(head); ok {
 					size, sizeKnown = s, true
+					header, cut, _ = media.FixDashHeader(head)
 				} else if !needMore || len(head) >= streamHeaderLimit {
 					sizeHopeless = true
 				}
@@ -265,7 +272,7 @@ func (h *StreamHub) download(ctx context.Context, job streamJob, d *streamDownlo
 			d.update(func() {
 				d.written += int64(n)
 				if size >= 0 {
-					d.size = size
+					d.size, d.header, d.cut = size, header, cut
 				}
 			})
 		}
@@ -597,21 +604,26 @@ func serveGrowingFile(w http.ResponseWriter, r *http.Request, d *streamDownload)
 	h.Set("Cache-Control", "private, max-age=600")
 	h.Set("X-Accel-Buffering", "no")
 
-	start, end := int64(0), st.size-1
+	shift := int64(len(st.header)) - st.cut
+	size := st.size
+	if size >= 0 {
+		size += shift
+	}
+	start, end := int64(0), size-1
 	status := http.StatusOK
-	if st.size < 0 {
+	if size < 0 {
 		end = -1
 	} else {
 		h.Set("Accept-Ranges", "bytes")
 		if rng := r.Header.Get("Range"); rng != "" {
-			s, e, ok := parseRange(rng, st.size)
+			s, e, ok := parseRange(rng, size)
 			if !ok {
-				h.Set("Content-Range", fmt.Sprintf("bytes */%d", st.size))
+				h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
 				http.Error(w, "invalid range", http.StatusRequestedRangeNotSatisfiable)
 				return
 			}
 			start, end, status = s, e, http.StatusPartialContent
-			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, st.size))
+			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 		}
 		h.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 	}
@@ -626,8 +638,20 @@ func serveGrowingFile(w http.ResponseWriter, r *http.Request, d *streamDownload)
 	}
 	defer f.Close()
 
-	buf := make([]byte, 32<<10)
 	pos := start
+	if headerEnd := int64(len(st.header)); pos < headerEnd {
+		stop := min(headerEnd, end+1)
+		if _, err := w.Write(st.header[pos:stop]); err != nil || stop > end {
+			return
+		}
+		pos = headerEnd
+	}
+	pos -= shift
+	if end >= 0 {
+		end -= shift
+	}
+
+	buf := make([]byte, 32<<10)
 	for end < 0 || pos <= end {
 		st, err := d.wait(ctx, func(st streamState) bool { return st.written > pos || st.done || st.err != nil })
 		if err != nil {

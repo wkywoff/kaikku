@@ -22,11 +22,30 @@ import (
 	"kaikku/internal/ytdlp"
 )
 
+func mp4Box(typ string, payload ...[]byte) []byte {
+	body := bytes.Join(payload, nil)
+	b := binary.BigEndian.AppendUint32(nil, uint32(8+len(body)))
+	return append(append(b, typ...), body...)
+}
+
+func durationHeader(typ string, durationAt int, duration uint32) []byte {
+	p := make([]byte, durationAt+4+20)
+	binary.BigEndian.PutUint32(p[durationAt:], duration)
+	return mp4Box(typ, p)
+}
+
+func youTubeMoov(duration uint32) []byte {
+	return mp4Box("moov",
+		durationHeader("mvhd", 16, duration),
+		mp4Box("mvex", mp4Box("trex", make([]byte, 24))),
+		mp4Box("trak", durationHeader("tkhd", 20, duration), mp4Box("mdia", durationHeader("mdhd", 16, duration))))
+}
+
 func dashFile(segments ...int) (file []byte, headerLen int) {
-	box := func(typ string, payload []byte) []byte {
-		b := binary.BigEndian.AppendUint32(nil, uint32(8+len(payload)))
-		return append(append(b, typ...), payload...)
-	}
+	return dashFileWithMoov(mp4Box("moov", make([]byte, 100)), segments...)
+}
+
+func dashFileWithMoov(moov []byte, segments ...int) (file []byte, headerLen int) {
 	sidx := []byte{0, 0, 0, 0}
 	sidx = binary.BigEndian.AppendUint32(sidx, 1)
 	sidx = binary.BigEndian.AppendUint32(sidx, 44100)
@@ -37,13 +56,13 @@ func dashFile(segments ...int) (file []byte, headerLen int) {
 		sidx = binary.BigEndian.AppendUint64(sidx, 0)
 	}
 	var f bytes.Buffer
-	f.Write(box("ftyp", []byte("dash\x00\x00\x00\x00iso6mp41")))
-	f.Write(box("moov", make([]byte, 100)))
-	f.Write(box("sidx", sidx))
+	f.Write(mp4Box("ftyp", []byte("dash\x00\x00\x00\x00iso6mp41")))
+	f.Write(moov)
+	f.Write(mp4Box("sidx", sidx))
 	headerLen = f.Len()
 	for i, n := range segments {
-		f.Write(box("moof", make([]byte, 16)))
-		f.Write(box("mdat", bytes.Repeat([]byte{byte('a' + i)}, n-24-8)))
+		f.Write(mp4Box("moof", make([]byte, 16)))
+		f.Write(mp4Box("mdat", bytes.Repeat([]byte{byte('a' + i)}, n-24-8)))
 	}
 	return f.Bytes(), headerLen
 }
@@ -241,6 +260,42 @@ func TestDeezerStream_PlaysWhileDownloadingThenHandsOffToWorker(t *testing.T) {
 	}
 	if n := src.calls.Load(); n != 1 {
 		t.Errorf("source opened %d times, want once", n)
+	}
+}
+
+func TestDeezerStream_DurationIsInFragmentsOnly(t *testing.T) {
+	_, ts, token, src := newStreamTestServer(t)
+	moov := youTubeMoov(44100 * 200)
+	file, headerLen := dashFileWithMoov(moov, 5000, 7000)
+	moovEnd := bytes.Index(file, []byte("sidx")) - 4
+	header, cut, ok := media.FixDashHeader(file[:headerLen])
+	if !ok || cut != int64(moovEnd) {
+		t.Fatalf("FixDashHeader = cut %d, %v; want %d", cut, ok, moovEnd)
+	}
+	served := append(append([]byte(nil), header...), file[cut:]...)
+
+	_, link := getStreamURL(t, ts, token, "12345")
+	resCh := make(chan *http.Response)
+	go func() { resCh <- getAudio(t, ts.URL+link.URL, "") }()
+	<-src.want
+	<-src.ready
+	go func() {
+		src.pipe.Write(file)
+		src.pipe.Close()
+	}()
+	res := <-resCh
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.ContentLength != int64(len(served)) || !bytes.Equal(body, served) {
+		t.Fatalf("body: %v, length %d, %d bytes; want the fixed header and %d bytes", err, res.ContentLength, len(body), len(served))
+	}
+
+	for _, rng := range [][2]int{{0, 9}, {len(header) - 5, len(header) + 5}, {len(header), len(header) + 99}, {len(served) - 10, len(served) - 1}} {
+		part := getAudio(t, ts.URL+link.URL, fmt.Sprintf("bytes=%d-%d", rng[0], rng[1]))
+		b, _ := io.ReadAll(part.Body)
+		if part.StatusCode != http.StatusPartialContent || !bytes.Equal(b, served[rng[0]:rng[1]+1]) ||
+			part.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", rng[0], rng[1], len(served)) {
+			t.Errorf("range %v: %d %q, %d bytes", rng, part.StatusCode, part.Header.Get("Content-Range"), len(b))
+		}
 	}
 }
 
