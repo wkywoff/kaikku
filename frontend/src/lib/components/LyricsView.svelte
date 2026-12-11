@@ -209,6 +209,7 @@
           class:words={line.w?.length}
           class:clickable={synced}
           data-line={i}
+          data-seek={synced || undefined}
           style="--d: {synced ? Math.min(4, Math.abs(i - active)) : 0}"
           on:click={() => seekTo(line)}
         >

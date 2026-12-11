@@ -190,6 +190,7 @@
   }
 
   const DOCK_IDLE = 3000;
+  const SCROLL_STARTS = ['wheel', 'pointercancel'];
   const narrow = matchMedia('(max-width: 900px)');
   let dock;
   let dockH = 0;
@@ -197,7 +198,7 @@
   let dockTimer = 0;
   const dockTap = createDockTap(() => dock);
   function wake(e) {
-    dockTap.down(e, dockHidden);
+    if (!dockTap.wakes(e, dockHidden)) return;
     dockHidden = false;
     clearTimeout(dockTimer);
     if (lyricsShown && $isPlaying && narrow.matches) {
@@ -401,6 +402,7 @@
     window.addEventListener('pointerdown', wake, true);
     window.addEventListener('keydown', wake, true);
     window.addEventListener('click', onClickCapture, true);
+    for (const type of SCROLL_STARTS) window.addEventListener(type, wake, { capture: true, passive: true });
     const activity = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'resize'];
     for (const type of activity) window.addEventListener(type, onActivity, { capture: true, passive: true });
     if (browserFullscreen && document.fullscreenEnabled) {
@@ -422,6 +424,7 @@
       window.removeEventListener('pointerdown', wake, true);
       window.removeEventListener('keydown', wake, true);
       window.removeEventListener('click', onClickCapture, true);
+      for (const type of SCROLL_STARTS) window.removeEventListener(type, wake, { capture: true });
       clearTimeout(idleTimer);
       clearTimeout(wideTimer);
       clearTimeout(swapTimer);

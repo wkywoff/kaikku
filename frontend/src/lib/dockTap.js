@@ -1,19 +1,24 @@
+const seeksLyrics = (target) => !!target?.closest?.('[data-seek]');
+
 export function createDockTap(getDock) {
-  let tapTarget = null;
+  let swallow = false;
   return {
-    down(e, dockHidden) {
+    wakes(e, dockHidden) {
+      const tap = e?.type === 'pointerdown';
+      if (dockHidden && tap && seeksLyrics(e.target)) {
+        swallow = false;
+        return false;
+      }
       const dock = getDock();
-      const underDock = dockHidden && e?.type === 'pointerdown' && !!dock && e.clientY >= dock.getBoundingClientRect().top;
-      tapTarget = underDock ? e.target : null;
+      swallow = dockHidden && tap && !!dock && e.clientY >= dock.getBoundingClientRect().top;
+      return true;
     },
     click(e) {
-      const target = tapTarget;
-      tapTarget = null;
-      const dock = getDock();
-      if (!target || !dock?.contains(e.target)) return;
+      if (!swallow) return;
+      swallow = false;
+      if (!getDock()?.contains(e.target)) return;
       e.stopPropagation();
       e.preventDefault();
-      if (target.isConnected && !dock.contains(target)) target.click?.();
     },
   };
 }
