@@ -101,6 +101,7 @@ function settled(fn) {
     runWaiting();
   }, 1000);
 }
+export const afterHistorySettles = settled;
 function runWaiting() {
   while (waiting.length && !historyBusy()) waiting.shift()();
   if (!waiting.length) {

@@ -98,6 +98,18 @@ test('a window closed by its own button takes its history entry along', async ()
   assert.equal(get(nav.navStore).view, 'home');
 });
 
+test('a window closed by its own button hides only after its entry has left history', async () => {
+  const { nav } = await freshNav();
+  nav.navigate('/album/1');
+  const closed = nav.backCloses(() => assert.fail('closed by "back"'));
+  let entryWhenHidden = 'not hidden';
+  closed();
+  nav.afterHistorySettles(() => (entryWhenHidden = history.state.overlay));
+  assert.equal(entryWhenHidden, 'not hidden');
+  await settle();
+  assert.equal(entryWhenHidden, undefined);
+});
+
 test('a page that must not be left stays on "back" and on "forward"', async () => {
   const { browser, nav } = await freshNav();
   nav.navigate('/album/1');

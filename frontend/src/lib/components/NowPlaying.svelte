@@ -6,7 +6,7 @@
   import { appleTouch } from '../platform.js';
   import { player, formatTime, isPlaying } from '../stores/player.js';
   import { settings } from '../stores/settings.js';
-  import { link, backCloses, reopening, reopensOnForward } from '../stores/nav.js';
+  import { link, backCloses, reopening, reopensOnForward, afterHistorySettles } from '../stores/nav.js';
   import { marquee } from '../marquee.js';
   import { t } from '../i18n.js';
   import PlayButton from './PlayButton.svelte';
@@ -46,8 +46,19 @@
   $: prevEntry = s.index > 0 ? s.queue[s.index - 1] : s.repeat !== 'off' && s.queue.length > 1 ? s.queue[s.queue.length - 1] : null;
   $: track = s.queue[s.index];
 
+  let releasePlayerBack = () => {};
+  let leaving = false;
+  function leaveHistoryThen(hide) {
+    if (leaving) return;
+    leaving = true;
+    const releaseQueue = releaseQueueBack;
+    releaseQueueBack = null;
+    releaseQueue?.();
+    releasePlayerBack();
+    afterHistorySettles(hide);
+  }
   function close() {
-    dispatch('close');
+    leaveHistoryThen(() => dispatch('close'));
   }
 
   let closedByBack = false;
@@ -151,8 +162,10 @@
       frame = 0;
       node.style.transition = 'transform 0.22s ease-out';
       if (dy > CLOSE_AT || fast) {
-        node.style.transform = 'translate3d(0, 100%, 0)';
-        setTimeout(close, 200);
+        leaveHistoryThen(() => {
+          node.style.transform = 'translate3d(0, 100%, 0)';
+          setTimeout(() => dispatch('close'), 200);
+        });
       } else {
         node.style.transform = '';
       }
@@ -387,6 +400,7 @@
       closedByBack = true;
       close();
     }, 'player');
+    releasePlayerBack = closedByOther;
     const forgetQueue = reopensOnForward('queue', () => (showQueue = true));
     window.addEventListener('pointerdown', wake, true);
     window.addEventListener('keydown', wake, true);
