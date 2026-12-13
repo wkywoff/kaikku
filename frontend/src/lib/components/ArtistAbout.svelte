@@ -190,7 +190,7 @@
         </div>
       {/if}
       {#if bio.editable && ((!bio.text && !editing) || (!bio.tags?.length && !editingTags))}
-        <div class="adds" class:spaced={bio.text || bio.tags?.length || editingTags}>
+        <div class="adds" class:spaced={bio.text || bio.tags?.length || editingTags || facts.length}>
           {#if !bio.text}<button class="pill outline" on:click={startEdit}>{$t('artist.bioAdd')}</button>{/if}
           {#if !bio.tags?.length && !editingTags}<button class="pill outline" on:click={startTags}>{$t('artist.tagsAdd')}</button>{/if}
         </div>
