@@ -12,17 +12,17 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "eslint": "^10.16.0",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.15.0",
-    "svelte": "^5.60.0",
+    "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^5.3.1",
-    "@fontsource/unbounded": "^5.3.0",
-    "@lucide/svelte": "^1.87.0"
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource/unbounded": "^5.3.1",
+    "@lucide/svelte": "^1.89.0"
   }
 }
