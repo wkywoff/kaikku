@@ -389,7 +389,7 @@ func (s *Server) creditedDiscography(artistID string, albums []deezer.Album) []d
 		artistID, pq.Array(ids))
 	if err != nil {
 		log.Printf("credited discography of %s: %v", artistID, err)
-		return albums
+		return uniqueAlbums(albums)
 	}
 	moved := map[string]bool{}
 	var add []string
@@ -408,7 +408,7 @@ func (s *Server) creditedDiscography(artistID string, albums []deezer.Album) []d
 	}
 	closeRows("credited discography of "+artistID, rows)
 	if len(moved) == 0 && len(add) == 0 {
-		return albums
+		return uniqueAlbums(albums)
 	}
 	out := slices.DeleteFunc(albums, func(a deezer.Album) bool { return moved[a.ID] })
 	var own []string
@@ -423,7 +423,18 @@ func (s *Server) creditedDiscography(artistID string, albums []deezer.Album) []d
 		out = append(out, cards...)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ReleaseDate > out[j].ReleaseDate })
-	return out
+	return uniqueAlbums(out)
+}
+
+func uniqueAlbums(albums []deezer.Album) []deezer.Album {
+	seen := make(map[string]bool, len(albums))
+	return slices.DeleteFunc(albums, func(a deezer.Album) bool {
+		if seen[a.ID] {
+			return true
+		}
+		seen[a.ID] = true
+		return false
+	})
 }
 
 func showHidden(r *http.Request) bool {

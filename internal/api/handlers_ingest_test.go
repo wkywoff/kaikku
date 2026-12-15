@@ -78,6 +78,9 @@ func mockDeezerServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/album/9", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"id":9,"title":"Test Album","cover_xl":"http://example.com/cover.jpg","release_date":"2020-01-02","artist":{"id":1,"name":"Test Artist"}}`))
 	})
+	mux.HandleFunc("/album/12", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":9,"title":"Test Album","cover_xl":"http://example.com/cover.jpg","release_date":"2020-01-02","artist":{"id":1,"name":"Test Artist"}}`))
+	})
 	mux.HandleFunc("/album/77", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"id":77,"title":"Compilation","cover_xl":"http://example.com/comp.jpg","release_date":"0000-00-00","artist":{"id":5080,"name":"Various Artists"}}`))
 	})

@@ -45,6 +45,22 @@ func TestDiscography_OpenedReleaseMissingFromDeezerListIsAdded(t *testing.T) {
 	}
 }
 
+func TestDiscography_RememberedIDThatDeezerServesAsListedReleaseIsNotRepeated(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	if _, err := db.Exec(`INSERT INTO discography_extras (artist_id, album_id) VALUES ('1', '12')`); err != nil {
+		t.Fatal(err)
+	}
+
+	var albums, artist struct{ Albums []pageAlbum }
+	getJSON(t, router, "/api/discover/artists/1/albums", token, false, &albums)
+	getJSON(t, router, "/api/discover/artists/1", token, false, &artist)
+	for name, got := range map[string][]string{"discography": albumIDs(albums.Albums), "artist page": albumIDs(artist.Albums)} {
+		if !slices.Equal(got, []string{"9", "10"}) {
+			t.Errorf("%s = %v, want 9 10", name, got)
+		}
+	}
+}
+
 func TestDiscography_RememberedReleaseFollowsCreditEdits(t *testing.T) {
 	_, router, token := newTestRouter(t)
 
