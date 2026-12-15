@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -101,7 +102,9 @@ func (s *Server) fetchFacts(ctx context.Context, id, name string) error {
 		if err != nil {
 			return err
 		}
-		r = s.factsOf(ctx, a)
+		if r, err = s.factsOf(ctx, a); err != nil {
+			return err
+		}
 		tags = genreTags(a.Genres)
 	}
 	if _, err := s.DB.Exec(
@@ -121,37 +124,65 @@ func (s *Server) fetchFacts(ctx context.Context, id, name string) error {
 	return err
 }
 
-func (s *Server) factsOf(ctx context.Context, a *musicbrainz.Artist) factsRow {
+func (s *Server) factsOf(ctx context.Context, a *musicbrainz.Artist) (factsRow, error) {
 	r := factsRow{kind: artistKind(a.Type), country: countryCode(a.Country), began: lifeDate(a.LifeSpan.Begin), ended: lifeDate(a.LifeSpan.End)}
-	place := a.BeginArea
-	if place == nil || len(place.Countries) > 0 {
-		if place != nil && r.country == "" {
-			r.country = countryCode(place.Countries[0])
-		}
-		place = nil
-		if a.Area != nil && len(a.Area.Countries) == 0 {
-			place = a.Area
-		}
+	if r.country == "" && a.BeginArea != nil {
+		r.country = countryCode(a.BeginArea.CountryCode())
 	}
-	if place != nil && place.ID != "" {
-		r.placeEN = place.Name
-		r.placeRU = s.placeName(ctx, place.ID, "ru")
+	area := placeArea(a)
+	if area == nil {
+		return r, nil
 	}
-	return r
+	p, err := s.placeOf(ctx, area)
+	if err != nil {
+		return factsRow{}, err
+	}
+	r.placeEN, r.placeRU = p.en, p.ru
+	if p.country != "" || area == a.BeginArea {
+		r.country = p.country
+	}
+	return r, nil
 }
 
-func (s *Server) placeName(ctx context.Context, id, locale string) string {
-	key := locale + ":" + id
-	if v, ok := s.placeNames.Load(key); ok {
-		return v.(string)
+func placeArea(a *musicbrainz.Artist) *musicbrainz.Area {
+	for _, area := range []*musicbrainz.Area{a.BeginArea, a.Area} {
+		if area == nil {
+			continue
+		}
+		if area.ID == "" || len(area.Countries) > 0 {
+			continue
+		}
+		return area
 	}
-	name, err := s.MusicBrainz.AreaName(ctx, id, locale)
+	return nil
+}
+
+type place struct{ en, ru, country string }
+
+const placeParentHops = 5
+
+func (s *Server) placeOf(ctx context.Context, area *musicbrainz.Area) (place, error) {
+	if v, ok := s.places.Load(area.ID); ok {
+		return v.(place), nil
+	}
+	d, err := s.MusicBrainz.AreaDetails(ctx, area.ID)
 	if err != nil {
-		log.Printf("place %s: %v", id, err)
-		return ""
+		return place{}, err
 	}
-	s.placeNames.Store(key, name)
-	return name
+	country, parent := d.CountryCode(), d.Parent
+	for hops := 0; country == "" && parent != nil && hops < placeParentHops; hops++ {
+		if country = parent.CountryCode(); country != "" {
+			break
+		}
+		up, err := s.MusicBrainz.AreaDetails(ctx, parent.ID)
+		if err != nil {
+			return place{}, err
+		}
+		country, parent = up.CountryCode(), up.Parent
+	}
+	p := place{en: cmp.Or(d.Names["en"], d.Name, area.Name), ru: d.Names["ru"], country: countryCode(country)}
+	s.places.Store(area.ID, p)
+	return p, nil
 }
 
 func artistKind(t string) string {

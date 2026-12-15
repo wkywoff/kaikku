@@ -123,15 +123,41 @@ func TestOtherErrorsAreNotRetried(t *testing.T) {
 	}
 }
 
-func TestAreaNamePrefersPrimaryAlias(t *testing.T) {
+func TestAreaDetails(t *testing.T) {
+	var inc string
 	srv := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"name":"Khabarovsk","aliases":[{"name":"Хабаровске","locale":"ru"},{"name":"Хабаровск","locale":"ru","primary":true},{"name":"Habarovsk","locale":"fi","primary":true}]}`))
+		inc = r.URL.Query().Get("inc")
+		w.Write([]byte(`{"id":"a","name":"Khabarovsk","aliases":[{"name":"Хабаровске","locale":"ru"},{"name":"Хабаровск","locale":"ru","primary":true},{"name":"Habarovsk","locale":"fi","primary":true}],
+			"relations":[{"type":"part of","direction":"forward","area":{"id":"child","name":"Suburb"}},
+			             {"type":"part of","direction":"backward","area":{"id":"krai","name":"Khabarovsk Krai","iso-3166-2-codes":["RU-KHA"]}}]}`))
 	})
 	c := NewWithBaseURL(srv.URL, 0)
-	if name, err := c.AreaName(context.Background(), "a", "ru"); err != nil || name != "Хабаровск" {
-		t.Fatalf("%q %v", name, err)
+	d, err := c.AreaDetails(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if name, _ := c.AreaName(context.Background(), "a", "de"); name != "" {
-		t.Fatalf("no alias: %q", name)
+	if inc != "aliases area-rels" {
+		t.Errorf("inc = %q", inc)
+	}
+	if d.Name != "Khabarovsk" || d.Names["ru"] != "Хабаровск" || d.Names["fi"] != "Habarovsk" || d.Names["en"] != "" {
+		t.Errorf("names = %q %v", d.Name, d.Names)
+	}
+	if d.CountryCode() != "" || d.Parent == nil || d.Parent.ID != "krai" || d.Parent.CountryCode() != "RU" {
+		t.Errorf("parent = %+v", d.Parent)
+	}
+}
+
+func TestAreaCountryCode(t *testing.T) {
+	for _, tc := range []struct {
+		area Area
+		want string
+	}{
+		{Area{Countries: []string{"GB"}, Subdivisions: []string{"GB-ENG"}}, "GB"},
+		{Area{Subdivisions: []string{"US-CA"}}, "US"},
+		{Area{}, ""},
+	} {
+		if got := tc.area.CountryCode(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.area, got, tc.want)
+		}
 	}
 }

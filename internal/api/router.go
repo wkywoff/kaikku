@@ -34,7 +34,7 @@ type Server struct {
 	lastfmWake chan struct{}
 
 	MusicBrainz  *musicbrainz.Client
-	placeNames   sync.Map
+	places       sync.Map
 	factsLoading sync.Map
 
 	FrontendIndex    string

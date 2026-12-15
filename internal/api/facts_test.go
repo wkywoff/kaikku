@@ -285,6 +285,47 @@ func TestMatchByISRC(t *testing.T) {
 	}
 }
 
+func TestFactsOf_PlaceKeepsItsOwnCountry(t *testing.T) {
+	areas := map[string]string{
+		"spb":      `{"id":"spb","name":"Sankt-Peterburg","aliases":[{"name":"Saint Petersburg","locale":"en","primary":true},{"name":"Санкт-Петербург","locale":"ru","primary":true}],"relations":[{"type":"part of","direction":"backward","area":{"id":"district","name":"Northwestern"}}]}`,
+		"district": `{"id":"district","name":"Northwestern","relations":[{"type":"part of","direction":"backward","area":{"id":"ru","name":"Russia","iso-3166-1-codes":["RU"]}}]}`,
+		"village":  `{"id":"village","name":"Nowhere"}`,
+		"sydney":   `{"id":"sydney","name":"Sydney"}`,
+	}
+	var asked atomic.Int32
+	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		w.Write([]byte(areas[strings.TrimPrefix(r.URL.Path, "/area/")]))
+	}))
+	t.Cleanup(mb.Close)
+	s := &Server{MusicBrainz: musicbrainz.NewWithBaseURL(mb.URL, 0)}
+	uk := &musicbrainz.Area{ID: "gb", Name: "United Kingdom", Countries: []string{"GB"}}
+	for _, tc := range []struct {
+		name   string
+		artist musicbrainz.Artist
+		want   factsRow
+	}{
+		{"born abroad", musicbrainz.Artist{Country: "GB", Area: uk, BeginArea: &musicbrainz.Area{ID: "spb", Name: "Sankt-Peterburg"}},
+			factsRow{country: "RU", placeEN: "Saint Petersburg", placeRU: "Санкт-Петербург"}},
+		{"birth country unknown", musicbrainz.Artist{Country: "GB", Area: uk, BeginArea: &musicbrainz.Area{ID: "village", Name: "Nowhere"}},
+			factsRow{placeEN: "Nowhere"}},
+		{"based in a city", musicbrainz.Artist{Country: "AU", Area: &musicbrainz.Area{ID: "sydney", Name: "Sydney"}},
+			factsRow{country: "AU", placeEN: "Sydney"}},
+		{"born in a country", musicbrainz.Artist{Area: uk, BeginArea: uk},
+			factsRow{country: "GB"}},
+	} {
+		got, err := s.factsOf(context.Background(), &tc.artist)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %+v %v, want %+v", tc.name, got, err, tc.want)
+		}
+	}
+	before := asked.Load()
+	s.factsOf(context.Background(), &musicbrainz.Artist{BeginArea: &musicbrainz.Area{ID: "spb"}})
+	if asked.Load() != before {
+		t.Error("a known place was looked up again")
+	}
+}
+
 func TestLeader(t *testing.T) {
 	if id, n := leader(map[string]int{"a": 2, "b": 1}); id != "a" || n != 2 {
 		t.Errorf("leader = %q %d", id, n)

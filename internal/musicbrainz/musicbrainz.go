@@ -199,9 +199,21 @@ func (c *Client) ReleaseGroupTitles(ctx context.Context, artistID string) ([]str
 }
 
 type Area struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Countries []string `json:"iso-3166-1-codes"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Countries    []string `json:"iso-3166-1-codes"`
+	Subdivisions []string `json:"iso-3166-2-codes"`
+}
+
+func (a *Area) CountryCode() string {
+	if len(a.Countries) > 0 {
+		return a.Countries[0]
+	}
+	if len(a.Subdivisions) > 0 {
+		country, _, _ := strings.Cut(a.Subdivisions[0], "-")
+		return country
+	}
+	return ""
 }
 
 type Genre struct {
@@ -231,23 +243,40 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 	return &a, nil
 }
 
-func (c *Client) AreaName(ctx context.Context, id, locale string) (string, error) {
+type AreaDetails struct {
+	Area
+	Names  map[string]string
+	Parent *Area
+}
+
+func (c *Client) AreaDetails(ctx context.Context, id string) (*AreaDetails, error) {
 	var r struct {
-		Name    string `json:"name"`
+		Area
 		Aliases []struct {
 			Name    string `json:"name"`
 			Locale  string `json:"locale"`
 			Primary bool   `json:"primary"`
 		} `json:"aliases"`
+		Relations []struct {
+			Type      string `json:"type"`
+			Direction string `json:"direction"`
+			Area      *Area  `json:"area"`
+		} `json:"relations"`
 	}
-	if err := c.get(ctx, "/area/"+url.PathEscape(id), url.Values{"inc": {"aliases"}}, &r); err != nil {
-		return "", err
+	if err := c.get(ctx, "/area/"+url.PathEscape(id), url.Values{"inc": {"aliases area-rels"}}, &r); err != nil {
+		return nil, err
 	}
-	name := ""
+	d := &AreaDetails{Area: r.Area, Names: map[string]string{}}
 	for _, a := range r.Aliases {
-		if a.Locale == locale && (a.Primary || name == "") {
-			name = a.Name
+		if a.Locale != "" && (a.Primary || d.Names[a.Locale] == "") {
+			d.Names[a.Locale] = a.Name
 		}
 	}
-	return name, nil
+	for _, rel := range r.Relations {
+		if rel.Type == "part of" && rel.Direction == "backward" && rel.Area != nil && rel.Area.ID != "" {
+			d.Parent = rel.Area
+			break
+		}
+	}
+	return d, nil
 }
