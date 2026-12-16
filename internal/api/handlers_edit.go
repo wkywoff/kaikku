@@ -108,7 +108,7 @@ func (s *Server) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 		var dz string
 		err := s.DB.QueryRow(`SELECT deezer_id FROM albums WHERE id = $1`, r.PathValue("id")).Scan(&dz)
 		if err == nil {
-			err = s.saveTracklist(dz, req.Tracklist)
+			err = s.saveTracklist(viewerOf(r), dz, req.Tracklist)
 		}
 		if err != nil {
 			writeSaveError(w, r, err)

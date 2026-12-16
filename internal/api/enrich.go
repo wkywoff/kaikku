@@ -2,6 +2,7 @@ package api
 
 import (
 	"log"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,35 @@ var (
 func init() { enrichLimit.Store(deezer.NewLimiter(3, 5*time.Second)) }
 
 const enrichQueueMax = 5000
+
+func deezerTracksOnly(tracks []deezer.Track) []deezer.Track {
+	out := make([]deezer.Track, 0, len(tracks))
+	for _, t := range tracks {
+		if !isLocalID(t.ID) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s *Server) enrichAlbumTracks(r *http.Request, album *deezer.Album, tracks []deezer.Track) {
+	fromDeezer := deezerTracksOnly(tracks)
+	if fromApp(r) {
+		s.enrichLater(s.Deezer.EnrichContributorsCached(fromDeezer))
+		guessContributors(album, fromDeezer)
+	} else {
+		s.Deezer.EnrichContributors(fromDeezer)
+	}
+	enriched := make(map[string]deezer.Track, len(fromDeezer))
+	for _, t := range fromDeezer {
+		enriched[t.ID] = t
+	}
+	for i := range tracks {
+		if t, ok := enriched[tracks[i].ID]; ok {
+			tracks[i] = t
+		}
+	}
+}
 
 func guessContributors(album *deezer.Album, tracks []deezer.Track) {
 	if len(album.Contributors) < 2 {

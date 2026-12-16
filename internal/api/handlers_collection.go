@@ -60,11 +60,12 @@ func (s *Server) downloadTracks(userID string, deezerIDs ...string) {
 
 func (s *Server) downloadAlbum(userID string, album *deezer.Album) {
 	s.inBackground(func() {
-		tracks, _, err := s.albumTracks(album)
+		tracks, _, err := s.albumTracks(viewer{}, album)
 		if err != nil {
 			log.Printf("background download album %s: %v", album.ID, err)
 			return
 		}
+		tracks = deezerTracksOnly(tracks)
 		s.Deezer.EnrichContributors(tracks)
 		for _, t := range tracks {
 			if s.queueFull(userID) {

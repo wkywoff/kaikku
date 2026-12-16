@@ -19,7 +19,7 @@
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
   import { dropRest, nextPaint, rowStep } from '../../dragDrop.js';
-  import { trackIdFrom, isShortDeezerLink, isLocalId } from '../../links.js';
+  import { trackIdFrom, isShortDeezerLink } from '../../links.js';
   import AlignJustify from '@lucide/svelte/icons/align-justify';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -44,7 +44,6 @@
     if (isShortDeezerLink(text)) throw new Error($t('edit.shortLink'));
     const id = trackIdFrom(text);
     if (!id) throw new Error($t('edit.badTrackLink'));
-    if (isLocalId(id)) throw new Error($t('edit.deezerOnly'));
     if (rows.some((r) => r.id === id)) throw new Error($t('edit.trackExists'));
     return rowFromTrack(await api.discoverTrack(id), albumId);
   }

@@ -14,7 +14,7 @@ import (
 
 const maxTracklist = 300
 
-func (s *Server) albumTracks(album *deezer.Album) (tracks []deezer.Track, arranged bool, err error) {
+func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Track, arranged bool, err error) {
 	tracks, err = s.Deezer.GetAlbumTracks(album, 200)
 	if err != nil {
 		return nil, false, err
@@ -24,18 +24,28 @@ func (s *Server) albumTracks(album *deezer.Album) (tracks []deezer.Track, arrang
 		Scan(pq.Array(&list), pq.Array(&from)) != nil {
 		return tracks, false, nil
 	}
-	return s.arrangeTracks(tracks, list, from), true, nil
+	return s.arrangeTracks(v, tracks, list, from), true, nil
 }
 
-func (s *Server) arrangeTracks(tracks []deezer.Track, list, from []string) []deezer.Track {
-	own := make(map[string]deezer.Track, len(tracks))
+func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []string) []deezer.Track {
+	known := make(map[string]deezer.Track, len(tracks)+len(list))
 	for _, t := range tracks {
-		own[t.ID] = t
+		known[t.ID] = t
+	}
+	kaikku, err := s.localTracks(v, slices.DeleteFunc(slices.Clone(list), func(id string) bool { return !isLocalID(id) }))
+	if err != nil {
+		log.Printf("tracklist: kaikku tracks: %v", err)
+	}
+	for _, t := range kaikku {
+		known[t.ID] = t
 	}
 	out := make([]deezer.Track, 0, len(list))
 	for _, id := range list {
-		if t, ok := own[id]; ok {
+		if t, ok := known[id]; ok {
 			out = append(out, t)
+			continue
+		}
+		if isLocalID(id) {
 			continue
 		}
 		t, err := s.Deezer.GetTrack(id)
@@ -67,14 +77,14 @@ func renumber(tracks []deezer.Track, albumID string) {
 	}
 }
 
-func (s *Server) saveTracklist(albumDeezerID string, ids []string) error {
+func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) error {
 	if len(ids) == 0 || len(ids) > maxTracklist {
 		return &badRequest{fmt.Sprintf("tracklist must have 1 to %d tracks", maxTracklist)}
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if !validDeezerID(id) || seen[id] {
-			return &badRequest{"tracklist must be distinct numeric Deezer track IDs"}
+		if !validCatalogID(id) || seen[id] {
+			return &badRequest{"tracklist must be distinct Deezer or kaikku track IDs"}
 		}
 		seen[id] = true
 	}
@@ -92,6 +102,14 @@ func (s *Server) saveTracklist(albumDeezerID string, ids []string) error {
 	}
 	for _, id := range ids {
 		if slices.Contains(from, id) {
+			continue
+		}
+		if isLocalID(id) {
+			if found, err := s.localTracks(v, []string{id}); err != nil {
+				return err
+			} else if len(found) == 0 {
+				return &badRequest{fmt.Sprintf("track %s not found", id)}
+			}
 			continue
 		}
 		if _, err := s.Deezer.GetTrack(id); err != nil {
@@ -117,8 +135,8 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "numeric deezer id is required")
 		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !validDeezerID(req.Track) || !validDeezerID(req.With) {
-		writeError(w, http.StatusBadRequest, "track and with must be Deezer track IDs")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !validCatalogID(req.Track) || !validCatalogID(req.With) {
+		writeError(w, http.StatusBadRequest, "track and with must be Deezer or kaikku track IDs")
 		return
 	}
 	if _, err := s.claimAlbum(dz); err != nil {
@@ -130,7 +148,8 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	tracks, _, err := s.albumTracks(album)
+	v := viewerOf(r)
+	tracks, _, err := s.albumTracks(v, album)
 	if err != nil {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return
@@ -152,7 +171,7 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ids[at] = req.With
-	if err := s.saveTracklist(dz, ids); err != nil {
+	if err := s.saveTracklist(v, dz, ids); err != nil {
 		writeSaveError(w, r, err)
 		return
 	}

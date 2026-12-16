@@ -87,7 +87,7 @@ func TestAlbumTracklist_ReorderAndReplace(t *testing.T) {
 func TestArrangeTracks_DeezerAddedTracksGoLast(t *testing.T) {
 	_, _, _, srv := newTestServer(t)
 	own := []deezer.Track{{ID: "501"}, {ID: "502"}, {ID: "503"}}
-	got := srv.arrangeTracks(own, []string{"502", "501"}, []string{"501", "502"})
+	got := srv.arrangeTracks(viewer{}, own, []string{"502", "501"}, []string{"501", "502"})
 	ids := ""
 	for _, t := range got {
 		ids += t.ID + " "
@@ -127,4 +127,37 @@ func TestTracklistPlayCountsForTheAlbum(t *testing.T) {
 		!strings.Contains(recent.Items[0].Album.CoverURL, "comp") {
 		t.Errorf("recent: %+v", recent.Items)
 	}
+}
+
+func TestAlbumTracklist_TakesKaikkuTracks(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	listener := invitedUser(t, router, token, "listener")
+	var id string
+	if err := json.Unmarshal(postJSON(router, "/api/albums/deezer/77/claim", "", token).Body.Bytes(), &struct{ ID *string }{&id}); err != nil || id == "" {
+		t.Fatalf("claim: %v", err)
+	}
+	admin := userIDOf(t, router, token)
+	rel := seedOwnRelease(t, db, admin, false)
+	draft := seedOwnRelease(t, db, admin, true)
+
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["501","502","`+rel.tracks[0]+`","`+draft.tracks[0]+`"]}`, http.StatusOK)
+	tracks := albumTracklist(t, router, token)
+	if got, want := trackIDs(tracks), "501 502 "+rel.tracks[0]+" "+draft.tracks[0]+" "; got != want {
+		t.Fatalf("with kaikku tracks: %s, want %s", got, want)
+	}
+	if tracks[2].Album != "Compilation" {
+		t.Errorf("kaikku track shows album %q, want the Deezer release", tracks[2].Album)
+	}
+	if got, want := trackIDs(albumTracklist(t, router, listener)), "501 502 "+rel.tracks[0]+" "; got != want {
+		t.Errorf("listener sees %s, want %s without the draft", got, want)
+	}
+
+	if rec := postJSON(router, "/api/albums/deezer/77/tracklist/replace", `{"track":"`+rel.tracks[0]+`","with":"`+rel.tracks[1]+`"}`, token); rec.Code != http.StatusOK {
+		t.Fatalf("replace with a kaikku track: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, want := trackIDs(albumTracklist(t, router, token)), "501 502 "+rel.tracks[1]+" "+draft.tracks[0]+" "; got != want {
+		t.Errorf("after replace: %s, want %s", got, want)
+	}
+
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["501","k999999"]}`, http.StatusBadRequest)
 }
