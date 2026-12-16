@@ -128,7 +128,6 @@
   }
 </script>
 
-<AudioDrop invalid={invalid && !rows.length} on:files on:rejected />
 <input
   bind:this={replaceInput}
   type="file"
@@ -265,12 +264,21 @@
   {/if}
 {/if}
 
+<div class="upload" class:alone={!rows.length}>
+  <AudioDrop invalid={invalid && !rows.length} on:files on:rejected />
+</div>
+
 <style>
   .rows {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    margin-top: 12px;
+  }
+  .upload {
+    margin: 16px 0 20px;
+  }
+  .upload.alone {
+    margin-top: 0;
   }
   .slot {
     position: relative;
