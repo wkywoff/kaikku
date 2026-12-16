@@ -5,11 +5,11 @@
   import { t } from '../../i18n.js';
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
-  import { AUDIO_ACCEPT, isAudioFile, naturalCompare, discsOf } from '../../uploads.js';
+  import { AUDIO_ACCEPT, discsOf } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
+  import AudioDrop from './AudioDrop.svelte';
   import AlignJustify from '@lucide/svelte/icons/align-justify';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
-  import Upload from '@lucide/svelte/icons/upload';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -28,20 +28,9 @@
   export let invalid = false;
 
   const dispatch = createEventDispatcher();
-  let fileInput;
   let replaceInput;
   let replaceRow = null;
-  let over = false;
 
-  function pick(list) {
-    const files = [...list].filter(isAudioFile).sort((a, b) => naturalCompare(a.name, b.name));
-    if (files.length) dispatch('files', files);
-    else if (list.length) dispatch('rejected');
-  }
-  function onDrop(e) {
-    over = false;
-    pick(e.dataTransfer?.files || []);
-  }
 
   function menu(e, row) {
     if (row.other) return openMenu(e, [{ label: $t('upload.removeFromRelease'), icon: X, onClick: () => dispatch('remove', row) }]);
@@ -139,34 +128,18 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="drop"
-  class:over
-  class:invalid={invalid && !rows.length}
-  on:dragover|preventDefault={() => (over = true)}
-  on:dragleave={() => (over = false)}
-  on:drop|preventDefault={onDrop}
->
-  <Upload size={28} />
-  <div class="drop-text">
-    <strong>{$t('upload.dropAudio')}</strong>
-    <span>{$t('upload.audioHint')}</span>
-  </div>
-  <button type="button" class="pill outline lg" on:click={() => fileInput.click()}>{$t('upload.chooseFiles')}</button>
-  <input bind:this={fileInput} type="file" accept={AUDIO_ACCEPT} multiple hidden on:change={(e) => (pick(e.currentTarget.files), (e.currentTarget.value = ''))} />
-  <input
-    bind:this={replaceInput}
-    type="file"
-    accept={AUDIO_ACCEPT}
-    hidden
-    on:change={(e) => {
-      const f = e.currentTarget.files[0];
-      e.currentTarget.value = '';
-      if (f && replaceRow) dispatch('replace', { row: replaceRow, file: f });
-    }}
-  />
-</div>
+<AudioDrop invalid={invalid && !rows.length} on:files on:rejected />
+<input
+  bind:this={replaceInput}
+  type="file"
+  accept={AUDIO_ACCEPT}
+  hidden
+  on:change={(e) => {
+    const f = e.currentTarget.files[0];
+    e.currentTarget.value = '';
+    if (f && replaceRow) dispatch('replace', { row: replaceRow, file: f });
+  }}
+/>
 
 {#if rows.length}
   {#if hasDiscs}<div class="disc-head"><Disc3 size={16} /> {$t('tracks.disc', { n: 1 })}</div>{/if}
@@ -293,39 +266,6 @@
 {/if}
 
 <style>
-  .drop {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 20px;
-    border: 2px dashed var(--line);
-    border-radius: 8px;
-    color: var(--text-dim);
-    transition:
-      border-color 0.15s,
-      background-color 0.15s;
-  }
-  .drop.over {
-    border-color: var(--text);
-    background: rgba(255, 255, 255, 0.04);
-  }
-  .drop.invalid {
-    border-color: var(--danger);
-  }
-  .drop-text {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .drop-text strong {
-    color: var(--text);
-    font-size: 15px;
-  }
-  .drop-text span {
-    font-size: 13px;
-  }
   .rows {
     display: flex;
     flex-direction: column;
@@ -583,10 +523,6 @@
     font-size: 14px;
   }
   @media (max-width: 560px) {
-    .drop {
-      flex-direction: column;
-      align-items: flex-start;
-    }
     .details {
       padding-left: 12px;
     }

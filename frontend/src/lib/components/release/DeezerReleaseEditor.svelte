@@ -46,6 +46,7 @@
   let newImageUrl = null;
   let saving = false;
   let editingTrack = null;
+  let uploading = false;
 
   const ref = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
   const ids = (list) => list.map((a) => a.id);
@@ -210,9 +211,32 @@
     }
   }
 
-  const unguard = guardLeave(() => !dirty || confirm($t('upload.leaveConfirm')));
+  function withSaved(tracklist) {
+    server = JSON.stringify({ ...JSON.parse(server), tracklist });
+  }
+
+  function bonusUploaded(row) {
+    if (!rows.some((r) => r.id === row.id)) rows = [...rows, row];
+    const saved = JSON.parse(server).tracklist || [];
+    if (!saved.includes(row.id)) withSaved([...saved, row.id]);
+    clearPageCaches();
+  }
+
+  async function deleteBonus(row) {
+    if (!confirm($t('upload.deleteTrackConfirm', { title: row.title }))) return;
+    try {
+      await api.deleteUploadTrack(row.id);
+      rows = rows.filter((r) => r.id !== row.id);
+      withSaved((JSON.parse(server).tracklist || []).filter((tid) => tid !== row.id));
+      clearPageCaches();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+
+  const unguard = guardLeave(() => (!dirty && !uploading) || confirm($t('upload.leaveConfirm')));
   function beforeUnload(e) {
-    if (dirty) e.preventDefault();
+    if (dirty || uploading) e.preventDefault();
   }
   onMount(load);
   onDestroy(() => {
@@ -253,7 +277,14 @@
   <section class="card">
     <h2>{$t('upload.tracks')}{#if rows?.length}<span class="count">{rows.length}</span>{/if}</h2>
     {#if rows}
-      <DeezerTrackRows bind:rows albumId={id} on:edit={(e) => (editingTrack = e.detail.id)} />
+      <DeezerTrackRows
+        bind:rows
+        bind:uploading
+        albumId={id}
+        on:edit={(e) => (editingTrack = e.detail.id)}
+        on:uploaded={(e) => bonusUploaded(e.detail)}
+        on:delete={(e) => deleteBonus(e.detail)}
+      />
     {:else}
       <p class="muted">{$t('edit.noTracklist')}</p>
     {/if}

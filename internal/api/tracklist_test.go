@@ -1,16 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"kaikku/internal/deezer"
+	"kaikku/internal/ingest"
 )
 
 type tracklistTrack struct {
 	ID      string `json:"id"`
+	Title   string `json:"title"`
 	Album   string `json:"album"`
 	TrackNo int    `json:"track_no"`
 	DiscNo  int    `json:"disc_no"`
@@ -160,4 +164,124 @@ func TestAlbumTracklist_TakesKaikkuTracks(t *testing.T) {
 	}
 
 	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["501","k999999"]}`, http.StatusBadRequest)
+}
+
+func fakeAudioProcessing(t *testing.T) {
+	t.Helper()
+	freeSpace = func(string) (uint64, error) { return 50 << 30, nil }
+	probeUpload = func(context.Context, string) (*ingest.UploadInfo, error) {
+		return &ingest.UploadInfo{Duration: 2}, nil
+	}
+	prepareUpload = func(_ context.Context, _, dst string, _ *ingest.UploadInfo) (float64, float64, int, error) {
+		return -14, 0, 2000, os.WriteFile(dst, []byte("audio"), 0o644)
+	}
+	t.Cleanup(func() {
+		freeSpace, probeUpload, prepareUpload = statFree, ingest.ProbeUpload, ingest.PrepareUpload
+	})
+}
+
+func TestAlbumTracklist_UploadedBonusTrack(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	listener := invitedUser(t, router, token, "listener")
+	var id string
+	if err := json.Unmarshal(postJSON(router, "/api/albums/deezer/77/claim", "", token).Body.Bytes(), &struct{ ID *string }{&id}); err != nil || id == "" {
+		t.Fatalf("claim: %v", err)
+	}
+	db.Exec(`INSERT INTO tracks (deezer_id, album_id, title, duration_ms, storage_key) VALUES ('501', $1, 'Album Track One', 180000, 'a.m4a')`, id)
+	if rec := adminRequest(router, "PUT", "/api/me/liked/501", listener, nil, ""); rec.Code >= 300 {
+		t.Fatalf("like: %d %s", rec.Code, rec.Body.String())
+	}
+	var likedBefore string
+	db.QueryRow(`SELECT meta::text FROM liked_tracks WHERE deezer_id = '501'`).Scan(&likedBefore)
+
+	path := "/api/albums/deezer/77/tracklist/audio?name=03%20-%20Bonus.wav"
+	if rec := uploadAudio(router, listener, path, []byte("RIFF")); rec.Code != http.StatusForbidden {
+		t.Fatalf("listener upload: %d", rec.Code)
+	}
+	rec := uploadAudio(router, token, path, []byte("RIFF"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	var added struct{ Track deezer.Track }
+	json.Unmarshal(rec.Body.Bytes(), &added)
+	bonus := added.Track
+	if !isLocalID(bonus.ID) || bonus.Title != "Bonus" || bonus.AlbumID != "77" || bonus.ArtistID != "5080" ||
+		bonus.DurationMs != 2000 || !strings.Contains(bonus.CoverURL, "comp") {
+		t.Fatalf("uploaded track = %+v", bonus)
+	}
+
+	for _, who := range []string{token, listener} {
+		tracks := albumTracklist(t, router, who)
+		if got, want := trackIDs(tracks), "501 502 "+bonus.ID+" "; got != want {
+			t.Fatalf("tracklist: %s, want %s", got, want)
+		}
+		if tracks[2].Album != "Compilation" || tracks[2].DiscNo != 2 || tracks[2].TrackNo != 2 {
+			t.Errorf("bonus track in the release: %+v", tracks[2])
+		}
+	}
+
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["`+bonus.ID+`","501","502"]}`, http.StatusOK)
+	if got, want := trackIDs(albumTracklist(t, router, listener)), bonus.ID+" 501 502 "; got != want {
+		t.Errorf("dragged: %s, want %s", got, want)
+	}
+
+	trackPath := "/api/uploads/tracks/" + bonus.ID
+	call(t, router, "PUT", trackPath, listener, `{"title":"Mine now"}`, http.StatusForbidden)
+	var st struct {
+		Title          string
+		Artists        []struct{ ID string }
+		AlbumID        string                `json:"album_id"`
+		ReleaseArtists []struct{ ID string } `json:"release_artists"`
+	}
+	json.Unmarshal(call(t, router, "PUT", trackPath, token, `{"title":"Renamed Bonus","artists":null}`, http.StatusOK), &st)
+	if st.Title != "Renamed Bonus" || st.Artists != nil || st.AlbumID != "77" || len(st.ReleaseArtists) != 1 || st.ReleaseArtists[0].ID != "5080" {
+		t.Errorf("renamed = %+v", st)
+	}
+	if tracks := albumTracklist(t, router, listener); tracks[0].ID != bonus.ID || tracks[0].Title != "Renamed Bonus" {
+		t.Errorf("listener sees %+v", tracks[0])
+	}
+	var likedAfter string
+	db.QueryRow(`SELECT meta::text FROM liked_tracks WHERE deezer_id = '501'`).Scan(&likedAfter)
+	if likedAfter != likedBefore {
+		t.Errorf("a Deezer track's snapshot changed with the bonus track: %s, was %s", likedAfter, likedBefore)
+	}
+
+	found, err := srv.searchLocal(viewer{}, "Renamed Bonus", 10)
+	if err != nil || len(found.tracks) != 1 {
+		t.Errorf("search finds %+v, %v", found.tracks, err)
+	}
+
+	call(t, router, "DELETE", trackPath, listener, "", http.StatusForbidden)
+	call(t, router, "DELETE", trackPath, token, "", http.StatusNoContent)
+	if got := trackIDs(albumTracklist(t, router, listener)); got != "501 502 " {
+		t.Errorf("after delete: %s", got)
+	}
+	var n int
+	db.QueryRow(`SELECT count(*) FROM tracks WHERE deezer_id = $1`, bonus.ID).Scan(&n)
+	if n != 0 {
+		t.Error("the deleted bonus track is still stored")
+	}
+}
+
+func TestAlbumTracklist_BonusTrackOutsideTheTracklistIsNotFound(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	rec := uploadAudio(router, token, "/api/albums/deezer/77/tracklist/audio?name=Hidden%20Gem.wav", []byte("RIFF"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	var id string
+	db.QueryRow(`SELECT id FROM albums WHERE deezer_id = '77'`).Scan(&id)
+	if rec := postJSON(router, "/api/albums/"+id+"/reset", "", token); rec.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := trackIDs(albumTracklist(t, router, token)); got != "501 502 " {
+		t.Errorf("after reset: %s", got)
+	}
+	if found, err := srv.searchLocal(viewer{}, "Hidden Gem", 10); err != nil || len(found.tracks) != 0 {
+		t.Errorf("search finds %+v, %v", found.tracks, err)
+	}
 }

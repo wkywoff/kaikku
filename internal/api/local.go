@@ -280,6 +280,7 @@ func (s *Server) localTracks(v viewer, ids []string) ([]deezer.Track, error) {
 	}
 	defer rows.Close()
 	byID := map[string]deezer.Track{}
+	bonus := map[string][]string{}
 	for rows.Next() {
 		var t deezer.Track
 		var cover, owner string
@@ -293,11 +294,15 @@ func (s *Server) localTracks(v viewer, ids []string) ([]deezer.Track, error) {
 		if cover != "" {
 			t.CoverURL = "/media/" + cover
 		}
+		if !isLocalID(t.AlbumID) {
+			bonus[t.AlbumID] = append(bonus[t.AlbumID], t.ID)
+		}
 		byID[t.ID] = t
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	s.fromDeezerRelease(byID, bonus)
 	out := make([]deezer.Track, 0, len(byID))
 	for _, id := range ids {
 		if t, ok := byID[id]; ok {
@@ -306,6 +311,25 @@ func (s *Server) localTracks(v viewer, ids []string) ([]deezer.Track, error) {
 	}
 	s.overlayFor(nil, nil, out)
 	return out, nil
+}
+
+func (s *Server) fromDeezerRelease(byID map[string]deezer.Track, bonus map[string][]string) {
+	if s.Deezer == nil {
+		return
+	}
+	for albumID, ids := range bonus {
+		album, err := s.Deezer.GetAlbum(albumID)
+		if err != nil {
+			log.Printf("bonus tracks of %s: %v", albumID, err)
+			continue
+		}
+		for _, id := range ids {
+			t := byID[id]
+			t.Album, t.CoverURL = album.Title, album.CoverURL
+			t.ArtistID, t.Artist, t.Contributors = album.ArtistID, album.ArtistName, slices.Clone(album.Contributors)
+			byID[id] = t
+		}
+	}
 }
 
 func (s *Server) localArtist(id string) (*deezer.Artist, string, error) {
@@ -325,7 +349,7 @@ func (s *Server) localArtist(id string) (*deezer.Artist, string, error) {
 func (s *Server) localArtistTracks(v viewer, artistID string, limit int) ([]deezer.Track, error) {
 	rows, err := s.DB.Query(
 		`SELECT t.deezer_id FROM tracks t JOIN albums a ON a.id = t.album_id
-		  WHERE NOT a.draft AND NOT a.hidden
+		  WHERE NOT a.draft AND NOT a.hidden AND `+listedBonus+`
 		    AND (a.artist_ids @> ARRAY[$1]
 		         OR EXISTS (SELECT 1 FROM track_overrides o WHERE o.deezer_id = t.deezer_id AND o.artist_ids @> ARRAY[$1]))
 		  ORDER BY a.released_at DESC NULLS LAST, a.created_at DESC, t.disc_no, t.track_no
@@ -481,6 +505,8 @@ func (s *Server) deezerRowOnly(table string, next http.HandlerFunc) http.Handler
 	}
 }
 
+const listedBonus = `(a.deezer_id LIKE 'k%' OR t.deezer_id NOT LIKE 'k%' OR a.tracklist @> ARRAY[t.deezer_id])`
+
 type localResults struct {
 	tracks  []deezer.Track
 	artists []deezer.Artist
@@ -524,7 +550,7 @@ func (s *Server) searchLocal(v viewer, q string, limit int) (localResults, error
 		return out, err
 	}
 	trackIDs, err := ids(`SELECT t.deezer_id FROM tracks t JOIN albums a ON a.id = t.album_id
-		WHERE t.deezer_id LIKE 'k%' AND NOT a.draft AND NOT a.hidden
+		WHERE t.deezer_id LIKE 'k%' AND NOT a.draft AND NOT a.hidden AND ` + listedBonus + `
 		  AND EXISTS (SELECT 1 FROM unnest($3::text[]) w WHERE strpos(lower(t.title), lower(w)) > 0)
 		  AND (SELECT bool_and(strpos(lower(t.title || ' ' || coalesce(
 		         (SELECT string_agg(ar.name, ' ') FROM artists ar

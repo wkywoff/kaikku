@@ -216,24 +216,14 @@ func (s *Server) handleAddReleaseAudio(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(a.src)
 	defer releaseAudioSlot()
 
-	title := a.info.Tags.Title
-	if title == "" {
-		title = titleFromFilename(r.URL.Query().Get("name"))
-	}
-	if tooLong(title) {
-		title = string([]rune(title)[:maxTitle])
-	}
+	title := uploadedTitle(r, a)
 	trackID, disc, err := s.insertOwnTrack(rel, title, a)
 	if err != nil {
 		s.removeStorageFiles(a.key)
 		serverError(w, r, "could not save the track", err)
 		return
 	}
-	if l := a.info.Tags.Lyrics; l != "" && len(l) <= maxLyricsFromTag && s.Lyrics != nil {
-		if err := s.saveOwnLyrics(r.Context(), trackID, a.info.Tags.Lyrics); err != nil {
-			log.Printf("lyrics of %s from tags: %v", trackID, err)
-		}
-	}
+	s.lyricsFromTags(r, trackID, a)
 	resp := map[string]any{
 		"track": uploadTrack{ID: trackID, Title: title, DurationMs: a.durationMs, Disc: disc},
 		"tags":  a.info.Tags,
@@ -242,6 +232,25 @@ func (s *Server) handleAddReleaseAudio(w http.ResponseWriter, r *http.Request) {
 		resp["cover_url"] = url
 	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+func uploadedTitle(r *http.Request, a receivedAudio) string {
+	title := a.info.Tags.Title
+	if title == "" {
+		title = titleFromFilename(r.URL.Query().Get("name"))
+	}
+	if tooLong(title) {
+		title = string([]rune(title)[:maxTitle])
+	}
+	return title
+}
+
+func (s *Server) lyricsFromTags(r *http.Request, trackID string, a receivedAudio) {
+	if l := a.info.Tags.Lyrics; l != "" && len(l) <= maxLyricsFromTag && s.Lyrics != nil {
+		if err := s.saveOwnLyrics(r.Context(), trackID, l); err != nil {
+			log.Printf("lyrics of %s from tags: %v", trackID, err)
+		}
+	}
 }
 
 func (s *Server) insertOwnTrack(rel releaseRow, title string, a receivedAudio) (string, int, error) {
@@ -327,7 +336,7 @@ func (s *Server) handleDeleteOwnTrack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !rel.draft {
+	if !rel.draft && isLocalID(rel.id) {
 		var n int
 		s.DB.QueryRow(
 			`SELECT count(*) FROM (SELECT deezer_id FROM tracks WHERE album_id = $1
@@ -349,11 +358,18 @@ func (s *Server) handleDeleteOwnTrack(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ownTrackFor(w http.ResponseWriter, r *http.Request) (releaseRow, string, bool) {
 	trackID := r.PathValue("id")
-	var albumID string
+	var albumID, libraryID string
 	if !isLocalID(trackID) || s.DB.QueryRow(
-		`SELECT a.deezer_id FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.deezer_id = $1`, trackID).Scan(&albumID) != nil {
+		`SELECT a.deezer_id, a.id FROM tracks t JOIN albums a ON a.id = t.album_id WHERE t.deezer_id = $1`, trackID).Scan(&albumID, &libraryID) != nil {
 		writeError(w, http.StatusNotFound, "track not found")
 		return releaseRow{}, "", false
+	}
+	if !isLocalID(albumID) {
+		if !viewerOf(r).admin {
+			writeError(w, http.StatusForbidden, "only an admin can change a Deezer release")
+			return releaseRow{}, "", false
+		}
+		return releaseRow{id: albumID, libraryID: libraryID}, trackID, true
 	}
 	rel, ok := s.releaseByID(w, r, albumID)
 	return rel, trackID, ok

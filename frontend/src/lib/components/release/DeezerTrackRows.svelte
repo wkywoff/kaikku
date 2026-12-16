@@ -1,4 +1,6 @@
 <script context="module">
+  import { isLocalId } from '../../links.js';
+
   export function rowFromTrack(tr, album) {
     const names = tr.contributors?.length ? tr.contributors.map((a) => a.name) : [tr.artist];
     return {
@@ -6,6 +8,7 @@
       title: tr.title,
       artist: names.filter(Boolean).join(', '),
       other: String(tr.album_id) !== String(album),
+      bonus: isLocalId(tr.id) && String(tr.album_id) === String(album),
       durationMs: tr.duration_ms || 0,
       explicit: !!tr.explicit,
     };
@@ -13,9 +16,12 @@
 </script>
 
 <script>
-  import { createEventDispatcher, tick } from 'svelte';
+  import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { api } from '../../api.js';
   import { t } from '../../i18n.js';
+  import { toast } from '../../stores/toast.js';
+  import { MAX_AUDIO_BYTES, createQueue } from '../../uploads.js';
+  import AudioDrop from '../upload/AudioDrop.svelte';
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
   import { dropRest, nextPaint, rowStep } from '../../dragDrop.js';
@@ -27,9 +33,13 @@
   import X from '@lucide/svelte/icons/x';
   import Link2 from '@lucide/svelte/icons/link-2';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import RotateCw from '@lucide/svelte/icons/rotate-cw';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
 
   export let rows = [];
   export let albumId;
+  export let uploading = false;
 
   const dispatch = createEventDispatcher();
 
@@ -39,6 +49,34 @@
   let busy = '';
   let addLink = '';
   let addError = '';
+
+  let pending = [];
+  const queue = createQueue(
+    (item, onProgress, signal) => api.addAlbumAudio(albumId, item.file, { onProgress, signal }),
+    syncQueue,
+  );
+  onDestroy(() => queue.stop());
+
+  function syncQueue() {
+    for (const item of queue.items) {
+      if (item.state === 'done' && !item.taken) {
+        item.taken = true;
+        dispatch('uploaded', rowFromTrack(item.result.track, albumId));
+      }
+    }
+    pending = queue.items.filter((item) => !item.taken && !item.dismissed);
+  }
+  $: uploading = pending.some((item) => item.state !== 'error');
+
+  function addFiles(files) {
+    const ok = files.filter((file) => file.size <= MAX_AUDIO_BYTES || (toast($t('upload.tooBig', { name: file.name }), 'error'), false));
+    if (ok.length) queue.add(ok);
+  }
+
+  function dismiss(item) {
+    item.dismissed = true;
+    syncQueue();
+  }
 
   async function trackByLink(text) {
     if (isShortDeezerLink(text)) throw new Error($t('edit.shortLink'));
@@ -79,16 +117,15 @@
   }
 
   function menu(e, row, i) {
+    const remove = row.bonus
+      ? { label: $t('upload.removeTrack'), icon: Trash2, danger: true, onClick: () => dispatch('delete', row) }
+      : { label: $t('upload.removeFromRelease'), icon: X, onClick: () => ((rows = rows.filter((r) => r !== row)), (replacing = -1), dispatch('change')) };
     openMenu(e, [
       { label: $t('edit.trackTitle'), icon: Pencil, onClick: () => dispatch('edit', row) },
-      {
-        label: $t('edit.replaceTrack'),
-        icon: Replace,
-        onClick: () => ((replacing = i), (link = ''), (linkError = '')),
-      },
-      ...(rows.length > 1
-        ? [{ label: $t('upload.removeFromRelease'), icon: X, onClick: () => ((rows = rows.filter((r) => r !== row)), (replacing = -1), dispatch('change')) }]
-        : []),
+      ...(row.bonus
+        ? []
+        : [{ label: $t('edit.replaceTrack'), icon: Replace, onClick: () => ((replacing = i), (link = ''), (linkError = '')) }]),
+      ...(rows.length > 1 ? [remove] : []),
     ]);
   }
 
@@ -189,6 +226,46 @@
       {/if}
     </div>
   {/each}
+</div>
+
+{#if pending.length}
+  <div class="rows pending">
+    {#each pending as item (item.key)}
+      <div class="row">
+        <span class="handle"></span>
+        <span class="n"></span>
+        <div class="main">
+          <span class="title">{item.file.name}</span>
+          {#if item.state === 'error'}
+            <span class="status err"><CircleAlert size={14} /> {item.error || $t('upload.failed')}</span>
+          {:else}
+            <span class="status">
+              {#if item.state === 'uploading'}
+                <span class="bar"><span style:width="{Math.round(item.progress * 100)}%"></span></span>
+                {$t('upload.uploadingPct', { pct: Math.round(item.progress * 100) })}
+              {:else if item.state === 'processing'}
+                <LoaderCircle class="spin" size={14} /> {$t('upload.processing')}
+              {:else}
+                {$t('upload.queued')}
+              {/if}
+            </span>
+          {/if}
+        </div>
+        {#if item.state === 'error'}
+          <button type="button" class="icon-btn" title={$t('upload.retry')} aria-label={$t('upload.retry')} on:click={() => queue.retry(item)}>
+            <RotateCw size={18} />
+          </button>
+          <button type="button" class="icon-btn" title={$t('album.close')} aria-label={$t('album.close')} on:click={() => dismiss(item)}>
+            <X size={18} />
+          </button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/if}
+
+<div class="upload">
+  <AudioDrop hint={$t('edit.bonusAudioHint')} on:files={(e) => addFiles(e.detail)} on:rejected={() => toast($t('upload.notAudio'), 'error')} />
 </div>
 
 <div class="field add">
@@ -308,6 +385,39 @@
   .replace {
     padding: 10px 8px 12px 68px;
   }
+  .pending {
+    margin-top: 4px;
+  }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .status.err {
+    color: var(--danger);
+    white-space: normal;
+  }
+  .bar {
+    width: 120px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--text);
+    transition: width 0.2s;
+  }
+  .upload {
+    margin: 16px 0 20px;
+  }
   .add {
     margin-top: 0;
     padding-top: 20px;
@@ -324,6 +434,9 @@
     }
     .replace {
       padding-left: 8px;
+    }
+    .bar {
+      width: 64px;
     }
   }
 </style>

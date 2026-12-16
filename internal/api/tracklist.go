@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 
 	"github.com/lib/pq"
@@ -68,7 +69,7 @@ func renumber(tracks []deezer.Track, albumID string) {
 	disc := 1
 	for i := range tracks {
 		t := &tracks[i]
-		if t.AlbumID == albumID && t.DiscNo > 0 {
+		if t.AlbumID == albumID && t.DiscNo > 0 && !isLocalID(t.ID) {
 			disc = t.DiscNo
 		}
 		t.DiscNo = disc
@@ -176,4 +177,84 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.handleDiscoverAlbum(w, r)
+}
+
+func (s *Server) handleAddAlbumAudio(w http.ResponseWriter, r *http.Request) {
+	dz := r.PathValue("id")
+	if !validDeezerID(dz) {
+		writeError(w, http.StatusBadRequest, "numeric deezer id is required")
+		return
+	}
+	libraryID, err := s.claimAlbum(dz)
+	if err != nil {
+		writeSaveError(w, r, err)
+		return
+	}
+	album, err := s.Deezer.GetAlbum(dz)
+	if err != nil {
+		writeDeezerError(w, "deezer album lookup failed", err)
+		return
+	}
+	a, ok := s.receiveAudio(w, r)
+	if !ok {
+		return
+	}
+	defer os.Remove(a.src)
+	defer releaseAudioSlot()
+	rel := releaseRow{id: dz, libraryID: libraryID}
+	trackID, _, err := s.insertOwnTrack(rel, uploadedTitle(r, a), a)
+	if err != nil {
+		s.removeStorageFiles(a.key)
+		serverError(w, r, "could not save the track", err)
+		return
+	}
+	v := viewerOf(r)
+	if err := s.appendToTracklist(v, album, trackID); err != nil {
+		if keys, derr := s.deleteOwn(dz, libraryID, trackID); derr == nil {
+			s.removeStorageFiles(s.unreferencedAudio(keys...)...)
+		}
+		writeSaveError(w, r, err)
+		return
+	}
+	s.lyricsFromTags(r, trackID, a)
+	t, err := s.catalogTrack(v, trackID)
+	if err != nil {
+		serverError(w, r, "query failed", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"track": t})
+}
+
+func (s *Server) appendToTracklist(v viewer, album *deezer.Album, trackID string) error {
+	tracks, _, err := s.albumTracks(v, album)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(tracks)+1)
+	for _, t := range tracks {
+		ids = append(ids, t.ID)
+	}
+	return s.saveTracklist(v, album.ID, append(ids, trackID))
+}
+
+func (s *Server) bonusTrackState(r *http.Request, rel releaseRow, trackID string) (*ownTrackState, error) {
+	v := editorViewer(r)
+	t, err := s.catalogTrack(v, trackID)
+	if err != nil {
+		return nil, err
+	}
+	album, err := s.catalogAlbum(v, rel.id)
+	if err != nil {
+		return nil, err
+	}
+	st := &ownTrackState{
+		uploadTrack: uploadTrack{ID: t.ID, Title: t.Title, DurationMs: t.DurationMs, Explicit: t.Explicit, Disc: max(t.DiscNo, 1)},
+		AlbumID:     rel.id, AlbumTitle: album.Title, ReleaseArtists: albumRefs(album),
+	}
+	var own bool
+	s.DB.QueryRow(`SELECT artist_ids IS NOT NULL FROM track_overrides WHERE deezer_id = $1`, trackID).Scan(&own)
+	if own {
+		st.Artists = t.Contributors
+	}
+	return st, nil
 }

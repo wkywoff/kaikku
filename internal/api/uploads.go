@@ -723,7 +723,8 @@ func (s *Server) artistEditor(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) syncLocalSnapshots(albumID string) {
 	v := viewer{adminMode: true}
-	tracks, err := s.localTracks(v, mustIDs(s.DB, `SELECT t.deezer_id FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.deezer_id = $1`, albumID))
+	tracks, err := s.localTracks(v, mustIDs(s.DB,
+		`SELECT t.deezer_id FROM tracks t JOIN albums a ON a.id = t.album_id WHERE a.deezer_id = $1 AND t.deezer_id LIKE 'k%'`, albumID))
 	if err != nil {
 		log.Printf("snapshots of %s: %v", albumID, err)
 		return
@@ -739,6 +740,9 @@ func (s *Server) syncLocalSnapshots(albumID string) {
 				log.Printf("snapshots of %s: %v", t.ID, err)
 			}
 		}
+	}
+	if !isLocalID(albumID) {
+		return
 	}
 	if cards, err := s.localAlbumCards([]string{albumID}); err == nil && len(cards) == 1 {
 		cards[0].Hidden = false
@@ -765,6 +769,9 @@ type ownTrackState struct {
 }
 
 func (s *Server) ownTrackState(r *http.Request, rel releaseRow, trackID string) (*ownTrackState, error) {
+	if !isLocalID(rel.id) {
+		return s.bonusTrackState(r, rel, trackID)
+	}
 	st, err := s.releaseState(r, rel)
 	if err != nil {
 		return nil, err
