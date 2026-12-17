@@ -4,6 +4,7 @@
   import { swipeTrack } from '../swipe.js';
   import { createEventDispatcher } from 'svelte';
   import { player, formatTime } from '../stores/player.js';
+  import { followingIndex } from '../stores/player/queue.js';
   import { settings } from '../stores/settings.js';
   import { link } from '../stores/nav.js';
   import { t } from '../i18n.js';
@@ -39,6 +40,7 @@
 
   $: s = $player;
   $: track = s.queue[s.index];
+  $: upcoming = s.queue[followingIndex(s)];
 
   function openTrackMenu(e) {
     const row = rowFromEntry(track);
@@ -99,9 +101,21 @@
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 4.5v15M19 5.1v13.8a.8.8 0 0 1-1.25.66L8.6 12.66a.8.8 0 0 1 0-1.32l9.15-6.9A.8.8 0 0 1 19 5.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
         </button>
         <PlayButton variant="white" size={36} playing={s.isPlaying} loading={s.isLoading && !s.isPlaying} label={s.isPlaying ? $t('player.pause') : $t('player.play')} on:click={() => player.toggle()} />
-        <button class="icon-btn" on:click={() => player.next()} disabled={!player.canGoNext(s, $settings.autoplay)} title={$t('player.next')} aria-label={$t('player.next')}>
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M18 4.5v15M5 5.1v13.8a.8.8 0 0 0 1.25.66l9.15-6.9a.8.8 0 0 0 0-1.32l-9.15-6.9A.8.8 0 0 0 5 5.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-        </button>
+        <span class="next-wrap">
+          <button class="icon-btn" on:click={() => player.next()} disabled={!player.canGoNext(s, $settings.autoplay)} title={upcoming ? null : $t('player.next')} aria-label={$t('player.next')}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M18 4.5v15M5 5.1v13.8a.8.8 0 0 0 1.25.66l9.15-6.9a.8.8 0 0 0 0-1.32l-9.15-6.9A.8.8 0 0 0 5 5.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          </button>
+          {#if upcoming}
+            <span class="next-peek" aria-hidden="true">
+              {#if upcoming.coverUrl}
+                <img class="peek-cover" src={sized(upcoming.coverUrl, 64)} alt="" />
+              {:else}
+                <span class="peek-cover placeholder"><Disc3 size={14} /></span>
+              {/if}
+              <span class="peek-text"><span class="peek-title">{upcoming.title}</span>{#if upcoming.artist}<span class="peek-artist">{` • ${upcoming.artist}`}</span>{/if}</span>
+            </span>
+          {/if}
+        </span>
         <button class="icon-btn hide-mobile" class:on={s.repeat !== 'off'} on:click={() => player.cycleRepeat()}
           title={$t(s.repeat === 'one' ? 'player.repeatOne' : s.repeat === 'all' ? 'player.repeatAll' : 'player.repeat')} aria-pressed={s.repeat !== 'off'}>
           {#if s.repeat === 'one'}<Repeat1 size={18} />{:else}<Repeat size={18} />{/if}
@@ -264,6 +278,66 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .next-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .next-peek {
+    display: none;
+  }
+  @media (hover: hover) and (min-width: 769px) {
+    .next-peek {
+      position: absolute;
+      bottom: calc(100% + 10px);
+      left: 50%;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: 320px;
+      padding: 6px 12px 6px 6px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      box-shadow: 0 16px 24px rgba(0, 0, 0, 0.3), 0 6px 8px rgba(0, 0, 0, 0.2);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateX(-50%);
+      transition: opacity 0.12s, visibility 0s 0.12s;
+    }
+    .next-wrap:hover .next-peek,
+    .next-wrap:has(:focus-visible) .next-peek {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.12s 0.4s, visibility 0s 0.4s;
+    }
+  }
+  .peek-cover {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+  }
+  .peek-cover.placeholder {
+    display: grid;
+    place-items: center;
+    background: var(--bg-press);
+    color: var(--text-dim);
+  }
+  .peek-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+  }
+  .peek-title {
+    color: var(--text);
+  }
+  .peek-artist {
+    color: var(--text-dim);
   }
   .icon-btn.on {
     color: var(--player-accent);
