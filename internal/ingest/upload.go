@@ -253,17 +253,58 @@ func ExtractCover(ctx context.Context, srcPath, dstPath string, info *UploadInfo
 	if !info.HasCover {
 		return fmt.Errorf("no picture in the file")
 	}
-	if info.CoverW > maxCoverSide || info.CoverH > maxCoverSide || info.CoverW < 64 || info.CoverH < 64 {
-		return fmt.Errorf("picture of %d×%d", info.CoverW, info.CoverH)
-	}
 	tmpPath := dstPath + ".part"
 	defer os.Remove(tmpPath)
+	err := checkCoverSize(info.CoverW, info.CoverH)
+	if err == nil {
+		err = encodeCover(ctx, tmpPath, "-i", srcPath, "-map", "0:v:0")
+	}
+	if err != nil {
+		if rawErr := coverFromRawPicture(ctx, srcPath, tmpPath); rawErr != nil {
+			return fmt.Errorf("%w; picture bytes: %v", err, rawErr)
+		}
+	}
+	return os.Rename(tmpPath, dstPath)
+}
+
+func checkCoverSize(w, h int) error {
+	if w > maxCoverSide || h > maxCoverSide || w < 64 || h < 64 {
+		return fmt.Errorf("picture of %d×%d", w, h)
+	}
+	return nil
+}
+
+func encodeCover(ctx context.Context, dstPath string, input ...string) error {
 	args := append([]string{"-nostdin", "-y", "-v", "error"}, fileOnly...)
-	args = append(args, "-i", srcPath, "-map", "0:v:0", "-frames:v", "1",
+	args = append(append(args, input...), "-frames:v", "1",
 		"-vf", "crop='min(iw,ih)':'min(iw,ih)',scale='min(1000,iw)':-2",
-		"-c:v", "mjpeg", "-q:v", "3", "-f", "image2", tmpPath)
+		"-c:v", "mjpeg", "-q:v", "3", "-f", "image2", dstPath)
 	if out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg cover: %w (output: %s)", err, truncate(string(out), 1000))
 	}
-	return os.Rename(tmpPath, dstPath)
+	return nil
+}
+
+func coverFromRawPicture(ctx context.Context, srcPath, dstPath string) error {
+	rawPath := dstPath + ".raw"
+	defer os.Remove(rawPath)
+	args := append([]string{"-nostdin", "-y", "-v", "error"}, fileOnly...)
+	args = append(args, "-i", srcPath, "-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "image2", "-update", "1", rawPath)
+	if out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg copy: %w (output: %s)", err, truncate(string(out), 1000))
+	}
+	args = append([]string{"-v", "error"}, fileOnly...)
+	args = append(args, "-f", "image2pipe", "-show_entries", "stream=width,height", "-of", "csv=p=0", rawPath)
+	out, err := exec.CommandContext(ctx, "ffprobe", args...).Output()
+	if err != nil {
+		return fmt.Errorf("ffprobe picture: %w", err)
+	}
+	var w, h int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d,%d", &w, &h); err != nil {
+		return fmt.Errorf("ffprobe picture %q", strings.TrimSpace(string(out)))
+	}
+	if err := checkCoverSize(w, h); err != nil {
+		return err
+	}
+	return encodeCover(ctx, dstPath, "-f", "image2pipe", "-i", rawPath)
 }

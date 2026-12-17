@@ -1,7 +1,9 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"math"
 	"os"
 	"os/exec"
@@ -124,6 +126,85 @@ func TestPrepareUpload(t *testing.T) {
 	if _, err := ProbeUpload(ctx, playlist); err == nil {
 		t.Error("a playlist passed as audio")
 	}
+}
+
+func TestExtractCoverJPEGTaggedAsPNG(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	ctx := context.Background()
+	cover := filepath.Join(dir, "pic.jpg")
+	src := filepath.Join(dir, "liar.flac")
+	for _, args := range [][]string{
+		{"-f", "lavfi", "-i", "color=c=red:s=300x200:d=1", "-frames:v", "1", cover},
+		{"-f", "lavfi", "-i", "sine=d=1", "-i", cover, "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic", src},
+	} {
+		if out, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg %v: %v %s", args, err, out)
+		}
+	}
+	relabelFLACPictureAsPNG(t, src)
+
+	info, err := ProbeUpload(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.HasCover {
+		t.Fatalf("info = %+v", info)
+	}
+	jpg := filepath.Join(dir, "cover.jpg")
+	if err := ExtractCover(ctx, src, jpg, info); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", jpg).Output()
+	if got := strings.TrimSpace(string(out)); got != "mjpeg,200,200" {
+		t.Errorf("cover = %q, want a 200×200 JPEG", got)
+	}
+	if leftovers, _ := filepath.Glob(jpg + ".*"); len(leftovers) > 0 {
+		t.Errorf("temporary files left: %v", leftovers)
+	}
+}
+
+func relabelFLACPictureAsPNG(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pictureBlock = 6
+	for pos := 4; pos+4 <= len(data); {
+		header := data[pos]
+		size := int(data[pos+1])<<16 | int(data[pos+2])<<8 | int(data[pos+3])
+		body := data[pos+4 : pos+4+size]
+		if header&0x7f == pictureBlock {
+			mimeLen := int(binary.BigEndian.Uint32(body[4:]))
+			descStart := 8 + mimeLen
+			descLen := int(binary.BigEndian.Uint32(body[descStart:]))
+			rest := bytes.Clone(body[descStart+4+descLen:])
+			for i := 0; i < 16; i++ {
+				rest[i] = 0
+			}
+			var picture bytes.Buffer
+			picture.Write(body[:4])
+			binary.Write(&picture, binary.BigEndian, uint32(len("image/png")))
+			picture.WriteString("image/png")
+			picture.Write(body[descStart : descStart+4+descLen])
+			picture.Write(rest)
+			n := picture.Len()
+			block := append([]byte{header, byte(n >> 16), byte(n >> 8), byte(n)}, picture.Bytes()...)
+			out := append(append(bytes.Clone(data[:pos]), block...), data[pos+4+size:]...)
+			if err := os.WriteFile(path, out, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		if header&0x80 != 0 {
+			break
+		}
+		pos += 4 + size
+	}
+	t.Fatal("no picture block in the FLAC file")
 }
 
 func TestProbeOutputStopsAtLimit(t *testing.T) {
