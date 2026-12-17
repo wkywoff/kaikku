@@ -25,6 +25,7 @@
   const LEAD = 0.12;
   const GAP_MIN = 3;
   const ACTIVE_AT = 0.22;
+  const BLUR_REACH = 30;
 
   $: load(deezerId);
   async function load(id) {
@@ -208,6 +209,7 @@
           class:right={line.r}
           class:words={line.w?.length}
           class:clickable={synced}
+          class:far={synced && Math.abs(i - active) > BLUR_REACH}
           data-line={i}
           data-seek={synced || undefined}
           style="--d: {synced ? Math.min(4, Math.abs(i - active)) : 0}"
@@ -395,6 +397,7 @@
       background: rgba(255, 255, 255, 0.06);
     }
     .line:hover,
+    .line.far,
     .static .line {
       filter: none;
     }
