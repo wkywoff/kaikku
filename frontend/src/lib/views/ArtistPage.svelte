@@ -298,6 +298,10 @@
 {/if}
 
 <style>
+  :global(.page-pad.hero-actions.fit) {
+    position: relative;
+    z-index: 1;
+  }
   @media (max-width: 768px) {
     :global(.page-pad.hero-actions.fit) {
       gap: 0;

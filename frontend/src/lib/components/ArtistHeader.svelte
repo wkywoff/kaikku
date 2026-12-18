@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import UserRound from '@lucide/svelte/icons/user-round';
   import { sized, srcsetOf } from '../imageproxy.js';
   import { fitFontSize } from '../fitTitle.js';
@@ -16,6 +16,7 @@
   const MAX_SCROLL = 900;
   const POSTER_WIDTH = 0.98;
   const POSTER_TWO_LINES_BELOW = 64;
+  const POSTER_GAP = 20;
 
   let root;
   let info;
@@ -23,6 +24,15 @@
   let halfProbes = [];
   let fontSize = 0;
   let lines = [];
+  let nameEl;
+  let overhang = 0;
+
+  async function measureOverhang() {
+    await tick();
+    if (!poster || !nameEl || !root) return;
+    const below = nameEl.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom;
+    overhang = Math.max(0, Math.ceil(below)) + POSTER_GAP;
+  }
   let y = 0;
 
   function halves(text) {
@@ -52,6 +62,7 @@
       fontSize = fitFontSize(width, Math.max(...halfProbes.map(unitOf)), min, max);
       lines = split;
     }
+    measureOverhang();
   }
 
   $: stored = header.startsWith('/media/');
@@ -94,7 +105,7 @@
 </div>
 
 {#if poster}
-  <header class="poster" bind:this={root} style:--y="{y}px" style:--fs="{fontSize}px">
+  <header class="poster" bind:this={root} style:--y="{y}px" style:margin-bottom="{overhang}px">
     <div class="photo">
       <img src={headerSrc} srcset={headerSrcset} sizes={POSTER_SIZES} alt="" />
     </div>
@@ -102,7 +113,7 @@
       {#if kind}<span class="kind">{kind}</span>{/if}
       <span class="meta"><slot name="meta" /></span>
     </div>
-    <h1 aria-label={title} style:font-size={fontSize ? `${fontSize}px` : null}>
+    <h1 bind:this={nameEl} aria-label={title} style:font-size={fontSize ? `${fontSize}px` : null}>
       {#each lines as line}<span class="line">{line}</span>{/each}
     </h1>
   </header>
@@ -231,7 +242,6 @@
     --fit-max: 340px;
     position: relative;
     height: clamp(380px, 38vw, 560px);
-    margin-bottom: calc(var(--fs) * 0.42);
     isolation: isolate;
   }
   .photo {
@@ -279,6 +289,7 @@
     bottom: 0;
     transform: translateY(0.36em);
     text-align: center;
+    pointer-events: none;
     line-height: 0.8;
     color: #fff;
     white-space: nowrap;
