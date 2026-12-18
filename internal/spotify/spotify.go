@@ -464,19 +464,18 @@ type artistEntity struct {
 
 var (
 	avatarPattern = regexp.MustCompile(`^https://i\.scdn\.co/image/ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
-	headerPattern = regexp.MustCompile(`^https://(?:i2o\.scdn\.co|image-cdn-[a-z]+\.spotifycdn\.com)/image/(ab6761860000(?:1016|1666|660e|6fba)[0-9a-f]{24})$`)
+	headerPattern = regexp.MustCompile(`^https://(?:i2o\.scdn\.co|image-cdn-[a-z]+\.spotifycdn\.com)/image/ab6761860000[0-9a-f]{4}([0-9a-f]{24})$`)
 )
 
-const headerHost = "https://i2o.scdn.co/image/"
+const widestHeader = "https://i2o.scdn.co/image/ab67618600001016"
 
 func (e *artistEntity) header() string {
-	best, width := "", 0
 	for _, s := range e.HeaderImage.Data.Sources {
-		if m := headerPattern.FindStringSubmatch(s.URL); m != nil && s.MaxWidth > width {
-			best, width = headerHost+m[1], s.MaxWidth
+		if m := headerPattern.FindStringSubmatch(s.URL); m != nil {
+			return widestHeader + m[1]
 		}
 	}
-	return best
+	return ""
 }
 
 type visuals struct {

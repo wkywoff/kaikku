@@ -168,7 +168,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			}
 			header := `null`
 			if a.header != "" {
-				header = fmt.Sprintf(`{"data":{"sources":[{"url":%q,"maxWidth":2660}]}}`, a.header)
+				header = fmt.Sprintf(`{"data":{"sources":[{"url":%q,"maxWidth":2660}]}}`, strings.Replace(a.header, "ab67618600001016", "ab6761860000eab1", 1))
 			}
 			var top []string
 			for i, tid := range a.top {

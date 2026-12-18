@@ -131,9 +131,9 @@ func newFake(t *testing.T) *fakeSpotify {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
 			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},
 				"headerImage":{"data":{"sources":[
-					{"url":"https://i2o.scdn.co/image/ab67618600001666deddc352191e57cc38400906","maxWidth":1920},
-					{"url":"https://image-cdn-fa.spotifycdn.com/image/ab67618600001016deddc352191e57cc38400906","maxWidth":2660},
-					{"url":"https://evil.example/image/ab67618600001016deddc352191e57cc38400906","maxWidth":9000}]}},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
+					{"url":"https://evil.example/image/ab67618600001016aaaaaaaaaaaaaaaaaaaaaaaa","maxWidth":9000},
+					{"url":"https://image-cdn-ak.spotifycdn.com/image/ab67618600000194deddc352191e57cc38400906","maxWidth":1494},
+					{"url":"https://i2o.scdn.co/image/ab67618600001667deddc352191e57cc38400906","maxWidth":1920}]}},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
 				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
 				"popularReleasesAlbums":{"items":[{"name":"MIR"}]},
 				"topTracks":{"items":[
