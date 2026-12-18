@@ -262,6 +262,10 @@
       grid-column: 2;
       grid-row: 3;
     }
+    .side > :global(.image-source) {
+      grid-column: 1 / -1;
+      grid-row: 4;
+    }
   }
   @media (max-width: 720px) {
     .head {

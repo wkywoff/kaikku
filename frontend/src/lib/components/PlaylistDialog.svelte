@@ -5,6 +5,7 @@
   import { toSquareJpeg } from '../image.js';
   import Artwork from './Artwork.svelte';
   import Dialog from './Dialog.svelte';
+  import ImageSource from './ImageSource.svelte';
   import Switch from './Switch.svelte';
   import ImagePlus from '@lucide/svelte/icons/image-plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -55,14 +56,11 @@
   let newImage = null;
   let newImageUrl = null;
   let removeCover = false;
-  let fileInput;
+  let imageSource;
   $: hasCustom = !!newImage || (playlist.custom_cover && !removeCover);
   $: previewImages = newImageUrl ? [newImageUrl] : playlist.custom_cover && !removeCover ? playlist.covers : [];
 
-  async function pickImage(e) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
+  async function pickImage(file) {
     error = '';
     try {
       newImage = await toSquareJpeg(file);
@@ -114,7 +112,7 @@
 <Dialog title={$t('playlist.edit')} locked={busy} onSubmit={save} on:close>
   <div class="details">
     <div class="cover-col">
-      <button type="button" class="cover" on:click={() => fileInput.click()} disabled={busy} aria-label={$t('playlist.chooseCover')} title={$t('playlist.chooseCover')}>
+      <button type="button" class="cover" on:click={() => imageSource.choose()} disabled={busy} aria-label={$t('playlist.chooseCover')} title={$t('playlist.chooseCover')}>
         {#if previewImages.length}
           <img src={previewImages[0]} alt="" />
         {:else}
@@ -122,10 +120,10 @@
         {/if}
         <span class="cover-hover"><ImagePlus size={32} /><span>{$t('playlist.chooseCover')}</span></span>
       </button>
+      <ImageSource bind:this={imageSource} disabled={busy} on:image={(e) => pickImage(e.detail)} />
       {#if hasCustom}
         <button type="button" class="text-btn" on:click={dropImage} disabled={busy}>{$t('playlist.removeCover')}</button>
       {/if}
-      <input bind:this={fileInput} type="file" accept="image/*" hidden on:change={pickImage} />
     </div>
     <div class="fields">
       <label>
@@ -204,7 +202,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    width: 180px;
+    flex-shrink: 0;
   }
   .cover {
     position: relative;

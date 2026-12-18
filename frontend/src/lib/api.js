@@ -46,6 +46,7 @@ async function request(path, options = {}) {
   }
 
   if (res.status === 204) return null;
+  if (options.blob) return res.blob();
   return proxyImages(await res.json());
 }
 
@@ -152,6 +153,7 @@ export const api = {
   removeFromPlaylist: (id, itemId) => request(`/playlists/${enc(id)}/tracks/${enc(itemId)}`, { method: 'DELETE' }),
   movePlaylistItem: (id, itemId, beforeItemId) =>
     request(`/playlists/${enc(id)}/tracks/${enc(itemId)}/position`, { method: 'PUT', body: { before: beforeItemId } }),
+  imageFromLink: (url) => request('/images/fetch', { method: 'POST', body: { url }, blob: true }),
   uploadPlaylistCover: (id, blob) => request(`/playlists/${enc(id)}/cover`, { method: 'PUT', body: blob }),
   deletePlaylistCover: (id) => request(`/playlists/${enc(id)}/cover`, { method: 'DELETE' }),
   profile: (username) => request(`/users/${enc(username)}`),

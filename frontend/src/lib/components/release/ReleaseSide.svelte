@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte';
   import { t } from '../../i18n.js';
   import { placeholderBackground } from '../../placeholder.js';
+  import ImageSource from '../ImageSource.svelte';
   import ImagePlus from '@lucide/svelte/icons/image-plus';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -18,7 +19,7 @@
   export let removeLabel = '';
 
   const dispatch = createEventDispatcher();
-  let input;
+  let imageSource;
   let over = false;
 
   function pick(file) {
@@ -36,7 +37,7 @@
   on:dragleave={() => (over = false)}
   on:drop|preventDefault={(e) => ((over = false), pick(e.dataTransfer?.files?.[0]))}
 >
-  <button type="button" class="cover-btn" aria-label={$t(coverUrl ? 'upload.changeCover' : 'upload.cover')} on:click={() => input.click()}>
+  <button type="button" class="cover-btn" aria-label={$t(coverUrl ? 'upload.changeCover' : 'upload.cover')} disabled={busy} on:click={() => imageSource.choose()}>
     {#if coverUrl}
       <img src={coverUrl} alt="" />
       <span class="cover-overlay"><ImagePlus size={28} />{$t('upload.changeCover')}</span>
@@ -47,10 +48,10 @@
     {#if busy}<span class="cover-busy"><LoaderCircle class="spin" size={28} /></span>{/if}
   </button>
 </div>
+<ImageSource bind:this={imageSource} align="start" disabled={busy} on:image={(e) => pick(e.detail)} />
 {#if removeLabel && coverUrl && !busy}
   <button type="button" class="remove" on:click={() => dispatch('remove')}><Trash2 size={14} /> {removeLabel}</button>
 {/if}
-<input bind:this={input} type="file" accept="image/*" hidden on:change={(e) => (pick(e.currentTarget.files[0]), (e.currentTarget.value = ''))} />
 <div class="summary">
   {#if hint}<small>{hint}</small>{/if}
   {#if title || artists}

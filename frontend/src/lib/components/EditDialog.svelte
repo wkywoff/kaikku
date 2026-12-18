@@ -4,6 +4,7 @@
   import { t } from '../i18n.js';
   import { toSquareJpeg } from '../image.js';
   import Dialog from './Dialog.svelte';
+  import ImageSource from './ImageSource.svelte';
   import ImageUp from '@lucide/svelte/icons/image-up';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -42,7 +43,7 @@
   let toolBusy = '';
   let newImage = null;
   let newImageUrl = null;
-  let fileInput;
+  let imageSource;
   let audioInput;
   let uploadPct = null;
   let swapLink = '';
@@ -211,10 +212,7 @@
     }
   }
 
-  async function pickImage(e) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
+  async function pickImage(file) {
     error = '';
     try {
       newImage = await toSquareJpeg(file);
@@ -285,11 +283,11 @@
     <div class="body" class:with-image={kind !== 'track'}>
       {#if kind !== 'track'}
         <div class="image-col">
-          <button type="button" class="image" class:round={kind === 'artist'} on:click={() => fileInput.click()} title={$t('edit.chooseImage')}>
+          <button type="button" class="image" class:round={kind === 'artist'} disabled={busy} on:click={() => imageSource.choose()} title={$t('edit.chooseImage')}>
             {#if imageUrl}<img src={imageUrl} alt="" />{/if}
             <span class="image-overlay"><ImageUp size={28} /><span>{$t('edit.chooseImage')}</span></span>
           </button>
-          <input bind:this={fileInput} type="file" accept="image/*" hidden on:change={pickImage} />
+          <ImageSource bind:this={imageSource} disabled={busy} on:image={(e) => pickImage(e.detail)} />
         </div>
       {/if}
 
@@ -447,6 +445,14 @@
   .body {
     display: flex;
     gap: 20px;
+  }
+  .image-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 180px;
+    flex-shrink: 0;
   }
   .image {
     position: relative;
