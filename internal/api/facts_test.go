@@ -339,6 +339,12 @@ func TestMatchKeysAndTitles(t *testing.T) {
 	if matchKey("JAY‐Z") != matchKey("Jay-Z") || matchKey("Ёлка") != matchKey("елка") || matchKey("!!!") != "" {
 		t.Error("matchKey")
 	}
+	if matchKey("JAŸ-Z") != matchKey("JAY Z") || matchKey("Tomáš Dvořák") != matchKey("Tomas Dvorak") || matchKey("Mirèle") != matchKey("Mirele") {
+		t.Error("matchKey keeps accents")
+	}
+	if matchKey("Björk") == matchKey("Bjork Bjork") || matchKey("Йорш") == matchKey("Иорш") {
+		t.Error("matchKey folds too much")
+	}
 	keys := titleKeys("Blue (Deluxe Edition) [Remastered]")
 	if len(keys) != 2 || keys[1] != "blue" {
 		t.Errorf("titleKeys = %v", keys)
