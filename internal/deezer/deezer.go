@@ -76,6 +76,7 @@ type Track struct {
 	Contributors []ArtistRef `json:"contributors,omitempty"`
 	Explicit     bool        `json:"explicit"`
 	ISRC         string      `json:"isrc,omitempty"`
+	Plays        int64       `json:"plays,omitempty"`
 	Hidden       bool        `json:"hidden,omitempty"`
 }
 
@@ -106,6 +107,8 @@ type Album struct {
 	NbTracks      int         `json:"nb_tracks,omitempty"`
 	DurationSec   int         `json:"duration_sec,omitempty"`
 	Label         string      `json:"label,omitempty"`
+	UPC           string      `json:"upc,omitempty"`
+	Copyright     []string    `json:"copyright,omitempty"`
 	Contributors  []ArtistRef `json:"contributors,omitempty"`
 	MainArtistIDs []string    `json:"main_artist_ids,omitempty"`
 	LibraryID     string      `json:"library_id,omitempty"`
@@ -201,6 +204,7 @@ type deezerAlbum struct {
 	NbTracks     int               `json:"nb_tracks"`
 	Duration     int               `json:"duration"`
 	Label        string            `json:"label"`
+	UPC          string            `json:"upc"`
 	Explicit     bool              `json:"explicit_lyrics"`
 	Artist       deezerArtistRef   `json:"artist"`
 	Contributors []deezerArtistRef `json:"contributors"`
@@ -572,6 +576,7 @@ func convertAlbum(a deezerAlbum, artistRef deezerArtistRef) Album {
 		NbTracks:      a.NbTracks,
 		DurationSec:   a.Duration,
 		Label:         a.Label,
+		UPC:           a.UPC,
 		Explicit:      a.Explicit,
 		Contributors:  convertRefs(a.Contributors),
 		MainArtistIDs: main,

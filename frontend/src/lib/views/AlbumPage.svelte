@@ -91,6 +91,7 @@
         artists: contributors.map((c) => ({ id: c.id, name: c.name, href: paths.artist(c.id), picture: c.picture_url || null })),
         releaseDate: a.release_date,
         label: a.label,
+        copyright: a.copyright || [],
         durationSec: a.duration_sec,
         href: paths.album(a.id),
         hidden: !!a.hidden,
@@ -233,11 +234,19 @@
 
   <div class="page-pad sections">
     <div>
-      <TrackList {rows} {context} highlight={$navStore.track || null} ownEditable={!!(album.own && album.editable)} on:changed={reload} />
-      {#if longDate(album.releaseDate, $lang) || album.label}
+      <TrackList
+        {rows}
+        {context}
+        showPlays={rows.some((r) => r.plays)}
+        highlight={$navStore.track || null}
+        ownEditable={!!(album.own && album.editable)}
+        on:changed={reload}
+      />
+      {#if longDate(album.releaseDate, $lang) || album.label || album.copyright?.length}
         <footer class="release muted">
           {#if longDate(album.releaseDate, $lang)}<div>{longDate(album.releaseDate, $lang)}</div>{/if}
           {#if album.label}<div class="small">{$t('album.label', { label: album.label })}</div>{/if}
+          {#each album.copyright || [] as line}<div class="small">{line}</div>{/each}
         </footer>
       {/if}
     </div>

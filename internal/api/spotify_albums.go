@@ -1,0 +1,270 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log"
+	"time"
+
+	"kaikku/internal/deezer"
+	"kaikku/internal/spotify"
+)
+
+const (
+	spotifyByUPC       = "upc"
+	albumBatch         = 30
+	albumPasses        = 5
+	albumISRCSearches  = 2
+	albumTrackSlackMs  = 3000
+	albumLoadingKey    = "album:"
+	spotifyAlbumTracks = 200
+)
+
+type spotifyAlbumRow struct {
+	spotifyID string
+	matchedAt time.Time
+	statsAt   sql.NullTime
+	copyright []string
+	plays     map[string]int64
+}
+
+func (r *spotifyAlbumRow) stale(now time.Time) bool {
+	if r == nil {
+		return true
+	}
+	if r.spotifyID == "" {
+		return now.Sub(r.matchedAt) > spotifyRetryMatch
+	}
+	return !r.statsAt.Valid || now.Sub(r.statsAt.Time) > spotifyStatsTTL
+}
+
+func (s *Server) spotifyAlbumOf(id string) (*spotifyAlbumRow, error) {
+	var r spotifyAlbumRow
+	var copyright, plays []byte
+	err := s.DB.QueryRow(
+		`SELECT coalesce(spotify_id, ''), matched_at, stats_at, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
+	).Scan(&r.spotifyID, &r.matchedAt, &r.statsAt, &copyright, &plays)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(copyright, &r.copyright); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(plays, &r.plays); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) {
+	if s.Spotify == nil || !validDeezerID(album.ID) {
+		return
+	}
+	row, err := s.spotifyAlbumOf(album.ID)
+	if err != nil {
+		log.Printf("spotify album %s: %v", album.ID, err)
+		return
+	}
+	if row != nil && row.spotifyID != "" {
+		album.Copyright = row.copyright
+		for i := range tracks {
+			tracks[i].Plays = row.plays[tracks[i].ID]
+		}
+	}
+	if row.stale(time.Now()) {
+		s.loadSpotifyAlbumSoon(album.ID)
+	}
+}
+
+func (s *Server) loadSpotifyAlbumSoon(id string) {
+	key := albumLoadingKey + id
+	if _, busy := s.spotifyLoading.LoadOrStore(key, true); busy {
+		return
+	}
+	s.inBackground(func() {
+		defer s.spotifyLoading.Delete(key)
+		ctx, cancel := context.WithTimeout(context.Background(), spotifyTimeout)
+		defer cancel()
+		if err := s.refreshSpotifyAlbum(ctx, id); err != nil {
+			log.Printf("spotify album %s: %v", id, err)
+		}
+	})
+}
+
+func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
+	row, err := s.spotifyAlbumOf(id)
+	if err != nil || !row.stale(time.Now()) {
+		return err
+	}
+	album, err := s.Deezer.GetAlbum(id)
+	if err != nil {
+		return err
+	}
+	tracks, err := s.Deezer.GetAlbumTracks(album, spotifyAlbumTracks)
+	if err != nil {
+		return err
+	}
+	spotifyID := ""
+	if row != nil {
+		spotifyID = row.spotifyID
+	}
+	if spotifyID == "" {
+		m, err := s.matchSpotifyAlbum(ctx, album, tracks)
+		if err != nil {
+			return err
+		}
+		if m.id == "" {
+			return s.saveSpotifyAlbum(id, m)
+		}
+		spotifyID = m.id
+		if err := s.saveSpotifyAlbum(id, m); err != nil {
+			return err
+		}
+	}
+	a, err := s.Spotify.Album(ctx, spotifyID)
+	if errors.Is(err, spotify.ErrNotFound) {
+		return s.saveSpotifyAlbum(id, spotifyMatch{})
+	}
+	if err != nil {
+		return err
+	}
+	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
+	if err != nil {
+		return err
+	}
+	plays, err := json.Marshal(playsByTrack(tracks, a.Tracks))
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE spotify_albums SET copyright = $2, plays = $3, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
+		id, copyright, plays, spotifyID)
+	return err
+}
+
+func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
+	_, err := s.DB.Exec(
+		`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
+		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
+		        copyright = '[]', plays = '{}', matched_at = now(), stats_at = NULL`, id, m.id, m.by)
+	return err
+}
+
+func (s *Server) matchSpotifyAlbum(ctx context.Context, album *deezer.Album, tracks []deezer.Track) (spotifyMatch, error) {
+	refs, err := s.Spotify.AlbumsOfUPC(ctx, album.UPC)
+	if err != nil {
+		return spotifyMatch{}, err
+	}
+	if len(refs) > 0 {
+		return spotifyMatch{refs[0].ID, spotifyByUPC}, nil
+	}
+	want := matchKey(album.Title)
+	searches := 0
+	for _, t := range tracks {
+		if searches == albumISRCSearches {
+			break
+		}
+		isrc, err := s.trackISRC(t)
+		if err != nil || isrc == "" {
+			continue
+		}
+		searches++
+		refs, err := s.Spotify.AlbumsOfISRC(ctx, isrc)
+		if err != nil {
+			return spotifyMatch{}, err
+		}
+		for _, r := range refs {
+			if matchKey(r.Name) == want {
+				return spotifyMatch{r.ID, spotifyByISRC}, nil
+			}
+		}
+	}
+	return spotifyMatch{}, nil
+}
+
+func closeEnough(a, b int64) bool {
+	d := a - b
+	return d <= albumTrackSlackMs && d >= -albumTrackSlackMs
+}
+
+func playsByTrack(tracks []deezer.Track, theirs []spotify.AlbumTrack) map[string]int64 {
+	out := map[string]int64{}
+	used := make([]bool, len(theirs))
+	take := func(t deezer.Track, same func(spotify.AlbumTrack) bool) bool {
+		for i, x := range theirs {
+			if !used[i] && x.Plays > 0 && closeEnough(int64(t.DurationMs), x.Duration) && same(x) {
+				used[i] = true
+				out[t.ID] = x.Plays
+				return true
+			}
+		}
+		return false
+	}
+	for _, t := range tracks {
+		disc := max(t.DiscNo, 1)
+		if take(t, func(x spotify.AlbumTrack) bool { return max(x.Disc, 1) == disc && x.Number == t.TrackNo }) {
+			continue
+		}
+		key := matchKey(t.Title)
+		take(t, func(x spotify.AlbumTrack) bool { return matchKey(x.Name) == key })
+	}
+	return out
+}
+
+func (s *Server) spotifyForListenedAlbums(ctx context.Context) {
+	for range albumPasses {
+		if full := s.spotifyAlbumBatch(ctx); !full {
+			return
+		}
+	}
+}
+
+func (s *Server) spotifyAlbumBatch(ctx context.Context) bool {
+	rows, err := s.DB.Query(`
+		SELECT p.id FROM (
+			SELECT DISTINCT meta->>'album_id' AS id FROM plays
+			 WHERE played_at > now() - $2 * interval '1 second' AND meta->>'album_id' ~ '^[1-9][0-9]*$') p
+		  LEFT JOIN spotify_albums a ON a.deezer_id = p.id
+		 WHERE a.deezer_id IS NULL
+		    OR CASE WHEN a.spotify_id IS NULL THEN a.matched_at < now() - $3 * interval '1 second'
+		            ELSE a.stats_at IS NULL OR a.stats_at < now() - $4 * interval '1 second' END
+		 ORDER BY random()
+		 LIMIT $1`, albumBatch, int(spotifyRecentPlays.Seconds()), int(spotifyRetryMatch.Seconds()), int(spotifyStatsTTL.Seconds()))
+	if err != nil {
+		log.Printf("spotify albums: %v", err)
+		return false
+	}
+	var todo []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			todo = append(todo, id)
+		}
+	}
+	closeRows("spotify albums", rows)
+	for _, id := range todo {
+		if ctx.Err() != nil {
+			return false
+		}
+		key := albumLoadingKey + id
+		if _, busy := s.spotifyLoading.LoadOrStore(key, true); busy {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
+		err := s.refreshSpotifyAlbum(cctx, id)
+		cancel()
+		s.spotifyLoading.Delete(key)
+		if goneFromDeezer(err) {
+			err = s.saveSpotifyAlbum(id, spotifyMatch{})
+		}
+		if err != nil {
+			log.Printf("spotify albums: %s: %v (next pass later)", id, err)
+			return false
+		}
+	}
+	return len(todo) == albumBatch
+}

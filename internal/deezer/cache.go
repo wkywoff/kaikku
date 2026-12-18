@@ -84,5 +84,6 @@ func cloneTracks(ts []Track) []Track {
 
 func cloneAlbum(a Album) Album {
 	a.Contributors = append([]ArtistRef(nil), a.Contributors...)
+	a.Copyright = append([]string(nil), a.Copyright...)
 	return a
 }

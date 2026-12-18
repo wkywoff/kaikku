@@ -95,6 +95,14 @@ which the web player's track metadata gives, in the background and right after
 an artist's numbers are refreshed (`spotify_tracks`); tracks are checked again
 after 30 days.
 
+Album pages show how many times each song was played on Spotify and the
+album's © and ℗ lines. A Deezer album is found on Spotify by its UPC, or,
+when the stores were given different UPCs, by the ISRC of one of its first
+two songs plus the same album title (`spotify_albums`); songs are paired by
+position and length (±3 s), then by title. An album is looked up when its
+page is opened, and albums played in the last 30 days get fresh numbers once
+a day.
+
 ## Downloads
 
 Jobs live in `ingest_jobs` (`pending → processing → done/failed`), one per

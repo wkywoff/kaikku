@@ -123,3 +123,10 @@ test('wrappedYearChoices: the shown year is offered even without plays', () => {
   assert.deepEqual(wrappedYearChoices([2026], 2025), [2025, 2026]);
   assert.deepEqual(wrappedYearChoices([], 2026), [2026]);
 });
+
+test('fullNumber spells out play counts in the reader’s format', async () => {
+  const { fullNumber } = await import('../src/lib/format.js');
+  assert.equal(fullNumber(1436388, 'en'), '1,436,388');
+  assert.equal(fullNumber(1436388, 'ru').replace(/\s/g, ' '), '1 436 388');
+  assert.equal(fullNumber(0, 'en'), '');
+});

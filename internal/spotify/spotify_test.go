@@ -60,12 +60,13 @@ func newFake(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `<html><script id="initialState" type="text/plain">%s</script></html>`, base64.StdEncoding.EncodeToString([]byte(state)))
 	})
 	mux.HandleFunc("/cdn/web-player.c304fcbe.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `let u=new l.l("queryArtistOverview","query","%s",null);`, artistHash)
+		fmt.Fprintf(w, `let u=new l.l("queryArtistOverview","query","%s",null);new l.l("getAlbum","query","%s",null);`, artistHash, strings.Repeat("5", 64))
 		w.Write([]byte(`r.u=e=>({4374:"home-v2-section",4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";`))
 		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search"})[e]+"."+{421:"93b34e10",4406:"a31b96aa"}[e]+".js";`))
 	})
 	mux.HandleFunc("/cdn/xpui-routes-search.a31b96aa.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `new s.l("searchTracks","query","%s",null);new s.l("searchArtists","query","%s",null)`, tracksHash, strings.Repeat("3", 64))
+		fmt.Fprintf(w, `new s.l("searchTracks","query","%s",null);new s.l("searchArtists","query","%s",null);new s.l("searchAlbums","query","%s",null)`,
+			tracksHash, strings.Repeat("3", 64), strings.Repeat("4", 64))
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		f.queries.Add(1)
@@ -92,7 +93,9 @@ func newFake(t *testing.T) *fakeSpotify {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		want := map[string]string{opArtist: artistHash, opTracks: tracksHash, opArtists: strings.Repeat("3", 64)}[req.OperationName]
+		want := map[string]string{
+			opArtist: artistHash, opTracks: tracksHash, opArtists: strings.Repeat("3", 64), opAlbums: strings.Repeat("4", 64), opAlbum: strings.Repeat("5", 64),
+		}[req.OperationName]
 		if want == "" || req.Extensions.PersistedQuery.Sha256Hash != want {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			return
@@ -152,9 +155,28 @@ func newFake(t *testing.T) *fakeSpotify {
 				{"data":{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}}]}}}}`, dekma, takizava)
 		case op == opArtists:
 			return `{"data":{"searchV2":{"artists":{"items":[]}}}}`
+		case op == opAlbums && vars["searchTerm"] == "upc:5057827808383":
+			return `{"data":{"searchV2":{"albumsV2":{"items":[{"data":{"uri":"spotify:album:25J1dMgvMYX3hdxo5YSAey","name":"KILL YOUR FAMILY"}}]}}}}`
+		case op == opAlbums:
+			return `{"data":{"searchV2":{"albumsV2":{"items":[]}}}}`
+		case op == opAlbum && vars["uri"] == "spotify:album:25J1dMgvMYX3hdxo5YSAey":
+			offset, _ := vars["offset"].(float64)
+			if offset > 0 {
+				return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY","tracksV2":{"totalCount":51,"items":[
+					{"track":{"uri":"spotify:track:5iXXkaKSvO0A6gu9pC5I2O","name":"Last","playcount":"7","discNumber":1,"trackNumber":51,"duration":{"totalMilliseconds":1000}}}]}}}}`
+			}
+			var items []string
+			for i := 1; i <= 50; i++ {
+				items = append(items, fmt.Sprintf(`{"track":{"uri":"spotify:track:4iXXkaKSvO0A6gu9pC5I2O","name":"Song %d","playcount":"%d","discNumber":1,"trackNumber":%d,"duration":{"totalMilliseconds":345000}}}`, i, 1000+i, i))
+			}
+			return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY",
+				"copyright":{"items":[{"text":"2021 AGONY","type":"C"},{"text":"℗ 2021 AGONY","type":"P"}]},
+				"tracksV2":{"totalCount":51,"items":[` + strings.Join(items, ",") + `]}}}}`
+		case op == opAlbum:
+			return `{"data":{"albumUnion":{"__typename":"NotFound"}}}`
 		case vars["searchTerm"] == "isrc:RUA1D2134078":
 			return fmt.Sprintf(`{"data":{"searchV2":{"tracksV2":{"items":[
-				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
+				{"item":{"data":{"name":"KILL YOUR FAMILY","albumOfTrack":{"uri":"spotify:album:25J1dMgvMYX3hdxo5YSAey","name":"KILL YOUR FAMILY"},"artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
 				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}]}}}}]}}}}`, dekma, takizava, dekma)
 		}
 		return `{"data":{"searchV2":{"tracksV2":{"items":[]}}}}`
@@ -293,6 +315,41 @@ func TestISRC(t *testing.T) {
 	before := f.metadata.Load()
 	if _, err := c.ISRC(context.Background(), "../x"); !errors.Is(err, ErrNotFound) || f.metadata.Load() != before {
 		t.Fatalf("an invalid ID was requested: %v", err)
+	}
+}
+
+func TestAlbumsByUPCAndISRC(t *testing.T) {
+	c := newFake(t).client()
+	ctx := context.Background()
+	want := []Ref{{ID: "25J1dMgvMYX3hdxo5YSAey", Name: "KILL YOUR FAMILY"}}
+	if refs, err := c.AlbumsOfUPC(ctx, "5057827808383"); err != nil || !slices.Equal(refs, want) {
+		t.Fatalf("by UPC: %v %v", refs, err)
+	}
+	if refs, err := c.AlbumsOfUPC(ctx, "5063287424582"); err != nil || len(refs) != 0 {
+		t.Fatalf("unknown UPC: %v %v", refs, err)
+	}
+	if refs, err := c.AlbumsOfUPC(ctx, "upc OR 1"); err != nil || refs != nil {
+		t.Fatalf("a malformed UPC was searched: %v %v", refs, err)
+	}
+	if refs, err := c.AlbumsOfISRC(ctx, "RUA1D2134078"); err != nil || !slices.Equal(refs, want) {
+		t.Fatalf("by ISRC: %v %v", refs, err)
+	}
+}
+
+func TestAlbum(t *testing.T) {
+	c := newFake(t).client()
+	a, err := c.Album(context.Background(), "25J1dMgvMYX3hdxo5YSAey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != "KILL YOUR FAMILY" || !slices.Equal(a.Copyright, []string{"© 2021 AGONY", "℗ 2021 AGONY"}) || len(a.Tracks) != 51 {
+		t.Fatalf("album = %+v (%d tracks)", a.Copyright, len(a.Tracks))
+	}
+	if first, last := a.Tracks[0], a.Tracks[50]; first.Plays != 1001 || first.Number != 1 || first.Duration != 345000 || last.Number != 51 || last.Plays != 7 {
+		t.Fatalf("tracks: %+v %+v", first, last)
+	}
+	if _, err := c.Album(context.Background(), "0000000000000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing album: %v", err)
 	}
 }
 

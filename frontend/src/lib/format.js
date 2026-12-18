@@ -83,6 +83,10 @@ export function artistReach(artist, lang = 'ru') {
 
 const locale = (lang) => (lang === 'en' ? 'en-US' : 'ru-RU');
 
+export function fullNumber(n, lang = 'ru') {
+  return n ? new Intl.NumberFormat(locale(lang)).format(n) : '';
+}
+
 export function longDate(date, lang = 'ru') {
   if (!year(date)) return '';
   const d = new Date(`${date}T00:00:00`);

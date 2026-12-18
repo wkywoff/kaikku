@@ -10,7 +10,7 @@
   import { likedIds, toggleLike } from '../stores/collection.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { trackMenuItems, trackMenuHeader } from '../trackMenu.js';
-  import { shortDate } from '../format.js';
+  import { fullNumber, shortDate } from '../format.js';
   import ArtistLinks from './ArtistLinks.svelte';
   import { createEventDispatcher, tick, onDestroy } from 'svelte';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -26,6 +26,7 @@
   export let showCover = false;
   export let showAlbum = false;
   export let showAdded = false;
+  export let showPlays = false;
   export let numbered = true;
   export let header = true;
   export let view = null;
@@ -187,7 +188,7 @@
 
 <svelte:window on:pointerdown={onWindowPointer} />
 
-<div class="tracklist" class:compact class:with-album={showAlbum} class:with-added={showAdded} class:reorderable class:dragging={drag?.active} class:album-numbers={numbered && !showCover} bind:this={listEl}>
+<div class="tracklist" class:compact class:with-album={showAlbum} class:with-added={showAdded} class:with-plays={showPlays} class:reorderable class:dragging={drag?.active} class:album-numbers={numbered && !showCover} bind:this={listEl}>
   {#if header}
     <div class="head">
       <span class="c-num">{numbered ? '#' : ''}</span>
@@ -195,6 +196,7 @@
       {#if compact}<span class="c-artist">{$t('tracks.artist')}</span>{/if}
       {#if showAlbum}<span class="c-album">{$t('tracks.album')}</span>{/if}
       {#if showAdded}<span class="c-added">{$t('tracks.added')}</span>{/if}
+      {#if showPlays}<span class="c-plays">{$t('tracks.plays')}</span>{/if}
       <span></span>
       <span class="c-dur" title={$t('tracks.duration')}><Clock3 size={16} /></span>
       <span></span>
@@ -268,6 +270,10 @@
         <span class="c-added">{shortDate(row.addedAt, $lang)}</span>
       {/if}
 
+      {#if showPlays}
+        <span class="c-plays num">{fullNumber(row.plays, $lang)}</span>
+      {/if}
+
       <span class="c-like" class:liked>
         {#if row.deezerId}
           <button
@@ -332,6 +338,18 @@
   }
   .tracklist.compact.with-album {
     --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 32px 48px 32px;
+  }
+  .tracklist.with-plays {
+    --cols: 40px minmax(0, 1fr) minmax(96px, auto) 32px 48px 32px;
+  }
+  .tracklist.compact.with-plays {
+    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, auto) 32px 48px 32px;
+  }
+  .c-plays {
+    text-align: right;
+    color: var(--text-dim);
+    font-size: 14px;
+    white-space: nowrap;
   }
   .c-added {
     display: none;
@@ -604,7 +622,9 @@
     .tracklist,
     .tracklist.with-album,
     .tracklist.compact,
-    .tracklist.compact.with-album {
+    .tracklist.compact.with-album,
+    .tracklist.with-plays,
+    .tracklist.compact.with-plays {
       --cols: minmax(0, 1fr) auto 32px;
     }
     .tracklist.album-numbers {
@@ -616,6 +636,7 @@
     .tracklist:not(.album-numbers) .c-num,
     .c-album,
     .c-artist,
+    .c-plays,
     .c-dur {
       display: none;
     }

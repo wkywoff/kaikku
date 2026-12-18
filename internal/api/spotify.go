@@ -364,6 +364,7 @@ func (s *Server) StartSpotify(ctx context.Context) {
 			safe.Run("spotify", func() { s.spotifyForListenedArtists(ctx) })
 			safe.Run("spotify related", func() { s.resolveRelatedArtists(ctx) })
 			safe.Run("spotify top", func() { s.resolveTopTracks(ctx) })
+			safe.Run("spotify albums", func() { s.spotifyForListenedAlbums(ctx) })
 			t.Reset(spotifyEvery)
 		}
 	}()

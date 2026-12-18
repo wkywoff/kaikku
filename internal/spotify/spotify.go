@@ -37,6 +37,10 @@ const (
 	opArtist    = "queryArtistOverview"
 	opTracks    = "searchTracks"
 	opArtists   = "searchArtists"
+	opAlbums    = "searchAlbums"
+	opAlbum     = "getAlbum"
+	albumPage   = 50
+	albumPages  = 6
 	searchChunk = "xpui-routes-search"
 	isrcResults = 5
 )
@@ -588,7 +592,22 @@ func (c *Client) artistPage(ctx context.Context, id string) (*Artist, error) {
 	return state.Entities.Items["spotify:artist:"+id].artist(id)
 }
 
-func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
+type uriName struct {
+	URI     string `json:"uri"`
+	Name    string `json:"name"`
+	Profile struct {
+		Name string `json:"name"`
+	} `json:"profile"`
+}
+
+type isrcTrack struct {
+	Artists struct {
+		Items []uriName `json:"items"`
+	} `json:"artists"`
+	AlbumOfTrack uriName `json:"albumOfTrack"`
+}
+
+func (c *Client) tracksOfISRC(ctx context.Context, isrc string) ([]isrcTrack, error) {
 	if !isrcPattern.MatchString(isrc) {
 		return nil, nil
 	}
@@ -598,16 +617,7 @@ func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) 
 				TracksV2 struct {
 					Items []struct {
 						Item struct {
-							Data struct {
-								Artists struct {
-									Items []struct {
-										URI     string `json:"uri"`
-										Profile struct {
-											Name string `json:"name"`
-										} `json:"profile"`
-									} `json:"items"`
-								} `json:"artists"`
-							} `json:"data"`
+							Data isrcTrack `json:"data"`
 						} `json:"item"`
 					} `json:"items"`
 				} `json:"tracksV2"`
@@ -621,18 +631,167 @@ func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) 
 	if err := c.run(ctx, opTracks, vars, &r); err != nil {
 		return nil, err
 	}
+	out := make([]isrcTrack, 0, len(r.Data.SearchV2.TracksV2.Items))
+	for _, t := range r.Data.SearchV2.TracksV2.Items {
+		out = append(out, t.Item.Data)
+	}
+	return out, nil
+}
+
+func addRef(refs []Ref, seen map[string]bool, kind string, x uriName, name string) []Ref {
+	id := strings.TrimPrefix(x.URI, "spotify:"+kind+":")
+	if !ValidID(id) || seen[id] {
+		return refs
+	}
+	seen[id] = true
+	return append(refs, Ref{ID: id, Name: name})
+}
+
+func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
+	tracks, err := c.tracksOfISRC(ctx, isrc)
 	var refs []Ref
 	seen := map[string]bool{}
-	for _, t := range r.Data.SearchV2.TracksV2.Items {
-		for _, a := range t.Item.Data.Artists.Items {
-			id := strings.TrimPrefix(a.URI, "spotify:artist:")
-			if ValidID(id) && !seen[id] {
-				seen[id] = true
-				refs = append(refs, Ref{ID: id, Name: a.Profile.Name})
-			}
+	for _, t := range tracks {
+		for _, a := range t.Artists.Items {
+			refs = addRef(refs, seen, "artist", a, a.Profile.Name)
 		}
 	}
+	return refs, err
+}
+
+func (c *Client) AlbumsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
+	tracks, err := c.tracksOfISRC(ctx, isrc)
+	var refs []Ref
+	seen := map[string]bool{}
+	for _, t := range tracks {
+		refs = addRef(refs, seen, "album", t.AlbumOfTrack, t.AlbumOfTrack.Name)
+	}
+	return refs, err
+}
+
+var upcPattern = regexp.MustCompile(`^[0-9]{12,14}$`)
+
+func (c *Client) AlbumsOfUPC(ctx context.Context, upc string) ([]Ref, error) {
+	if !upcPattern.MatchString(upc) {
+		return nil, nil
+	}
+	var r struct {
+		Data struct {
+			SearchV2 struct {
+				AlbumsV2 struct {
+					Items []struct {
+						Data uriName `json:"data"`
+					} `json:"items"`
+				} `json:"albumsV2"`
+			} `json:"searchV2"`
+		} `json:"data"`
+	}
+	vars := map[string]any{
+		"searchTerm": "upc:" + upc, "offset": 0, "limit": isrcResults, "numberOfTopResults": isrcResults,
+		"includeAudiobooks": false, "includePreReleases": false,
+	}
+	if err := c.run(ctx, opAlbums, vars, &r); err != nil {
+		return nil, err
+	}
+	var refs []Ref
+	seen := map[string]bool{}
+	for _, it := range r.Data.SearchV2.AlbumsV2.Items {
+		refs = addRef(refs, seen, "album", it.Data, it.Data.Name)
+	}
 	return refs, nil
+}
+
+type Album struct {
+	ID        string
+	Name      string
+	Copyright []string
+	Tracks    []AlbumTrack
+}
+
+type AlbumTrack struct {
+	ID       string
+	Name     string
+	Plays    int64
+	Duration int64
+	Disc     int
+	Number   int
+}
+
+var copyrightMarks = map[string]string{"C": "©", "P": "℗"}
+
+func copyrightLine(kind, text string) string {
+	text = strings.TrimSpace(text)
+	mark := copyrightMarks[kind]
+	if text == "" || mark == "" || strings.HasPrefix(text, mark) || strings.HasPrefix(text, "(") {
+		return text
+	}
+	return mark + " " + text
+}
+
+func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
+	if !ValidID(id) {
+		return nil, ErrNotFound
+	}
+	a := &Album{ID: id}
+	for page := range albumPages {
+		var r struct {
+			Data struct {
+				AlbumUnion *struct {
+					Typename  string `json:"__typename"`
+					Name      string `json:"name"`
+					Copyright struct {
+						Items []struct {
+							Text string `json:"text"`
+							Type string `json:"type"`
+						} `json:"items"`
+					} `json:"copyright"`
+					TracksV2 struct {
+						TotalCount int `json:"totalCount"`
+						Items      []struct {
+							Track struct {
+								URI         string `json:"uri"`
+								Name        string `json:"name"`
+								Playcount   string `json:"playcount"`
+								DiscNumber  int    `json:"discNumber"`
+								TrackNumber int    `json:"trackNumber"`
+								Duration    struct {
+									TotalMilliseconds int64 `json:"totalMilliseconds"`
+								} `json:"duration"`
+							} `json:"track"`
+						} `json:"items"`
+					} `json:"tracksV2"`
+				} `json:"albumUnion"`
+			} `json:"data"`
+		}
+		vars := map[string]any{"uri": "spotify:album:" + id, "locale": "", "offset": page * albumPage, "limit": albumPage}
+		if err := c.run(ctx, opAlbum, vars, &r); err != nil {
+			return nil, err
+		}
+		u := r.Data.AlbumUnion
+		if u == nil || u.Typename == "NotFound" || u.Name == "" {
+			return nil, ErrNotFound
+		}
+		if page == 0 {
+			a.Name = u.Name
+			for _, line := range u.Copyright.Items {
+				if text := copyrightLine(line.Type, line.Text); text != "" {
+					a.Copyright = append(a.Copyright, text)
+				}
+			}
+		}
+		for _, it := range u.TracksV2.Items {
+			t := it.Track
+			plays, _ := strconv.ParseInt(t.Playcount, 10, 64)
+			a.Tracks = append(a.Tracks, AlbumTrack{
+				ID: strings.TrimPrefix(t.URI, "spotify:track:"), Name: t.Name, Plays: plays,
+				Duration: t.Duration.TotalMilliseconds, Disc: t.DiscNumber, Number: t.TrackNumber,
+			})
+		}
+		if len(a.Tracks) >= u.TracksV2.TotalCount || len(u.TracksV2.Items) < albumPage {
+			break
+		}
+	}
+	return a, nil
 }
 
 func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]Ref, error) {

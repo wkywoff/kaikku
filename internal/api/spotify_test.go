@@ -29,6 +29,8 @@ const (
 	spKermin   = "4KerminKerminKerminKe4"
 	spKermin2  = "5KerminTwoKerminTwoKe5"
 	spLeftToo  = "6LeftTooLeftTooLeftTo6"
+	spAlbum    = "7AlbumAlbumAlbumAlbumA"
+	spAlbum2   = "8SecondSecondSecondSec"
 )
 
 type fakeSpotifyArtist struct {
@@ -46,12 +48,14 @@ const (
 )
 
 type fakeSpotify struct {
-	url          string
-	searches     atomic.Int32
-	nameSearches atomic.Int32
-	lookups      atomic.Int32
-	metadata     atomic.Int32
-	down         atomic.Bool
+	url           string
+	searches      atomic.Int32
+	nameSearches  atomic.Int32
+	albumSearches atomic.Int32
+	albumLookups  atomic.Int32
+	lookups       atomic.Int32
+	metadata      atomic.Int32
+	down          atomic.Bool
 }
 
 func newFakeSpotify(t *testing.T) *fakeSpotify {
@@ -102,8 +106,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
 	})
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s"`,
-			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64))
+		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s"`,
+			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64))
 	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
@@ -126,9 +130,36 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		body, _ := io.ReadAll(r.Body)
 		json.Unmarshal(body, &req)
 		switch req.OperationName {
+		case "searchAlbums":
+			f.albumSearches.Add(1)
+			items := ""
+			if req.Variables["searchTerm"] == "upc:5057827808383" {
+				items = fmt.Sprintf(`{"data":{"uri":"spotify:album:%s","name":"Cold Room"}}`, spAlbum)
+			}
+			fmt.Fprintf(w, `{"data":{"searchV2":{"albumsV2":{"items":[%s]}}}}`, items)
+		case "getAlbum":
+			f.albumLookups.Add(1)
+			switch req.Variables["uri"] {
+			case "spotify:album:" + spAlbum:
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Cold Room","copyright":{"items":[{"text":"2021 Label","type":"C"}]},
+					"tracksV2":{"totalCount":3,"items":[
+					{"track":{"uri":"spotify:track:1","name":"Intro","playcount":"500","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":180000}}},
+					{"track":{"uri":"spotify:track:2","name":"Something Else","playcount":"5","discNumber":1,"trackNumber":2,"duration":{"totalMilliseconds":300000}}},
+					{"track":{"uri":"spotify:track:3","name":"Main Theme","playcount":"900","discNumber":1,"trackNumber":3,"duration":{"totalMilliseconds":201500}}}]}}}}`))
+			case "spotify:album:" + spAlbum2:
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Second Album","tracksV2":{"totalCount":1,"items":[
+					{"track":{"uri":"spotify:track:4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))
+			default:
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"NotFound"}}}`))
+			}
 		case "searchTracks":
 			f.searches.Add(1)
 			isrc, _ := strings.CutPrefix(fmt.Sprint(req.Variables["searchTerm"]), "isrc:")
+			if isrc == "USRC10000030" {
+				fmt.Fprintf(w, `{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"albumOfTrack":{"uri":"spotify:album:%s","name":"Second Album (Deluxe)"},"artists":{"items":[]}}}},
+					{"item":{"data":{"albumOfTrack":{"uri":"spotify:album:%s","name":"Second Album"},"artists":{"items":[]}}}}]}}}}`, spLeft, spAlbum2)
+				return
+			}
 			var refs []string
 			for _, id := range tracks[isrc] {
 				refs = append(refs, ref(id))
@@ -202,8 +233,8 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 	t.Helper()
 	f := &spotifyFixture{}
 	db, router, token, srv := newTestServer(t)
-	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks`)
-	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks`) })
+	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums`)
+	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums`) })
 	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/artist/50":
@@ -218,6 +249,20 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":30,"title":"Hit","isrc":"USRC10000020","artist":{"id":51,"name":"Feature Host"},"contributors":[{"id":51,"name":"Feature Host"},{"id":50,"name":"Test Band"}]}`))
 		case "/track/isrc:USRC10000022":
 			w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
+		case "/album/300":
+			w.Write([]byte(`{"id":300,"title":"Cold Room","upc":"5057827808383","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/300/tracks":
+			w.Write([]byte(`{"data":[{"id":301,"title":"Intro","duration":180,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":302,"title":"Main Theme","duration":200,"track_position":2,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":303,"title":"Bonus","duration":100,"track_position":3,"disk_number":1,"artist":{"id":50,"name":"Test Band"}}],"total":3}`))
+		case "/album/310":
+			w.Write([]byte(`{"id":310,"title":"Second Album","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/310/tracks":
+			w.Write([]byte(`{"data":[{"id":311,"title":"Only","duration":121,"track_position":1,"disk_number":1,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+		case "/album/320":
+			w.Write([]byte(`{"id":320,"title":"Nowhere","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/320/tracks":
+			w.Write([]byte(`{"data":[{"id":321,"title":"Lost","duration":100,"track_position":1,"disk_number":1,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -654,5 +699,57 @@ func TestSpotify_TopTracks(t *testing.T) {
 	f.srv.Spotify = nil
 	if got := f.topOnPage(t, "50"); got != "1 2 3" {
 		t.Fatalf("top with Spotify off: %s", got)
+	}
+}
+
+func (f *spotifyFixture) albumPage(t *testing.T, id string) (deezer.Album, map[string]int64) {
+	t.Helper()
+	var page struct {
+		Album  deezer.Album
+		Tracks []deezer.Track
+	}
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/albums/"+id, f.token, "", http.StatusOK), &page)
+	plays := map[string]int64{}
+	for _, tr := range page.Tracks {
+		if tr.Plays > 0 {
+			plays[tr.ID] = tr.Plays
+		}
+	}
+	return page.Album, plays
+}
+
+func TestSpotify_AlbumPlays(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.albumPage(t, "300")
+	album, plays := f.albumPage(t, "300")
+	if fmt.Sprint(plays) != "map[301:500 302:900]" || fmt.Sprint(album.Copyright) != "[© 2021 Label]" {
+		t.Fatalf("by UPC: plays %v, copyright %v", plays, album.Copyright)
+	}
+
+	f.albumPage(t, "310")
+	if _, plays := f.albumPage(t, "310"); fmt.Sprint(plays) != "map[311:42]" {
+		t.Fatalf("by ISRC: plays %v", plays)
+	}
+
+	f.albumPage(t, "320")
+	lookups := f.sp.albumLookups.Load()
+	if album, plays := f.albumPage(t, "320"); len(plays) != 0 || album.Copyright != nil || f.sp.albumLookups.Load() != lookups {
+		t.Fatalf("an album missing on Spotify: %v %v", plays, album.Copyright)
+	}
+	var missed int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_albums WHERE deezer_id = '320' AND spotify_id IS NULL`).Scan(&missed)
+	if missed != 1 {
+		t.Error("a miss was not remembered")
+	}
+
+	searches := f.sp.albumSearches.Load()
+	f.albumPage(t, "300")
+	if f.sp.albumSearches.Load() != searches {
+		t.Error("a fresh album was looked up again")
+	}
+
+	f.srv.Spotify = nil
+	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil {
+		t.Fatalf("Spotify off: %v %v", plays, album.Copyright)
 	}
 }

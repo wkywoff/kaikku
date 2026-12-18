@@ -241,6 +241,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		tracks[i].Album = album.Title
 		tracks[i].CoverURL = album.CoverURL
 	}
+	s.addAlbumSpotify(album, tracks)
 	writeJSON(w, http.StatusOK, map[string]any{"album": album, "tracks": tracks, "versions": s.albumVersions(r, album)})
 }
 

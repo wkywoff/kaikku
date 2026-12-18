@@ -31,6 +31,7 @@ export function rowFromDeezerTrack(t, album = null) {
     coverUrl: album?.cover_url || t.cover_url,
     album: { title: album?.title || t.album, href: albumId ? paths.album(albumId) : null },
     hidden: !!t.hidden,
+    plays: t.plays || 0,
   };
 }
 
