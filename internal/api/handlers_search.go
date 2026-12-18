@@ -318,6 +318,7 @@ func (s *Server) handleSearchArtists(w http.ResponseWriter, r *http.Request) {
 		log.Printf("artist search %q: deezer: %v", q, err)
 	}
 	s.overlayFor(artistPtrs(found), nil, nil)
+	s.addListeners(artistPtrs(found))
 	if own == nil {
 		own = []deezer.Artist{}
 	}

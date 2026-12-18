@@ -15,6 +15,7 @@ import (
 	"kaikku/internal/lyrics"
 	"kaikku/internal/media"
 	"kaikku/internal/musicbrainz"
+	"kaikku/internal/spotify"
 )
 
 type Server struct {
@@ -36,6 +37,9 @@ type Server struct {
 	MusicBrainz  *musicbrainz.Client
 	places       sync.Map
 	factsLoading sync.Map
+
+	Spotify        *spotify.Client
+	spotifyLoading sync.Map
 
 	FrontendIndex    string
 	UploadQuotaBytes uint64

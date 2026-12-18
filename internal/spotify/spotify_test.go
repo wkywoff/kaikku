@@ -1,0 +1,238 @@
+package spotify
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	artistHash = "1111111111111111111111111111111111111111111111111111111111111111"
+	tracksHash = "2222222222222222222222222222222222222222222222222222222222222222"
+	dekma      = "4Kdoc0XdqBQaa3vgHj7mX9"
+	takizava   = "3jiFQ3NPFm9VvzDragD4av"
+)
+
+type fakeSpotify struct {
+	srv         *httptest.Server
+	tokens      atomic.Int32
+	playerPages atomic.Int32
+	queries     atomic.Int32
+	staleHash   atomic.Int32
+	expired     atomic.Int32
+	overview    atomic.Int32
+	reply       func(op string, vars map[string]any) string
+}
+
+func newFake(t *testing.T) *fakeSpotify {
+	t.Helper()
+	f := &fakeSpotify{}
+	f.overview.Store(http.StatusOK)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/embed/artist/"+knownArtist, func(w http.ResponseWriter, r *http.Request) {
+		n := f.tokens.Add(1)
+		until := time.Now().Add(time.Hour).UnixMilli()
+		fmt.Fprintf(w, `<script id="__NEXT_DATA__">{"accessToken":"tok%d","accessTokenExpirationTimestampMs":%d,"isAnonymous":true}</script>`, n, until)
+	})
+	mux.HandleFunc("/artist/", func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/artist/")
+		if r.UserAgent() == browserAgent && id == knownArtist {
+			f.playerPages.Add(1)
+			fmt.Fprintf(w, `<script src="%s/cdn/vendor~web-player.0a0a0a0a.js"></script><script src="%s/cdn/web-player.c304fcbe.js"></script>`, f.srv.URL, f.srv.URL)
+			return
+		}
+		if r.UserAgent() != plainAgent || id != dekma {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		state := fmt.Sprintf(`{"entities":{"items":{"spotify:artist:%s":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477}}}}}`, dekma)
+		fmt.Fprintf(w, `<html><script id="initialState" type="text/plain">%s</script></html>`, base64.StdEncoding.EncodeToString([]byte(state)))
+	})
+	mux.HandleFunc("/cdn/web-player.c304fcbe.js", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `let u=new l.l("queryArtistOverview","query","%s",null);`, artistHash)
+		w.Write([]byte(`r.u=e=>({4374:"home-v2-section",4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";`))
+		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search"})[e]+"."+{421:"93b34e10",4406:"a31b96aa"}[e]+".js";`))
+	})
+	mux.HandleFunc("/cdn/xpui-routes-search.a31b96aa.js", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `new s.l("searchTracks","query","%s",null);new s.l("searchArtists","query","%s",null)`, tracksHash, strings.Repeat("3", 64))
+	})
+	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
+		f.queries.Add(1)
+		var req struct {
+			OperationName string         `json:"operationName"`
+			Variables     map[string]any `json:"variables"`
+			Extensions    struct {
+				PersistedQuery struct{ Sha256Hash string } `json:"persistedQuery"`
+			} `json:"extensions"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		json.Unmarshal(body, &req)
+		if f.expired.Load() > 0 {
+			f.expired.Add(-1)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if f.staleHash.Load() > 0 {
+			f.staleHash.Add(-1)
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer tok") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		want := map[string]string{opArtist: artistHash, opTracks: tracksHash}[req.OperationName]
+		if want == "" || req.Extensions.PersistedQuery.Sha256Hash != want {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		if req.OperationName == opArtist {
+			if code := int(f.overview.Load()); code != http.StatusOK {
+				if code == http.StatusTooManyRequests {
+					w.Header().Set("Retry-After", "1")
+				}
+				w.WriteHeader(code)
+				return
+			}
+		}
+		w.Write([]byte(f.reply(req.OperationName, req.Variables)))
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	f.reply = func(op string, vars map[string]any) string {
+		switch {
+		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
+			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0}}}}`
+		case op == opArtist:
+			return `{"data":{"artistUnion":{"__typename":"NotFound"}}}`
+		case vars["searchTerm"] == "isrc:RUA1D2134078":
+			return fmt.Sprintf(`{"data":{"searchV2":{"tracksV2":{"items":[
+				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
+				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}]}}}}]}}}}`, dekma, takizava, dekma)
+		}
+		return `{"data":{"searchV2":{"tracksV2":{"items":[]}}}}`
+	}
+	return f
+}
+
+func (f *fakeSpotify) client() *Client {
+	return NewWithBaseURLs(f.srv.URL, f.srv.URL+"/query", 0)
+}
+
+func TestArtist_FromWebPlayerQuery(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	for range 2 {
+		a, err := c.Artist(context.Background(), dekma)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *a != (Artist{ID: dekma, Name: "dekma", Followers: 27962, MonthlyListeners: 20477}) {
+			t.Fatalf("artist = %+v", a)
+		}
+	}
+	if f.tokens.Load() != 1 || f.playerPages.Load() != 1 {
+		t.Fatalf("%d tokens and %d player loads for two lookups, want one each", f.tokens.Load(), f.playerPages.Load())
+	}
+}
+
+func TestArtist_NotOnSpotify(t *testing.T) {
+	c := newFake(t).client()
+	if _, err := c.Artist(context.Background(), takizava); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := c.Artist(context.Background(), "not-an-id"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad id: %v", err)
+	}
+}
+
+func TestArtist_ReloadsChangedQueryHashes(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	if _, err := c.Artist(context.Background(), dekma); err != nil {
+		t.Fatal(err)
+	}
+	f.staleHash.Store(1)
+	if _, err := c.Artist(context.Background(), dekma); err != nil {
+		t.Fatal(err)
+	}
+	if f.playerPages.Load() != 2 {
+		t.Fatalf("web player read %d times, want again after a stale hash", f.playerPages.Load())
+	}
+}
+
+func TestArtist_RenewsExpiredToken(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	f.expired.Store(1)
+	if _, err := c.Artist(context.Background(), dekma); err != nil {
+		t.Fatal(err)
+	}
+	if f.tokens.Load() != 2 {
+		t.Fatalf("%d tokens, want a new one after 401", f.tokens.Load())
+	}
+}
+
+func TestArtist_FallsBackToArtistPage(t *testing.T) {
+	f := newFake(t)
+	f.overview.Store(http.StatusInternalServerError)
+	a, err := f.client().Artist(context.Background(), dekma)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Followers != 27962 || a.MonthlyListeners != 20477 || a.Name != "dekma" {
+		t.Fatalf("artist = %+v", a)
+	}
+}
+
+func TestArtist_RateLimitedIsAnError(t *testing.T) {
+	f := newFake(t)
+	f.overview.Store(http.StatusTooManyRequests)
+	c := f.client()
+	var se *StatusError
+	if _, err := c.Artist(context.Background(), dekma); !errors.As(err, &se) || se.Code != http.StatusTooManyRequests {
+		t.Fatalf("err = %v", err)
+	}
+	c.mu.Lock()
+	paused := time.Until(c.next)
+	c.mu.Unlock()
+	if paused < 500*time.Millisecond {
+		t.Fatalf("no pause after 429: %v", paused)
+	}
+}
+
+func TestArtistsOfISRC(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	refs, err := c.ArtistsOfISRC(context.Background(), "RUA1D2134078")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 || refs[0] != (Ref{ID: dekma, Name: "dekma"}) || refs[1] != (Ref{ID: takizava, Name: "takizava"}) {
+		t.Fatalf("refs = %+v", refs)
+	}
+	if refs, err := c.ArtistsOfISRC(context.Background(), "GBAYE0000001"); err != nil || len(refs) != 0 {
+		t.Fatalf("unknown ISRC: %v %v", refs, err)
+	}
+	before := f.queries.Load()
+	if refs, err := c.ArtistsOfISRC(context.Background(), `x" OR 1`); err != nil || refs != nil || f.queries.Load() != before {
+		t.Fatalf("a malformed ISRC was searched: %v %v", refs, err)
+	}
+}
+
+func TestSearchChunkNames(t *testing.T) {
+	main := []byte(`({4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";({4406:"xpui-routes-search"})[e]+"."+{14406:"deadbeef",4406:"a31b96aa"}[e]+".js"`)
+	got := searchChunkNames(main)
+	if strings.Join(got, ",") != "xpui-routes-search.3b73b3ec.js,xpui-routes-search.a31b96aa.js" {
+		t.Fatalf("names = %v", got)
+	}
+}

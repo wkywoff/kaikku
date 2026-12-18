@@ -8,7 +8,7 @@
   import { settings, lang } from '../stores/settings.js';
   import { link, paths } from '../stores/nav.js';
   import { t } from '../i18n.js';
-  import { fansLabel } from '../format.js';
+  import { artistReach } from '../format.js';
   import { followedIds, toggleFollow } from '../stores/collection.js';
   import { mainArtistId, rowFromEntry } from '../library.js';
   import { openMenu } from '../stores/contextMenu.js';
@@ -125,6 +125,7 @@
   $: artistId = mainArtistId(track);
   $: if (artistInView) loadArtist(artistId);
   $: shownArtist = artist && artist.id === artistId && artist.picture_url ? artist : null;
+  $: reach = shownArtist ? artistReach(shownArtist, $lang) : '';
   $: if (artistInView && shownArtist) loadBio(shownArtist.id, $lang);
   $: bioText = bio && bio.key === `${artistId}:${$lang}` ? bio.text : '';
 
@@ -290,9 +291,9 @@
                 </a>
                 <h3 class="over-photo">{$t('side.aboutArtist')}</h3>
                 <div class="artist-body">
-                  <div class="artist-head" class:no-fans={!shownArtist.fans}>
+                  <div class="artist-head" class:no-fans={!reach}>
                     <a class="artist-name" href={paths.artist(shownArtist.id)} use:link>{shownArtist.name}</a>
-                    {#if shownArtist.fans}<span class="fans">{fansLabel(shownArtist.fans, $lang)}</span>{/if}
+                    {#if reach}<span class="fans">{reach}</span>{/if}
                     <FollowButton following={$followedIds.has(shownArtist.id)} label={$followedIds.has(shownArtist.id) ? $t('artist.following') : $t('artist.follow')} on:click={() => toggleFollow(shownArtist.id)} />
                   </div>
                   {#if bioText}

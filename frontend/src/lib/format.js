@@ -63,6 +63,24 @@ export function fansLabel(n, lang = 'ru') {
   return `${compactNumber(n, lang)} ${word} на Deezer`;
 }
 
+export function listenersLabel(n, lang = 'ru') {
+  if (!n) return '';
+  if (lang === 'en') return `${compactNumber(n, lang)} monthly ${n === 1 ? 'listener' : 'listeners'} on Spotify`;
+  const word = n >= 1e3 ? 'слушателей' : plural(n, ['слушатель', 'слушателя', 'слушателей']);
+  return `${compactNumber(n, lang)} ${word} за месяц на Spotify`;
+}
+
+export function followersLabel(n, lang = 'ru') {
+  if (!n) return '';
+  if (lang === 'en') return `${compactNumber(n, lang)} ${n === 1 ? 'follower' : 'followers'} on Spotify`;
+  const word = n >= 1e3 ? 'подписчиков' : plural(n, ['подписчик', 'подписчика', 'подписчиков']);
+  return `${compactNumber(n, lang)} ${word} на Spotify`;
+}
+
+export function artistReach(artist, lang = 'ru') {
+  return listenersLabel(artist?.listeners, lang) || fansLabel(artist?.fans, lang);
+}
+
 const locale = (lang) => (lang === 'en' ? 'en-US' : 'ru-RU');
 
 export function longDate(date, lang = 'ru') {

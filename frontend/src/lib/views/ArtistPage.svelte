@@ -19,7 +19,7 @@
   import { openMenu } from '../stores/contextMenu.js';
   import { longpress } from '../longpress.js';
   import { rowFromDeezerTrack } from '../rows.js';
-  import { dayMonth, fansLabel, recordCategory, recordTypeLabel, releasesCount, tracksCount, year } from '../format.js';
+  import { artistReach, dayMonth, recordCategory, recordTypeLabel, releasesCount, tracksCount, year } from '../format.js';
   import { countLiked, latestRelease } from '../artistHighlights.js';
   import Hero from '../components/Hero.svelte';
   import HeroActions from '../components/HeroActions.svelte';
@@ -160,7 +160,7 @@
 {:else if artist}
   <div class="page-pad" role="group" on:contextmenu={artistMenu} use:longpress={artistMenu}>
     <Hero image={artist.picture_url} round kind={$t('artist.kind')} title={artist.name}>
-      <svelte:fragment slot="meta">{fansLabel(artist.fans, $lang)}</svelte:fragment>
+      <svelte:fragment slot="meta">{artistReach(artist, $lang)}</svelte:fragment>
     </Hero>
   </div>
 

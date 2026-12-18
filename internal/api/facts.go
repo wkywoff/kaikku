@@ -261,13 +261,9 @@ func (s *Server) matchByISRC(ctx context.Context, id, want string) (string, erro
 	}
 	votes := map[string]int{}
 	for _, t := range top[:min(len(top), isrcTracks)] {
-		isrc := t.ISRC
-		if isrc == "" {
-			full, err := s.Deezer.GetTrack(t.ID)
-			if err != nil {
-				return "", err
-			}
-			isrc = full.ISRC
+		isrc, err := s.trackISRC(t)
+		if err != nil {
+			return "", err
 		}
 		if isrc == "" {
 			continue
@@ -291,6 +287,17 @@ func (s *Server) matchByISRC(ctx context.Context, id, want string) (string, erro
 	}
 	best, _ := leader(votes)
 	return best, nil
+}
+
+func (s *Server) trackISRC(t deezer.Track) (string, error) {
+	if t.ISRC != "" {
+		return t.ISRC, nil
+	}
+	full, err := s.Deezer.GetTrack(t.ID)
+	if err != nil {
+		return "", err
+	}
+	return full.ISRC, nil
 }
 
 func leader(votes map[string]int) (string, int) {

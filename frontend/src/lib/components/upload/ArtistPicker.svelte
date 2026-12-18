@@ -5,7 +5,7 @@
   import { t } from '../../i18n.js';
   import { lang } from '../../stores/settings.js';
   import { sized } from '../../imageproxy.js';
-  import { fansLabel } from '../../format.js';
+  import { artistReach } from '../../format.js';
   import { artistIdFrom, isShortDeezerLink, isLocalId } from '../../links.js';
   import { newArtist, isNewArtist } from '../../uploads.js';
   import X from '@lucide/svelte/icons/x';
@@ -239,7 +239,7 @@
               {#if opt.kind === 'artist'}
                 {#if opt.artist.picture_url}<img src={sized(opt.artist.picture_url, 64)} alt="" />{:else}<span class="ph"><UserRound size={14} /></span>{/if}
                 <span class="oname">{opt.artist.name}</span>
-                <span class="src">{isLocalId(opt.artist.id) ? 'kaikku' : fansLabel(opt.artist.fans, $lang) || 'Deezer'}</span>
+                <span class="src">{isLocalId(opt.artist.id) ? 'kaikku' : artistReach(opt.artist, $lang) || 'Deezer'}</span>
               {:else if opt.kind === 'link'}
                 <span class="ph"><Link size={14} /></span>
                 <span class="oname">{$t('upload.addByLink')}</span>

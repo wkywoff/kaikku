@@ -170,6 +170,8 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	s.overlayFor(nil, nil, top)
 	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(played, creditedTo(id, top))
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
+	s.addListeners([]*deezer.Artist{&artist})
+	s.loadSpotifySoon(id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"artist": artist, "albums": visibleAlbums(r, albums), "top": visibleTracks(r, top),
 		"liked": s.likedOf(currentUser(r), id),

@@ -12,6 +12,9 @@ import {
   shortDate,
   compactNumber,
   fansLabel,
+  listenersLabel,
+  followersLabel,
+  artistReach,
   recordCategory,
   recordTypeLabel,
   wrappedSeasonYear,
@@ -63,6 +66,17 @@ test('compact numbers and fans', () => {
   assert.equal(compactNumber(886377), '886 тыс.');
   assert.equal(fansLabel(3), '3 поклонника на Deezer');
   assert.equal(fansLabel(0), '');
+  assert.equal(listenersLabel(20477), '20 тыс. слушателей за месяц на Spotify');
+  assert.equal(listenersLabel(1), '1 слушатель за месяц на Spotify');
+  assert.equal(followersLabel(27962), '28 тыс. подписчиков на Spotify');
+  assert.equal(followersLabel(3), '3 подписчика на Spotify');
+});
+
+test('an artist shows Spotify listeners when known, Deezer fans otherwise', () => {
+  assert.equal(artistReach({ fans: 618, listeners: 20477 }), '20 тыс. слушателей за месяц на Spotify');
+  assert.equal(artistReach({ fans: 618 }), '618 поклонников на Deezer');
+  assert.equal(artistReach({}), '');
+  assert.equal(artistReach(null), '');
 });
 
 test('release categories for filters', () => {
@@ -81,6 +95,8 @@ test('english formatting', () => {
   assert.equal(longDuration(4464, 'en'), '1 hr 14 min');
   assert.equal(compactNumber(5219978, 'en'), '5.2M');
   assert.equal(fansLabel(886377, 'en'), '886K fans on Deezer');
+  assert.equal(listenersLabel(46773588, 'en'), '46.8M monthly listeners on Spotify');
+  assert.equal(followersLabel(1, 'en'), '1 follower on Spotify');
   assert.equal(recordTypeLabel('single', 'en'), 'Single');
 });
 

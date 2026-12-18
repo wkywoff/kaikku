@@ -161,6 +161,7 @@ internal/ingest       worker: download queue, audio, housekeeping
 internal/lyrics       lyrics sources and parsers
 internal/lastfm       Last.fm scrobbling
 internal/musicbrainz  MusicBrainz client: genres and facts about artists
+internal/spotify      Spotify web player queries: listeners and followers
 internal/media        signed links for nginx
 migrations/           NNNN_*.sql and migrate.sh, which applies them in order
 docker/               entrypoint, yt-dlp updates, nginx template, backups

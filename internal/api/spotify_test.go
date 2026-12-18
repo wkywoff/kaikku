@@ -1,0 +1,281 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"kaikku/internal/deezer"
+	"kaikku/internal/spotify"
+)
+
+const (
+	spBand     = "5BandBandBandBandBand5"
+	spNamesake = "6NamesakeNamesakeName6"
+	spGuest    = "7GuestGuestGuestGuest7"
+	spGone     = "8GoneGoneGoneGoneGone8"
+)
+
+type fakeSpotify struct {
+	url      string
+	searches atomic.Int32
+	lookups  atomic.Int32
+	down     atomic.Bool
+}
+
+func newFakeSpotify(t *testing.T) *fakeSpotify {
+	t.Helper()
+	f := &fakeSpotify{}
+	tracks := map[string][]string{
+		"USRC10000001": {spBand, "Test Band", spGuest, "Guest"},
+		"USRC10000002": {spGuest, "Guest", spBand, "Test Band"},
+		"USRC10000003": {spNamesake, "Test Band"},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/embed/artist/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"accessToken":"tok","accessTokenExpirationTimestampMs":%d}`, time.Now().Add(time.Hour).UnixMilli())
+	})
+	mux.HandleFunc("/artist/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
+	})
+	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s"`, strings.Repeat("a", 64), strings.Repeat("b", 64))
+	})
+	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
+		if f.down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		var req struct {
+			OperationName string
+			Variables     map[string]any
+		}
+		body, _ := io.ReadAll(r.Body)
+		json.Unmarshal(body, &req)
+		if req.OperationName == "searchTracks" {
+			f.searches.Add(1)
+			isrc, _ := strings.CutPrefix(fmt.Sprint(req.Variables["searchTerm"]), "isrc:")
+			var artists []string
+			found := tracks[isrc]
+			for i := 0; i < len(found); i += 2 {
+				artists = append(artists, fmt.Sprintf(`{"uri":"spotify:artist:%s","profile":{"name":%q}}`, found[i], found[i+1]))
+			}
+			items := ""
+			if len(artists) > 0 {
+				items = fmt.Sprintf(`{"item":{"data":{"artists":{"items":[%s]}}}}`, strings.Join(artists, ","))
+			}
+			fmt.Fprintf(w, `{"data":{"searchV2":{"tracksV2":{"items":[%s]}}}}`, items)
+			return
+		}
+		f.lookups.Add(1)
+		if req.Variables["uri"] == "spotify:artist:"+spBand {
+			w.Write([]byte(`{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"Test Band"},"stats":{"followers":27962,"monthlyListeners":20477}}}}`))
+			return
+		}
+		w.Write([]byte(`{"data":{"artistUnion":{"__typename":"NotFound"}}}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	f.url = srv.URL
+	return f
+}
+
+func (f *fakeSpotify) client() *spotify.Client {
+	return spotify.NewWithBaseURLs(f.url, f.url+"/query", 0)
+}
+
+type spotifyFixture struct {
+	db     *sql.DB
+	router http.Handler
+	token  string
+	srv    *Server
+	sp     *fakeSpotify
+}
+
+func newSpotifyTestServer(t *testing.T) *spotifyFixture {
+	t.Helper()
+	db, router, token, srv := newTestServer(t)
+	db.Exec(`TRUNCATE spotify_artists`)
+	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists`) })
+	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/artist/50":
+			w.Write([]byte(`{"id":50,"name":"Test Band","nb_fan":618}`))
+		case "/artist/50/top":
+			w.Write([]byte(`{"data":[{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}},
+				{"id":2,"title":"B","isrc":"USRC10000009","artist":{"id":50,"name":"Test Band"}},
+				{"id":3,"title":"C","artist":{"id":50,"name":"Test Band"}}]}`))
+		case "/track/3":
+			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
+		case "/artist/60":
+			w.Write([]byte(`{"id":60,"name":"Unknown Band","nb_fan":3}`))
+		case "/artist/60/top":
+			w.Write([]byte(`{"data":[{"id":4,"title":"D","isrc":"USRC10000003","artist":{"id":60,"name":"Unknown Band"}}]}`))
+		case "/artist/50/albums", "/artist/60/albums":
+			w.Write([]byte(`{"data":[],"total":0}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+	f := &spotifyFixture{db: db, router: router, token: token, srv: srv, sp: newFakeSpotify(t)}
+	srv.Spotify = f.sp.client()
+	return f
+}
+
+func (f *spotifyFixture) artistPage(t *testing.T, id string) deezer.Artist {
+	t.Helper()
+	var page struct{ Artist deezer.Artist }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/"+id, f.token, "", http.StatusOK), &page)
+	return page.Artist
+}
+
+func TestSpotify_ListenersOnArtistPage(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	var queued []func()
+	f.srv.Background = func(fn func()) { queued = append(queued, fn) }
+	if a := f.artistPage(t, "50"); a.Listeners != 0 || a.Fans != 618 {
+		t.Fatalf("before Spotify is asked: %+v", a)
+	}
+	if len(queued) != 1 {
+		t.Fatalf("%d loads queued, want 1", len(queued))
+	}
+	queued[0]()
+	if a := f.artistPage(t, "50"); a.Listeners != 20477 || a.Fans != 618 {
+		t.Fatalf("after: %+v", a)
+	}
+	if len(queued) != 1 {
+		t.Fatal("fresh numbers were loaded again")
+	}
+	var info deezer.Artist
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/info", f.token, "", http.StatusOK), &info)
+	if info.Listeners != 20477 {
+		t.Fatalf("info: %+v", info)
+	}
+	var bio struct{ Followers int64 }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=en", f.token, "", http.StatusOK), &bio)
+	if bio.Followers != 27962 {
+		t.Fatalf("followers = %d", bio.Followers)
+	}
+	var spotifyID, by string
+	f.db.QueryRow(`SELECT spotify_id, matched_by FROM spotify_artists WHERE deezer_id = '50'`).Scan(&spotifyID, &by)
+	if spotifyID != spBand || by != spotifyByISRC {
+		t.Fatalf("matched %q by %q", spotifyID, by)
+	}
+}
+
+func TestSpotify_MatchNeedsTheSameName(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	got, err := f.srv.matchSpotify(context.Background(), "50", "Test Band")
+	if err != nil || got != spBand {
+		t.Fatalf("match = %q, %v", got, err)
+	}
+	if n := f.sp.searches.Load(); n != 3 {
+		t.Fatalf("%d ISRC searches, want to stop after two agree", n)
+	}
+	if got, err := f.srv.matchSpotify(context.Background(), "50", "Guest"); err != nil || got != spGuest {
+		t.Fatalf("guest = %q, %v", got, err)
+	}
+}
+
+func TestSpotify_NoMatchIsRemembered(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	f.sp.searches.Store(0)
+	if err := f.srv.refreshSpotify(ctx, "60", "Unknown Band"); err != nil {
+		t.Fatal(err)
+	}
+	var spotifyID sql.NullString
+	if err := f.db.QueryRow(`SELECT spotify_id FROM spotify_artists WHERE deezer_id = '60'`).Scan(&spotifyID); err != nil || spotifyID.Valid {
+		t.Fatalf("unmatched artist: %v %v", spotifyID, err)
+	}
+	searches := f.sp.searches.Load()
+	if err := f.srv.refreshSpotify(ctx, "60", "Unknown Band"); err != nil {
+		t.Fatal(err)
+	}
+	if f.sp.searches.Load() != searches || f.sp.lookups.Load() != 0 {
+		t.Fatal("a fresh miss was searched again")
+	}
+	if a := f.artistPage(t, "60"); a.Listeners != 0 || a.Fans != 3 {
+		t.Fatalf("unmatched artist page: %+v", a)
+	}
+}
+
+func TestSpotify_ArtistGoneFromSpotify(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at)
+	           VALUES ('50', $1, 'isrc', 10, 20, now() - interval '2 days'),
+	                  ('70', $1, 'manual', 10, 20, now() - interval '2 days')`, spGone)
+	ctx := context.Background()
+	if err := f.srv.refreshSpotify(ctx, "70", "Hand Picked"); err != nil {
+		t.Fatal(err)
+	}
+	var spotifyID sql.NullString
+	var listeners sql.NullInt64
+	f.db.QueryRow(`SELECT spotify_id, monthly_listeners FROM spotify_artists WHERE deezer_id = '70'`).Scan(&spotifyID, &listeners)
+	if spotifyID.String != spGone || listeners.Valid {
+		t.Fatalf("hand-picked link: %v %v", spotifyID, listeners)
+	}
+	if err := f.srv.refreshSpotify(ctx, "50", "Test Band"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.artistPage(t, "50"); a.Listeners != 0 {
+		t.Fatalf("stale numbers after the artist left Spotify: %+v", a)
+	}
+	var by string
+	f.db.QueryRow(`SELECT spotify_id, matched_by FROM spotify_artists WHERE deezer_id = '50'`).Scan(&spotifyID, &by)
+	if spotifyID.Valid || by != "" {
+		t.Fatalf("gone artist still linked: %v %q", spotifyID, by)
+	}
+}
+
+func TestSpotify_BatchAndOutage(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO followed_artists (user_id, deezer_id, meta)
+	           SELECT id, '50', '{"name":"Test Band"}' FROM users LIMIT 1`)
+	f.sp.down.Store(true)
+	if full := f.srv.spotifyBatch(context.Background()); full {
+		t.Fatal("a stopped batch is not full")
+	}
+	var n int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_artists`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d artists remembered during an outage", n)
+	}
+	f.sp.down.Store(false)
+	f.srv.spotifyBatch(context.Background())
+	var listeners int64
+	f.db.QueryRow(`SELECT monthly_listeners FROM spotify_artists WHERE deezer_id = '50'`).Scan(&listeners)
+	if listeners != 20477 {
+		t.Fatalf("listeners = %d", listeners)
+	}
+	lookups := f.sp.lookups.Load()
+	f.srv.spotifyBatch(context.Background())
+	if f.sp.lookups.Load() != lookups {
+		t.Error("fresh numbers were looked up again")
+	}
+}
+
+func TestSpotify_Off(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at)
+	           VALUES ('50', $1, 'isrc', 10, 20, now())`, spBand)
+	f.srv.Spotify = nil
+	if a := f.artistPage(t, "50"); a.Listeners != 0 {
+		t.Fatalf("listeners with Spotify off: %+v", a)
+	}
+	var bio struct{ Followers int64 }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=en", f.token, "", http.StatusOK), &bio)
+	if bio.Followers != 0 {
+		t.Fatalf("followers with Spotify off: %d", bio.Followers)
+	}
+}

@@ -56,7 +56,8 @@ app, or use any Subsonic app.
 - Genre pages, search across the catalog, a year in music in December
   and January.
 - Artist pages show genres, where the artist comes from and when they were
-  born or formed, from MusicBrainz.
+  born or formed, from MusicBrainz, and monthly listeners and followers
+  from Spotify.
 
 **Friends**
 - Profiles with public playlists. Follow each other to become friends.

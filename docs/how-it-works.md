@@ -11,7 +11,7 @@ API ──────────── PostgreSQL ─────────�
  ├─ Deezer catalog + admin edits          ├─ yt-dlp: find and download
  ├─ streams tracks not downloaded yet     └─ ffmpeg: remux, measure loudness
  ├─ Deezer images via /api/img
- ├─ lyrics, Last.fm scrobbling, MusicBrainz
+ ├─ lyrics, Last.fm scrobbling, MusicBrainz, Spotify numbers
  └─ Subsonic API for apps
 ```
 
@@ -52,6 +52,17 @@ genres is better than a namesake's. Artists people play, like or follow are
 checked in the background every 15 minutes and again after 60 days (14 if
 MusicBrainz didn't have them, `artist_facts`); an artist page opened before
 that asks for its own artist. Genres an admin types in stay.
+
+Monthly listeners and followers come from Spotify, through the queries its
+web player makes (no account or API key): an anonymous token from an embed
+page and query names read from the player's scripts, both renewed when
+Spotify stops accepting them. If those queries fail, the numbers come from
+the artist's page. A Deezer artist is matched by searching Spotify for the
+ISRCs of their top tracks, and only to a Spotify artist with the same name
+(`spotify_artists`). Artists people play, like or follow are matched in the
+background and their numbers refreshed once a day; a miss is tried again
+after 14 days. An artist page opened before that asks for its own artist.
+Without a match the page shows Deezer fans, as before.
 
 ## Downloads
 

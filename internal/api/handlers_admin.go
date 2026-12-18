@@ -68,6 +68,8 @@ func (s *Server) handleArtistInfo(w http.ResponseWriter, r *http.Request) {
 		writeCatalogError(w, "artist lookup failed", err)
 		return
 	}
+	s.addListeners([]*deezer.Artist{a})
+	s.loadSpotifySoon(id)
 	writeJSON(w, http.StatusOK, a)
 }
 

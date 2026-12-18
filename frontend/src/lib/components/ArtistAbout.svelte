@@ -9,15 +9,18 @@
   import X from '@lucide/svelte/icons/x';
   import MapPin from '@lucide/svelte/icons/map-pin';
   import CalendarDays from '@lucide/svelte/icons/calendar-days';
+  import Users from '@lucide/svelte/icons/users';
   import SectionHead from './SectionHead.svelte';
   import { paths, link } from '../stores/nav.js';
   import { tagSlug } from '../mixes.js';
   import { factLabels } from '../artistFacts.js';
+  import { followersLabel } from '../format.js';
 
   export let artistId;
 
   const MAX_TAGS = 5;
   const FACTS_RETRY_MS = 6000;
+  const factIcons = { place: MapPin, date: CalendarDays, followers: Users };
 
   let bio = null;
   let expanded = false;
@@ -41,7 +44,7 @@
       const b = await api.artistBio(id, l);
       bioCache.set(key, b);
       if (my !== seq) return;
-      bio = again ? { ...bio, facts: b.facts, facts_pending: b.facts_pending, tags: b.tags, tags_custom: b.tags_custom } : b;
+      bio = again ? { ...bio, facts: b.facts, facts_pending: b.facts_pending, tags: b.tags, tags_custom: b.tags_custom, followers: b.followers } : b;
       if (b.facts_pending && !again) retry = setTimeout(() => load(id, l, true), FACTS_RETRY_MS);
     } catch {
     }
@@ -49,7 +52,8 @@
 
   onDestroy(() => clearTimeout(retry));
 
-  $: facts = factLabels(bio?.facts, $lang, $t);
+  $: followers = followersLabel(bio?.followers, $lang);
+  $: facts = [...factLabels(bio?.facts, $lang, $t), ...(followers ? [{ icon: 'followers', text: followers }] : [])];
 
   $: long = !!bio?.text && (bio.text.length > 420 || bio.text.split('\n').length > 4);
   $: sourceName = bio?.source === 'deezer' ? 'Deezer' : '';
@@ -152,7 +156,7 @@
           {#if facts.length}
             <ul class="tags facts" class:alone={!bio.text} aria-label={$t('artist.facts')}>
               {#each facts as fact}
-                <li><span class="chip"><svelte:component this={fact.icon === 'place' ? MapPin : CalendarDays} size={13} aria-hidden="true" />{fact.text}</span></li>
+                <li><span class="chip"><svelte:component this={factIcons[fact.icon]} size={13} aria-hidden="true" />{fact.text}</span></li>
               {/each}
             </ul>
           {/if}

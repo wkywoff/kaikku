@@ -1,0 +1,479 @@
+package spotify
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	siteRoot     = "https://open.spotify.com"
+	queryURL     = "https://api-partner.spotify.com/pathfinder/v2/query"
+	browserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+	plainAgent   = "curl/8.5.0"
+	knownArtist  = "4Z8W4fKeB5YxbusRsdQVPb"
+	requestGap   = time.Second
+	tokenMargin  = time.Minute
+	tokenDefault = 30 * time.Minute
+	busyPause    = 30 * time.Second
+	maxPage      = 8 << 20
+	maxBundle    = 16 << 20
+	maxReply     = 4 << 20
+
+	opArtist    = "queryArtistOverview"
+	opTracks    = "searchTracks"
+	searchChunk = "xpui-routes-search"
+	isrcResults = 5
+)
+
+var ErrNotFound = errors.New("spotify: not found")
+
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("spotify: HTTP %d", e.Code) }
+
+type Client struct {
+	site  string
+	query string
+	gap   time.Duration
+	http  *http.Client
+
+	mu   sync.Mutex
+	next time.Time
+
+	authMu     sync.Mutex
+	token      string
+	tokenUntil time.Time
+
+	hashMu sync.Mutex
+	hashes map[string]string
+}
+
+func New() *Client {
+	return NewWithBaseURLs(siteRoot, queryURL, requestGap)
+}
+
+func NewWithBaseURLs(site, query string, gap time.Duration) *Client {
+	return &Client{
+		site:  strings.TrimRight(site, "/"),
+		query: query,
+		gap:   gap,
+		http:  &http.Client{Timeout: 20 * time.Second},
+	}
+}
+
+func (c *Client) WithProxy(proxy *url.URL) *Client {
+	c.http = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}
+	return c
+}
+
+var (
+	idPattern   = regexp.MustCompile(`^[0-9A-Za-z]{22}$`)
+	isrcPattern = regexp.MustCompile(`^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`)
+)
+
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+type Artist struct {
+	ID               string
+	Name             string
+	Followers        int64
+	MonthlyListeners int64
+}
+
+type Ref struct {
+	ID   string
+	Name string
+}
+
+func (c *Client) wait(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	at := now
+	if c.next.After(now) {
+		at = c.next
+	}
+	c.next = at.Add(c.gap)
+	c.mu.Unlock()
+	if at.Equal(now) {
+		return nil
+	}
+	t := time.NewTimer(at.Sub(now))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func (c *Client) backOff(resp *http.Response) {
+	pause := busyPause
+	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+		pause = time.Duration(s) * time.Second
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if until := time.Now().Add(pause); until.After(c.next) {
+		c.next = until
+	}
+}
+
+func (c *Client) do(ctx context.Context, req *http.Request, limit int64) (int, []byte, error) {
+	if err := c.wait(ctx); err != nil {
+		return 0, nil, err
+	}
+	resp, err := c.http.Do(req.WithContext(ctx))
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		c.backOff(resp)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	return resp.StatusCode, body, err
+}
+
+func (c *Client) get(ctx context.Context, target, agent string, limit int64) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", agent)
+	req.Header.Set("Accept-Language", "en")
+	code, body, err := c.do(ctx, req, limit)
+	switch {
+	case err != nil:
+		return nil, err
+	case code == http.StatusNotFound:
+		return nil, ErrNotFound
+	case code != http.StatusOK:
+		return nil, &StatusError{Code: code}
+	}
+	return body, nil
+}
+
+var (
+	tokenPattern   = regexp.MustCompile(`"accessToken":"([^"]+)"`)
+	expiresPattern = regexp.MustCompile(`"accessTokenExpirationTimestampMs":(\d+)`)
+)
+
+func (c *Client) accessToken(ctx context.Context) (string, error) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	if c.token != "" && time.Now().Before(c.tokenUntil) {
+		return c.token, nil
+	}
+	page, err := c.get(ctx, c.site+"/embed/artist/"+knownArtist, browserAgent, maxPage)
+	if err != nil {
+		return "", fmt.Errorf("spotify token: %w", err)
+	}
+	m := tokenPattern.FindSubmatch(page)
+	if m == nil {
+		return "", errors.New("spotify token: no access token in the embed page")
+	}
+	c.token, c.tokenUntil = string(m[1]), time.Now().Add(tokenDefault)
+	if e := expiresPattern.FindSubmatch(page); e != nil {
+		if ms, err := strconv.ParseInt(string(e[1]), 10, 64); err == nil {
+			c.tokenUntil = time.UnixMilli(ms).Add(-tokenMargin)
+		}
+	}
+	return c.token, nil
+}
+
+func (c *Client) forgetToken() {
+	c.authMu.Lock()
+	c.token = ""
+	c.authMu.Unlock()
+}
+
+var (
+	bundlePattern    = regexp.MustCompile(`src="([^"]+/web-player\.[0-9a-f]+\.js)"`)
+	operationPattern = regexp.MustCompile(`"(\w+)","(?:query|mutation)","([0-9a-f]{64})"`)
+	chunkIDPattern   = regexp.MustCompile(`(\d+):"` + searchChunk + `"`)
+)
+
+func (c *Client) operationHash(ctx context.Context, op string) (string, error) {
+	c.hashMu.Lock()
+	defer c.hashMu.Unlock()
+	if c.hashes == nil {
+		hashes, err := c.loadHashes(ctx)
+		if err != nil {
+			return "", fmt.Errorf("spotify web player: %w", err)
+		}
+		c.hashes = hashes
+	}
+	h, ok := c.hashes[op]
+	if !ok {
+		return "", fmt.Errorf("spotify web player: no %s query", op)
+	}
+	return h, nil
+}
+
+func (c *Client) forgetHashes() {
+	c.hashMu.Lock()
+	c.hashes = nil
+	c.hashMu.Unlock()
+}
+
+func (c *Client) loadHashes(ctx context.Context) (map[string]string, error) {
+	page, err := c.get(ctx, c.site+"/artist/"+knownArtist, browserAgent, maxPage)
+	if err != nil {
+		return nil, err
+	}
+	m := bundlePattern.FindSubmatch(page)
+	if m == nil {
+		return nil, errors.New("no web-player script in the page")
+	}
+	main := string(m[1])
+	bundle, err := c.get(ctx, main, browserAgent, maxBundle)
+	if err != nil {
+		return nil, err
+	}
+	hashes := operations(bundle)
+	if _, ok := hashes[opTracks]; !ok {
+		base := main[:strings.LastIndex(main, "/")+1]
+		search, err := c.searchBundle(ctx, base, bundle)
+		if err != nil {
+			return nil, err
+		}
+		for op, h := range operations(search) {
+			hashes[op] = h
+		}
+	}
+	return hashes, nil
+}
+
+func (c *Client) searchBundle(ctx context.Context, base string, main []byte) ([]byte, error) {
+	for _, name := range searchChunkNames(main) {
+		js, err := c.get(ctx, base+name, browserAgent, maxBundle)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Contains(js, []byte(`"`+opTracks+`"`)) {
+			return js, nil
+		}
+	}
+	return nil, errors.New("no search chunk")
+}
+
+func searchChunkNames(main []byte) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, id := range chunkIDPattern.FindAllSubmatch(main, -1) {
+		hashOf := regexp.MustCompile(`[{,]` + string(id[1]) + `:"([0-9a-f]{8})"`)
+		for _, h := range hashOf.FindAllSubmatch(main, -1) {
+			name := searchChunk + "." + string(h[1]) + ".js"
+			if !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+func operations(js []byte) map[string]string {
+	out := map[string]string{}
+	for _, m := range operationPattern.FindAllSubmatch(js, -1) {
+		out[string(m[1])] = string(m[2])
+	}
+	return out
+}
+
+func (c *Client) run(ctx context.Context, op string, vars any, out any) error {
+	for attempt := 0; ; attempt++ {
+		hash, err := c.operationHash(ctx, op)
+		if err != nil {
+			return err
+		}
+		token, err := c.accessToken(ctx)
+		if err != nil {
+			return err
+		}
+		code, body, err := c.post(ctx, op, hash, token, vars)
+		if err != nil {
+			return err
+		}
+		switch {
+		case code == http.StatusOK:
+			return json.Unmarshal(body, out)
+		case code == http.StatusUnauthorized && attempt == 0:
+			c.forgetToken()
+		case code == http.StatusPreconditionFailed && attempt == 0:
+			c.forgetHashes()
+		default:
+			return &StatusError{Code: code}
+		}
+	}
+}
+
+func (c *Client) post(ctx context.Context, op, hash, token string, vars any) (int, []byte, error) {
+	payload, err := json.Marshal(map[string]any{
+		"operationName": op,
+		"variables":     vars,
+		"extensions":    map[string]any{"persistedQuery": map[string]any{"version": 1, "sha256Hash": hash}},
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, c.query, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("User-Agent", browserAgent)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("App-Platform", "WebPlayer")
+	return c.do(ctx, req, maxReply)
+}
+
+type artistStats struct {
+	Followers        int64 `json:"followers"`
+	MonthlyListeners int64 `json:"monthlyListeners"`
+}
+
+type artistEntity struct {
+	Typename string `json:"__typename"`
+	Profile  struct {
+		Name string `json:"name"`
+	} `json:"profile"`
+	Stats *artistStats `json:"stats"`
+}
+
+func (e *artistEntity) artist(id string) (*Artist, error) {
+	switch {
+	case e == nil:
+		return nil, errors.New("spotify: no artist in the reply")
+	case e.Typename == "NotFound":
+		return nil, ErrNotFound
+	case e.Profile.Name == "":
+		return nil, errors.New("spotify: artist without a name")
+	}
+	a := &Artist{ID: id, Name: e.Profile.Name}
+	if e.Stats != nil {
+		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners
+	}
+	return a, nil
+}
+
+func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
+	if !ValidID(id) {
+		return nil, ErrNotFound
+	}
+	a, err := c.artistOverview(ctx, id)
+	if err == nil || errors.Is(err, ErrNotFound) || ctx.Err() != nil || busy(err) {
+		return a, err
+	}
+	a, pageErr := c.artistPage(ctx, id)
+	if pageErr != nil {
+		return nil, fmt.Errorf("%w; artist page: %v", err, pageErr)
+	}
+	return a, nil
+}
+
+func busy(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.Code == http.StatusTooManyRequests
+}
+
+func (c *Client) artistOverview(ctx context.Context, id string) (*Artist, error) {
+	var r struct {
+		Data struct {
+			ArtistUnion *artistEntity `json:"artistUnion"`
+		} `json:"data"`
+	}
+	if err := c.run(ctx, opArtist, map[string]any{"uri": "spotify:artist:" + id, "locale": ""}, &r); err != nil {
+		return nil, err
+	}
+	return r.Data.ArtistUnion.artist(id)
+}
+
+var initialStatePattern = regexp.MustCompile(`<script id="initialState"[^>]*>([^<]+)</script>`)
+
+func (c *Client) artistPage(ctx context.Context, id string) (*Artist, error) {
+	page, err := c.get(ctx, c.site+"/artist/"+id, plainAgent, maxPage)
+	if err != nil {
+		return nil, err
+	}
+	m := initialStatePattern.FindSubmatch(page)
+	if m == nil {
+		return nil, errors.New("no initialState in the page")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(m[1])))
+	if err != nil {
+		return nil, err
+	}
+	var state struct {
+		Entities struct {
+			Items map[string]*artistEntity `json:"items"`
+		} `json:"entities"`
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		return nil, err
+	}
+	return state.Entities.Items["spotify:artist:"+id].artist(id)
+}
+
+func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
+	if !isrcPattern.MatchString(isrc) {
+		return nil, nil
+	}
+	var r struct {
+		Data struct {
+			SearchV2 struct {
+				TracksV2 struct {
+					Items []struct {
+						Item struct {
+							Data struct {
+								Artists struct {
+									Items []struct {
+										URI     string `json:"uri"`
+										Profile struct {
+											Name string `json:"name"`
+										} `json:"profile"`
+									} `json:"items"`
+								} `json:"artists"`
+							} `json:"data"`
+						} `json:"item"`
+					} `json:"items"`
+				} `json:"tracksV2"`
+			} `json:"searchV2"`
+		} `json:"data"`
+	}
+	vars := map[string]any{
+		"searchTerm": "isrc:" + isrc, "offset": 0, "limit": isrcResults, "numberOfTopResults": isrcResults,
+		"includeAudiobooks": false, "includePreReleases": false,
+	}
+	if err := c.run(ctx, opTracks, vars, &r); err != nil {
+		return nil, err
+	}
+	var refs []Ref
+	seen := map[string]bool{}
+	for _, t := range r.Data.SearchV2.TracksV2.Items {
+		for _, a := range t.Item.Data.Artists.Items {
+			id := strings.TrimPrefix(a.URI, "spotify:artist:")
+			if ValidID(id) && !seen[id] {
+				seen[id] = true
+				refs = append(refs, Ref{ID: id, Name: a.Profile.Name})
+			}
+		}
+	}
+	return refs, nil
+}

@@ -22,6 +22,7 @@ import (
 	"kaikku/internal/lastfm"
 	"kaikku/internal/media"
 	"kaikku/internal/musicbrainz"
+	"kaikku/internal/spotify"
 	"kaikku/internal/ytdlp"
 )
 
@@ -87,6 +88,7 @@ func main() {
 		Streams:          streams,
 		Lastfm:           lastfm.New(os.Getenv("LASTFM_API_KEY"), os.Getenv("LASTFM_API_SECRET")),
 		MusicBrainz:      loadMusicBrainz(),
+		Spotify:          loadSpotify(),
 		FrontendIndex:    os.Getenv("FRONTEND_INDEX"),
 		PublicURL:        os.Getenv("MEDIA_BASE_URL"),
 		UploadQuotaBytes: uploadQuota,
@@ -113,6 +115,7 @@ func main() {
 	dz.WatchRegions(ctx)
 	srv.StartLastfm(ctx)
 	srv.StartArtistFacts(ctx)
+	srv.StartSpotify(ctx)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -137,6 +140,22 @@ func loadMusicBrainz() *musicbrainz.Client {
 		return nil
 	}
 	return musicbrainz.New()
+}
+
+func loadSpotify() *spotify.Client {
+	if os.Getenv("SPOTIFY") == "off" {
+		return nil
+	}
+	c := spotify.New()
+	if p := os.Getenv("SPOTIFY_PROXY"); p != "" {
+		u, err := url.Parse(p)
+		if err != nil || u.Host == "" {
+			log.Fatalf("SPOTIFY_PROXY: want socks5://host:port, got %q", p)
+		}
+		c.WithProxy(u)
+		log.Printf("spotify: via %s", u.Host)
+	}
+	return c
 }
 
 func loadStreamHub() (*api.StreamHub, error) {
