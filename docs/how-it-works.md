@@ -95,8 +95,9 @@ which the web player's track metadata gives, in the background and right after
 an artist's numbers are refreshed (`spotify_tracks`); tracks are checked again
 after 30 days.
 
-Album pages show how many times each song was played on Spotify and the
-album's © and ℗ lines. A Deezer album is found on Spotify by its UPC, or,
+Album pages show how many times each song was played on Spotify, the
+album's © and ℗ lines, and Spotify's label name instead of Deezer's, which is
+often transliterated (АГОНИЯ shows as AGONIYa). A Deezer album is found on Spotify by its UPC, or,
 when the stores were given different UPCs, by the ISRC of one of its first
 two songs plus the same album title (`spotify_albums`); songs are paired by
 position and length (±3 s), then by title. An album is looked up when its

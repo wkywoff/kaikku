@@ -153,7 +153,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			f.albumLookups.Add(1)
 			switch req.Variables["uri"] {
 			case "spotify:album:" + spAlbum:
-				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Cold Room","copyright":{"items":[{"text":"2021 Label","type":"C"}]},
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Cold Room","label":"АГОНИЯ","copyright":{"items":[{"text":"2021 Label","type":"C"}]},
 					"tracksV2":{"totalCount":3,"items":[
 					{"track":{"uri":"spotify:track:1","name":"Intro","playcount":"500","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":180000}}},
 					{"track":{"uri":"spotify:track:2","name":"Something Else","playcount":"5","discNumber":1,"trackNumber":2,"duration":{"totalMilliseconds":300000}}},
@@ -264,7 +264,7 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 		case "/track/isrc:USRC10000022":
 			w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
 		case "/album/300":
-			w.Write([]byte(`{"id":300,"title":"Cold Room","upc":"5057827808383","artist":{"id":50,"name":"Test Band"}}`))
+			w.Write([]byte(`{"id":300,"title":"Cold Room","upc":"5057827808383","label":"AGONIYa","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/300/tracks":
 			w.Write([]byte(`{"data":[{"id":301,"title":"Intro","duration":180,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
 				{"id":302,"title":"Main Theme","duration":200,"track_position":2,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
@@ -738,8 +738,8 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	f.albumPage(t, "300")
 	album, plays := f.albumPage(t, "300")
-	if fmt.Sprint(plays) != "map[301:500 302:900]" || fmt.Sprint(album.Copyright) != "[© 2021 Label]" {
-		t.Fatalf("by UPC: plays %v, copyright %v", plays, album.Copyright)
+	if fmt.Sprint(plays) != "map[301:500 302:900]" || fmt.Sprint(album.Copyright) != "[© 2021 Label]" || album.Label != "АГОНИЯ" {
+		t.Fatalf("by UPC: plays %v, copyright %v, label %q", plays, album.Copyright, album.Label)
 	}
 
 	f.albumPage(t, "310")
@@ -765,8 +765,8 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	}
 
 	f.srv.Spotify = nil
-	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil {
-		t.Fatalf("Spotify off: %v %v", plays, album.Copyright)
+	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil || album.Label != "AGONIYa" {
+		t.Fatalf("Spotify off: %v %v %q", plays, album.Copyright, album.Label)
 	}
 }
 

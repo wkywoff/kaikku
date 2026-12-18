@@ -26,6 +26,7 @@ type spotifyAlbumRow struct {
 	spotifyID string
 	matchedAt time.Time
 	statsAt   sql.NullTime
+	label     string
 	copyright []string
 	plays     map[string]int64
 }
@@ -44,8 +45,8 @@ func (s *Server) spotifyAlbumOf(id string) (*spotifyAlbumRow, error) {
 	var r spotifyAlbumRow
 	var copyright, plays []byte
 	err := s.DB.QueryRow(
-		`SELECT coalesce(spotify_id, ''), matched_at, stats_at, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
-	).Scan(&r.spotifyID, &r.matchedAt, &r.statsAt, &copyright, &plays)
+		`SELECT coalesce(spotify_id, ''), matched_at, stats_at, label, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
+	).Scan(&r.spotifyID, &r.matchedAt, &r.statsAt, &r.label, &copyright, &plays)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -72,6 +73,9 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) {
 	}
 	if row != nil && row.spotifyID != "" {
 		album.Copyright = row.copyright
+		if row.label != "" {
+			album.Label = row.label
+		}
 		for i := range tracks {
 			tracks[i].Plays = row.plays[tracks[i].ID]
 		}
@@ -141,8 +145,9 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(`UPDATE spotify_albums SET copyright = $2, plays = $3, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
-		id, copyright, plays, spotifyID)
+	_, err = s.DB.Exec(
+		`UPDATE spotify_albums SET label = $5, copyright = $2, plays = $3, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
+		id, copyright, plays, spotifyID, a.Label)
 	return err
 }
 
@@ -150,7 +155,7 @@ func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
-		        copyright = '[]', plays = '{}', matched_at = now(), stats_at = NULL`, id, m.id, m.by)
+		        label = '', copyright = '[]', plays = '{}', matched_at = now(), stats_at = NULL`, id, m.id, m.by)
 	return err
 }
 

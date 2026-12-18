@@ -714,6 +714,7 @@ func (c *Client) AlbumsOfUPC(ctx context.Context, upc string) ([]Ref, error) {
 type Album struct {
 	ID        string
 	Name      string
+	Label     string
 	Copyright []string
 	Tracks    []AlbumTrack
 }
@@ -749,6 +750,7 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 				AlbumUnion *struct {
 					Typename  string `json:"__typename"`
 					Name      string `json:"name"`
+					Label     string `json:"label"`
 					Copyright struct {
 						Items []struct {
 							Text string `json:"text"`
@@ -782,7 +784,7 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 			return nil, ErrNotFound
 		}
 		if page == 0 {
-			a.Name = u.Name
+			a.Name, a.Label = u.Name, strings.TrimSpace(u.Label)
 			for _, line := range u.Copyright.Items {
 				if text := copyrightLine(line.Type, line.Text); text != "" {
 					a.Copyright = append(a.Copyright, text)

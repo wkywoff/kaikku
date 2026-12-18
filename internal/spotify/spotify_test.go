@@ -185,7 +185,7 @@ func newFake(t *testing.T) *fakeSpotify {
 			for i := 1; i <= 50; i++ {
 				items = append(items, fmt.Sprintf(`{"track":{"uri":"spotify:track:4iXXkaKSvO0A6gu9pC5I2O","name":"Song %d","playcount":"%d","discNumber":1,"trackNumber":%d,"duration":{"totalMilliseconds":345000}}}`, i, 1000+i, i))
 			}
-			return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY",
+			return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY","label":" AGONY ",
 				"copyright":{"items":[{"text":"2021 AGONY","type":"C"},{"text":"℗ 2021 AGONY","type":"P"}]},
 				"tracksV2":{"totalCount":51,"items":[` + strings.Join(items, ",") + `]}}}}`
 		case op == opAlbum:
@@ -358,7 +358,7 @@ func TestAlbum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "KILL YOUR FAMILY" || !slices.Equal(a.Copyright, []string{"© 2021 AGONY", "℗ 2021 AGONY"}) || len(a.Tracks) != 51 {
+	if a.Name != "KILL YOUR FAMILY" || a.Label != "AGONY" || !slices.Equal(a.Copyright, []string{"© 2021 AGONY", "℗ 2021 AGONY"}) || len(a.Tracks) != 51 {
 		t.Fatalf("album = %+v (%d tracks)", a.Copyright, len(a.Tracks))
 	}
 	if first, last := a.Tracks[0], a.Tracks[50]; first.Plays != 1001 || first.Number != 1 || first.Duration != 345000 || last.Number != 51 || last.Plays != 7 {
