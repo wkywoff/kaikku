@@ -166,6 +166,7 @@ func NewRouter(s *Server) http.Handler {
 	mux.Handle("POST /api/playlists/{id}/tracks", s.authed(s.handleAddToPlaylist))
 	mux.Handle("DELETE /api/playlists/{id}/tracks/{item}", s.authed(s.handleRemoveFromPlaylist))
 	mux.Handle("PUT /api/playlists/{id}/tracks/{item}/position", s.authed(s.handleMovePlaylistItem))
+	mux.Handle("POST /api/images/fetch", s.authed(s.handleImageFromLink))
 	mux.Handle("PUT /api/playlists/{id}/cover", s.authed(s.handleUploadPlaylistCover))
 	mux.Handle("DELETE /api/playlists/{id}/cover", s.authed(s.handleDeletePlaylistCover))
 	mux.Handle("PUT /api/playlists/{id}/collaborators/{user}", s.authed(s.handleAddCollaborator))
