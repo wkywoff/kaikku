@@ -322,3 +322,33 @@ func TestSpotify_LinkByHand(t *testing.T) {
 	f.srv.Spotify = nil
 	call(t, f.router, "GET", path, f.token, "", http.StatusNotFound)
 }
+
+func TestSpotify_DailyOnlyForRecentPlays(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	var userID string
+	f.db.QueryRow(`SELECT id FROM users LIMIT 1`).Scan(&userID)
+	f.db.Exec(`INSERT INTO followed_artists (user_id, deezer_id, meta) VALUES ($1, '50', '{"name":"Test Band"}'), ($1, '60', '{"name":"Unknown Band"}')`, userID)
+	f.db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at)
+	           VALUES ($1, '1', '{"artist_id":"50","artist":"Test Band"}', 'album', '9', now() - interval '40 days')`, userID)
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at)
+	           VALUES ('50', $1, 'isrc', 10, 20, now() - interval '3 days')`, spBand)
+
+	f.srv.spotifyBatch(context.Background())
+	if n := f.sp.lookups.Load(); n != 0 {
+		t.Fatalf("%d lookups for an artist nobody played this month", n)
+	}
+	var unmatched int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_artists WHERE deezer_id = '60' AND spotify_id IS NULL`).Scan(&unmatched)
+	if unmatched != 1 {
+		t.Fatal("a followed artist was never looked up")
+	}
+
+	f.db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+	           VALUES ($1, '1', '{"artist_id":"50","artist":"Test Band"}', 'album', '9')`, userID)
+	f.srv.spotifyBatch(context.Background())
+	var listeners int64
+	f.db.QueryRow(`SELECT monthly_listeners FROM spotify_artists WHERE deezer_id = '50'`).Scan(&listeners)
+	if listeners != 20477 {
+		t.Fatalf("artist played today kept old numbers: %d", listeners)
+	}
+}

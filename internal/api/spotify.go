@@ -18,15 +18,16 @@ import (
 )
 
 const (
-	spotifyEvery      = 15 * time.Minute
-	spotifyFirstPass  = 45 * time.Second
-	spotifyBatch      = 40
-	spotifyPasses     = 10
-	spotifyTimeout    = 60 * time.Second
-	spotifyStatsTTL   = 24 * time.Hour
-	spotifyRetryMatch = 14 * 24 * time.Hour
-	spotifyByISRC     = "isrc"
-	spotifyByHand     = "manual"
+	spotifyEvery       = 15 * time.Minute
+	spotifyFirstPass   = 45 * time.Second
+	spotifyBatch       = 40
+	spotifyPasses      = 10
+	spotifyTimeout     = 60 * time.Second
+	spotifyStatsTTL    = 24 * time.Hour
+	spotifyRetryMatch  = 14 * 24 * time.Hour
+	spotifyRecentPlays = 30 * 24 * time.Hour
+	spotifyByISRC      = "isrc"
+	spotifyByHand      = "manual"
 )
 
 type spotifyRow struct {
@@ -256,18 +257,23 @@ func (s *Server) spotifyForListenedArtists(ctx context.Context) {
 
 func (s *Server) spotifyBatch(ctx context.Context) bool {
 	rows, err := s.DB.Query(`
-		SELECT id, max(name) FROM (
-			SELECT meta->>'artist_id' AS id, meta->>'artist' AS name FROM plays WHERE played_at > now() - interval '180 days'
-			UNION ALL SELECT meta->>'artist_id', meta->>'artist' FROM liked_tracks
-			UNION ALL SELECT deezer_id, meta->>'name' FROM followed_artists) x
-		 WHERE id ~ '^[1-9][0-9]*$' AND COALESCE(name, '') <> ''
-		   AND NOT EXISTS (
-		       SELECT 1 FROM spotify_artists s WHERE s.deezer_id = x.id
-		          AND CASE WHEN s.spotify_id IS NULL THEN s.matched_at > now() - $2 * interval '1 second'
-		                   ELSE s.stats_at > now() - $3 * interval '1 second' END)
-		 GROUP BY id
+		WITH artists AS (
+			SELECT id, max(name) AS name, bool_or(recent) AS recent FROM (
+				SELECT meta->>'artist_id' AS id, meta->>'artist' AS name, played_at > now() - $4 * interval '1 second' AS recent
+				  FROM plays WHERE played_at > now() - interval '180 days'
+				UNION ALL SELECT meta->>'artist_id', meta->>'artist', false FROM liked_tracks
+				UNION ALL SELECT deezer_id, meta->>'name', false FROM followed_artists) x
+			 WHERE id ~ '^[1-9][0-9]*$' AND COALESCE(name, '') <> ''
+			 GROUP BY id)
+		SELECT a.id, a.name FROM artists a
+		  LEFT JOIN spotify_artists s ON s.deezer_id = a.id
+		 WHERE s.deezer_id IS NULL
+		    OR (a.recent AND CASE WHEN s.spotify_id IS NULL
+		                          THEN s.matched_by <> $5 AND s.matched_at < now() - $2 * interval '1 second'
+		                          ELSE s.stats_at IS NULL OR s.stats_at < now() - $3 * interval '1 second' END)
 		 ORDER BY random()
-		 LIMIT $1`, spotifyBatch, int(spotifyRetryMatch.Seconds()), int(spotifyStatsTTL.Seconds()))
+		 LIMIT $1`, spotifyBatch, int(spotifyRetryMatch.Seconds()), int(spotifyStatsTTL.Seconds()),
+		int(spotifyRecentPlays.Seconds()), spotifyByHand)
 	if err != nil {
 		log.Printf("spotify: %v", err)
 		return false

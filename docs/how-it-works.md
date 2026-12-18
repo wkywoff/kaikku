@@ -60,8 +60,10 @@ Spotify stops accepting them. If those queries fail, the numbers come from
 the artist's page. A Deezer artist is matched by searching Spotify for the
 ISRCs of their top tracks, and only to a Spotify artist with the same name
 (`spotify_artists`). Artists people play, like or follow are matched in the
-background and their numbers refreshed once a day; a miss is tried again
-after 14 days. An artist page opened before that asks for its own artist.
+background once; those played in the last 30 days get fresh numbers once a
+day, and a miss among them is tried again after 14 days. Everyone else keeps
+the numbers they had until someone opens their page, which asks for its own
+artist when the numbers are a day old.
 Without a match the page shows Deezer fans, as before. An admin can paste the
 right Spotify link in the artist editor, or clear it, and that stays.
 
