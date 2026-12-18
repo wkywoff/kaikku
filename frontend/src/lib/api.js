@@ -171,6 +171,9 @@ export const api = {
   resetArtistBio: (id) => request(`/discover/artists/${enc(id)}/bio`, { method: 'DELETE' }),
   setArtistTags: (id, tags) => request(`/discover/artists/${enc(id)}/tags`, { method: 'PUT', body: { tags } }),
   resetArtistTags: (id) => request(`/discover/artists/${enc(id)}/tags`, { method: 'DELETE' }),
+  artistSpotify: (id) => request(`/discover/artists/${enc(id)}/spotify`),
+  setArtistSpotify: (id, link) => request(`/discover/artists/${enc(id)}/spotify`, { method: 'PUT', body: { link } }),
+  resetArtistSpotify: (id) => request(`/discover/artists/${enc(id)}/spotify`, { method: 'DELETE' }),
   artistRadio: (id) => request(`/discover/artists/${enc(id)}/radio`),
 
   getArtist: (id) => request(`/artists/${enc(id)}`),

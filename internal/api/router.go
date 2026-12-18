@@ -189,6 +189,9 @@ func NewRouter(s *Server) http.Handler {
 	mux.Handle("DELETE /api/discover/artists/{id}/bio", s.authed(s.handleDeleteArtistBio))
 	mux.Handle("PUT /api/discover/artists/{id}/tags", s.authed(s.handlePutArtistTags))
 	mux.Handle("DELETE /api/discover/artists/{id}/tags", s.authed(s.handleDeleteArtistTags))
+	mux.Handle("GET /api/discover/artists/{id}/spotify", s.adminOnly(s.handleArtistSpotify))
+	mux.Handle("PUT /api/discover/artists/{id}/spotify", s.adminOnly(s.handlePutArtistSpotify))
+	mux.Handle("DELETE /api/discover/artists/{id}/spotify", s.adminOnly(s.handleDeleteArtistSpotify))
 	mux.Handle("GET /api/discover/albums/{id}", s.authed(s.handleDiscoverAlbum))
 	mux.Handle("GET /api/discover/tracks/{id}", s.authed(s.handleDiscoverTrack))
 

@@ -62,7 +62,8 @@ ISRCs of their top tracks, and only to a Spotify artist with the same name
 (`spotify_artists`). Artists people play, like or follow are matched in the
 background and their numbers refreshed once a day; a miss is tried again
 after 14 days. An artist page opened before that asks for its own artist.
-Without a match the page shows Deezer fans, as before.
+Without a match the page shows Deezer fans, as before. An admin can paste the
+right Spotify link in the artist editor, or clear it, and that stays.
 
 ## Downloads
 

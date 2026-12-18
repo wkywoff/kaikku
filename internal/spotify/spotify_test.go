@@ -229,6 +229,24 @@ func TestArtistsOfISRC(t *testing.T) {
 	}
 }
 
+func TestArtistIDFrom(t *testing.T) {
+	for link, want := range map[string]string{
+		dekma: dekma,
+		" https://open.spotify.com/artist/" + dekma + "?si=abc ":   dekma,
+		"https://open.spotify.com/intl-ru/artist/" + dekma:         dekma,
+		"spotify:artist:" + dekma:                                  dekma,
+		"https://open.spotify.com/track/" + dekma:                  "",
+		"https://open.spotify.com/artist/" + dekma + "x":           "",
+		"https://evil.example/?u=open.spotify.com/artist/" + dekma: dekma,
+		"": "",
+	} {
+		got, ok := ArtistIDFrom(link)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q: %q %v, want %q", link, got, ok, want)
+		}
+	}
+}
+
 func TestSearchChunkNames(t *testing.T) {
 	main := []byte(`({4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";({4406:"xpui-routes-search"})[e]+"."+{14406:"deadbeef",4406:"a31b96aa"}[e]+".js"`)
 	got := searchChunkNames(main)

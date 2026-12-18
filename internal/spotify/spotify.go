@@ -85,6 +85,19 @@ var (
 
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
+var artistLinkPattern = regexp.MustCompile(`(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?artist/|spotify:artist:)([0-9A-Za-z]{22})(?:[/?#]|$)`)
+
+func ArtistIDFrom(link string) (string, bool) {
+	link = strings.TrimSpace(link)
+	if ValidID(link) {
+		return link, true
+	}
+	if m := artistLinkPattern.FindStringSubmatch(link); m != nil {
+		return m[1], true
+	}
+	return "", false
+}
+
 type Artist struct {
 	ID               string
 	Name             string

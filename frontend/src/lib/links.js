@@ -19,4 +19,6 @@ export const albumIdFrom = (text) => idFrom(text, 'album');
 
 export const artistIdFrom = (text) => idFrom(text, 'artist');
 
+export const spotifyArtistUrl = (id) => `https://open.spotify.com/artist/${id}`;
+
 export const isShortDeezerLink = (text) => /link\.deezer\.com|deezer\.page\.link/.test(text);

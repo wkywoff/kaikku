@@ -279,3 +279,46 @@ func TestSpotify_Off(t *testing.T) {
 		t.Fatalf("followers with Spotify off: %d", bio.Followers)
 	}
 }
+
+func TestSpotify_LinkByHand(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	user := invitedUser(t, f.router, f.token, "spotifyplain")
+	path := "/api/discover/artists/60/spotify"
+	call(t, f.router, "PUT", path, user, `{"link":"`+spBand+`"}`, http.StatusForbidden)
+	call(t, f.router, "PUT", path, f.token, `{"link":"https://open.spotify.com/track/`+spBand+`"}`, http.StatusBadRequest)
+	call(t, f.router, "PUT", path, f.token, `{"link":"spotify:artist:`+spGone+`"}`, http.StatusBadRequest)
+
+	var link spotifyLink
+	json.Unmarshal(call(t, f.router, "PUT", path, f.token, `{"link":"https://open.spotify.com/artist/`+spBand+`?si=x"}`, http.StatusOK), &link)
+	if link != (spotifyLink{SpotifyID: spBand, MatchedBy: spotifyByHand, Checked: true}) {
+		t.Fatalf("link = %+v", link)
+	}
+	if a := f.artistPage(t, "60"); a.Listeners != 20477 {
+		t.Fatalf("hand-picked artist page: %+v", a)
+	}
+	f.db.Exec(`UPDATE spotify_artists SET stats_at = now() - interval '2 days', monthly_listeners = 1`)
+	searches := f.sp.searches.Load()
+	if err := f.srv.refreshSpotify(context.Background(), "60", "Unknown Band"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.artistPage(t, "60"); a.Listeners != 20477 || f.sp.searches.Load() != searches {
+		t.Fatalf("refresh of a hand-picked link: %+v, %d searches", a, f.sp.searches.Load()-searches)
+	}
+
+	json.Unmarshal(call(t, f.router, "PUT", path, f.token, `{"link":" "}`, http.StatusOK), &link)
+	if link != (spotifyLink{MatchedBy: spotifyByHand, Checked: true}) {
+		t.Fatalf("unlinked = %+v", link)
+	}
+	f.db.Exec(`UPDATE spotify_artists SET matched_at = now() - interval '30 days'`)
+	if a := f.artistPage(t, "60"); a.Listeners != 0 || f.sp.searches.Load() != searches {
+		t.Fatalf("unlinked by hand: %+v, searched again: %v", a, f.sp.searches.Load() != searches)
+	}
+
+	json.Unmarshal(call(t, f.router, "DELETE", path, f.token, "", http.StatusOK), &link)
+	if link != (spotifyLink{Checked: true}) || f.sp.searches.Load() == searches {
+		t.Fatalf("back to automatic: %+v", link)
+	}
+
+	f.srv.Spotify = nil
+	call(t, f.router, "GET", path, f.token, "", http.StatusNotFound)
+}

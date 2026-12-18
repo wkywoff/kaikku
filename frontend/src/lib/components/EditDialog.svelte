@@ -16,7 +16,7 @@
   import { toast } from '../stores/toast.js';
   import { forgetLyrics } from './LyricsView.svelte';
   import { clearPageCaches } from '../lru.js';
-  import { trackIdFrom, isShortDeezerLink, isLocalId } from '../links.js';
+  import { trackIdFrom, isShortDeezerLink, isLocalId, spotifyArtistUrl } from '../links.js';
   import { AUDIO_ACCEPT, MAX_AUDIO_BYTES } from '../uploads.js';
   import { paths, link } from '../stores/nav.js';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -49,6 +49,9 @@
   let ownArtists = false;
   let lyrics;
   let lyricsInitial = '';
+  let spotify = null;
+  let spotifyLink = '';
+  let spotifyInitial = '';
 
   $: imageUrl = newImageUrl || (kind === 'track' ? null : sized(item?.image_url, 300));
   $: customImage = kind === 'artist' ? item?.picture_custom : item?.cover_custom;
@@ -73,6 +76,7 @@
       else {
         if (!id) id = (await api.claim(kind, deezerId)).id;
         item = await api.getArtist(id);
+        if (deezerId && !isLocalId(deezerId)) api.artistSpotify(deezerId).then(showSpotify, () => (spotify = null));
       }
       fill(item);
     } catch (e) {
@@ -88,6 +92,30 @@
     artists = (it.artists || (own && it.release_artists) || []).map((a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null }));
     ownArtists = own && !!it.artists;
     initial = { name, trackNo: numberOrNull(trackNo), discNo: numberOrNull(discNo), explicit, artists: ids(artists) };
+  }
+
+  function showSpotify(link) {
+    spotify = link;
+    spotifyLink = spotifyInitial = link.spotify_id ? spotifyArtistUrl(link.spotify_id) : '';
+  }
+
+  $: spotifyHint = !spotify
+    ? ''
+    : spotify.matched_by === 'manual'
+      ? $t(spotify.spotify_id ? 'edit.spotifyByHand' : 'edit.spotifyUnlinked')
+      : $t(spotify.spotify_id ? 'edit.spotifyByIsrc' : 'edit.spotifyNotFound');
+
+  async function spotifyAuto() {
+    toolBusy = 'spotify';
+    error = '';
+    try {
+      showSpotify(await api.resetArtistSpotify(deezerId));
+      clearPageCaches();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      toolBusy = '';
+    }
   }
 
   const ids = (list) => list.map((a) => a.id).join(',');
@@ -209,6 +237,7 @@
       if (kind === 'artist') {
         if (name.trim() !== initial.name.trim()) await api.updateArtist(id, { name });
         if (newImage) await api.uploadArtistPicture(id, newImage);
+        if (spotify && spotifyLink.trim() !== spotifyInitial) await api.setArtistSpotify(deezerId, spotifyLink.trim());
       } else if (own) {
         await api.saveOwnTrack(deezerId, { title: name, explicit, artists: ownArtists ? artists.map((a) => a.id) : null });
         if (lyrics !== undefined && lyrics !== lyricsInitial) await api.saveTrackLyrics(deezerId, lyrics);
@@ -301,6 +330,19 @@
           <input type="checkbox" bind:checked={ownArtists} on:change={() => !ownArtists && (artists = (item.release_artists || []).map((a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null })))} />
           <span>{$t('upload.ownTrackArtists')}<small>{ownArtists ? $t('upload.ownTrackArtistsHint') : $t('upload.asRelease', { names: (item.release_artists || []).map((a) => a.name).join(', ') || '—' })}</small></span>
         </label>
+      </div>
+    {/if}
+
+    {#if spotify}
+      <div class="credits">
+        <label class="caption" for="edit-spotify">Spotify</label>
+        <input id="edit-spotify" class="input" type="url" inputmode="url" bind:value={spotifyLink} placeholder={$t('edit.spotifyPlaceholder')} />
+        <small class="hint">
+          {spotifyHint}
+          {#if spotify.matched_by === 'manual'}
+            <button type="button" class="text-btn" disabled={!!toolBusy} on:click={spotifyAuto}>{$t('edit.spotifyAuto')}</button>
+          {/if}
+        </small>
       </div>
     {/if}
 
