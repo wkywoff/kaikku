@@ -54,6 +54,9 @@
     }
   }
 
+  $: stored = header.startsWith('/media/');
+  $: headerSrc = stored ? header : sized(header, 1494);
+  $: headerSrcset = stored ? undefined : srcsetOf(header, HEADER_WIDTHS);
   $: split = halves(title);
   $: poster, split, queueMicrotask(fit);
 
@@ -93,7 +96,7 @@
 {#if poster}
   <header class="poster" bind:this={root} style:--y="{y}px" style:--fs="{fontSize}px">
     <div class="photo">
-      <img src={sized(header, 1494)} srcset={srcsetOf(header, HEADER_WIDTHS)} sizes={POSTER_SIZES} alt="" />
+      <img src={headerSrc} srcset={headerSrcset} sizes={POSTER_SIZES} alt="" />
     </div>
     <div class="top page-pad">
       {#if kind}<span class="kind">{kind}</span>{/if}
@@ -106,7 +109,7 @@
 {:else}
   <header class="artist-header" bind:this={root} style:--y="{y}px">
     <div class="banner">
-      <img src={sized(header, 1494)} srcset={srcsetOf(header, HEADER_WIDTHS)} sizes={HEADER_SIZES} alt="" />
+      <img src={headerSrc} srcset={headerSrcset} sizes={HEADER_SIZES} alt="" />
     </div>
     <div class="row">
       <div class="avatar">

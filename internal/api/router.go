@@ -95,6 +95,8 @@ func NewRouter(s *Server) http.Handler {
 	mux.Handle("PUT /api/artists/{id}", s.authed(s.artistEditor(s.handleUpdateArtist)))
 	mux.Handle("POST /api/artists/{id}/reset", s.adminOnly(s.deezerRowOnly("artists", s.handleResetArtist)))
 	mux.Handle("PUT /api/artists/{id}/picture", s.authed(s.artistEditor(s.handleUploadArtistPicture)))
+	mux.Handle("PUT /api/artists/{id}/header", s.authed(s.artistEditor(s.handleUploadArtistHeader)))
+	mux.Handle("DELETE /api/artists/{id}/header", s.authed(s.artistEditor(s.handleDeleteArtistHeader)))
 	mux.Handle("POST /api/artists/deezer/{id}/claim", s.adminOnly(s.handleClaimArtist))
 	mux.Handle("POST /api/albums/deezer/{id}/claim", s.adminOnly(s.handleClaimAlbum))
 	mux.Handle("GET /api/tracks/deezer/{id}/edit", s.adminOnly(s.handleGetDeezerTrackEdit))

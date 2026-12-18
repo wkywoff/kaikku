@@ -10,6 +10,10 @@ type Artist struct {
 	Edited        bool    `json:"edited"`
 	PictureCustom bool    `json:"picture_custom"`
 	ImageURL      string  `json:"image_url,omitempty"`
+	HeaderURL     string  `json:"header_url,omitempty"`
+	HeaderCustom  bool    `json:"header_custom"`
+	HeaderHidden  bool    `json:"header_hidden"`
+	SpotifyHeader string  `json:"spotify_header_url,omitempty"`
 }
 
 type Album struct {

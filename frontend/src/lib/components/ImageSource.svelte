@@ -11,6 +11,7 @@
 
   export let disabled = false;
   export let align = 'center';
+  export let catchPaste = true;
 
   const dispatch = createEventDispatcher();
   let root;
@@ -69,7 +70,7 @@
   }
 
   function onPaste(e) {
-    if (disabled || loading || !root || !inTopLayer()) return;
+    if (!catchPaste || disabled || loading || !root || !inTopLayer()) return;
     const file = imageFromTransfer(e.clipboardData);
     if (file) {
       e.preventDefault();

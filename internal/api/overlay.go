@@ -13,11 +13,13 @@ import (
 )
 
 type artistOverride struct {
-	libraryID  string
-	name       string
-	picture    string
-	fullName   string
-	refPicture string
+	libraryID    string
+	name         string
+	picture      string
+	fullName     string
+	refPicture   string
+	header       string
+	headerHidden bool
 }
 
 type albumOverride struct {
@@ -151,16 +153,20 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 	}
 
 	if rows, err := s.DB.Query(
-		`SELECT deezer_id, id, edited, name, picture_custom, picture_key, coalesce(picture_url, '') FROM artists WHERE deezer_id = ANY($1)`,
+		`SELECT deezer_id, id, edited, name, picture_custom, picture_key, coalesce(picture_url, ''), coalesce(header_key, ''), header_hidden
+		   FROM artists WHERE deezer_id = ANY($1)`,
 		pq.Array(artistIDs)); err == nil {
 		for rows.Next() {
-			var dz, id, name, deezerPicture string
-			var edited, custom bool
+			var dz, id, name, deezerPicture, header string
+			var edited, custom, headerHidden bool
 			var pic sql.NullString
-			if rows.Scan(&dz, &id, &edited, &name, &custom, &pic, &deezerPicture) != nil {
+			if rows.Scan(&dz, &id, &edited, &name, &custom, &pic, &deezerPicture, &header, &headerHidden) != nil {
 				continue
 			}
-			ov := artistOverride{libraryID: id, fullName: name, refPicture: deezerPicture}
+			ov := artistOverride{libraryID: id, fullName: name, refPicture: deezerPicture, headerHidden: headerHidden}
+			if header != "" {
+				ov.header = "/media/" + header
+			}
 			if edited {
 				ov.name = name
 			}
@@ -221,6 +227,12 @@ func (o *overlay) artist(a *deezer.Artist) {
 	}
 	if ov.picture != "" {
 		a.PictureURL = ov.picture
+	}
+	switch {
+	case ov.headerHidden:
+		a.HeaderURL = ""
+	case ov.header != "":
+		a.HeaderURL = ov.header
 	}
 }
 

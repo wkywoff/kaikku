@@ -76,6 +76,8 @@ When the artist has a wide header image on Spotify, the page shows it as a
 banner with the round picture overlapping its edge (through
 `/api/img/spotify-header/`, in two widths); Settings can switch it to a
 poster: the picture across the page with the name in large letters over it.
+In the artist editor an admin can upload their own header (kept in
+`covers/headers/`), remove the header, or go back to Spotify's.
 
 Related artists come from Spotify first (up to 20), then Deezer's fill the
 list; this feeds the artist page, "You might like" on Home and Subsonic apps.

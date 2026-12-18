@@ -136,9 +136,10 @@ func (e trackEdit) validTitle() bool {
 func (s *Server) handleResetArtist(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var deezerID string
-	var picture sql.NullString
+	var picture, header sql.NullString
 	var custom bool
-	err := s.DB.QueryRow(`SELECT deezer_id, picture_key, picture_custom FROM artists WHERE id = $1`, id).Scan(&deezerID, &picture, &custom)
+	err := s.DB.QueryRow(`SELECT deezer_id, picture_key, picture_custom, header_key FROM artists WHERE id = $1`, id).
+		Scan(&deezerID, &picture, &custom, &header)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "artist not found")
 		return
@@ -156,7 +157,8 @@ func (s *Server) handleResetArtist(w http.ResponseWriter, r *http.Request) {
 		newPicture = sql.NullString{}
 	}
 	if _, err := s.DB.Exec(
-		`UPDATE artists SET name = $1, edited = false, picture_key = $2, picture_custom = false WHERE id = $3`,
+		`UPDATE artists SET name = $1, edited = false, picture_key = $2, picture_custom = false, header_key = NULL, header_hidden = false
+		  WHERE id = $3`,
 		a.Name, newPicture, id,
 	); err != nil {
 		serverError(w, r, "update failed", err)
@@ -164,6 +166,9 @@ func (s *Server) handleResetArtist(w http.ResponseWriter, r *http.Request) {
 	}
 	if custom && picture.Valid {
 		s.removeStorageFiles(picture.String)
+	}
+	if header.Valid {
+		s.removeStorageFiles(header.String)
 	}
 	s.handleGetArtist(w, r)
 }
@@ -211,22 +216,40 @@ const (
 	maxImageSide   = 2048
 )
 
+type imageRules struct {
+	dir                 string
+	maxBytes            int64
+	minWidth, minHeight int
+	maxWidth, maxHeight int
+	tooLarge, badSize   string
+}
+
+var coverRules = imageRules{
+	dir: "custom", maxBytes: maxImageUpload, minWidth: 64, minHeight: 64, maxWidth: maxImageSide, maxHeight: maxImageSide,
+	tooLarge: "image must be at most 1 MB", badSize: "image must be a JPEG from 64×64 to 2048×2048",
+}
+
 func (s *Server) saveUploadedImage(w http.ResponseWriter, r *http.Request) (string, bool) {
+	return s.saveImage(w, r, coverRules)
+}
+
+func (s *Server) saveImage(w http.ResponseWriter, r *http.Request, rules imageRules) (string, bool) {
 	if s.StorageDir == "" {
 		writeError(w, http.StatusServiceUnavailable, "storage is not configured")
 		return "", false
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImageUpload))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, rules.maxBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "image must be at most 1 MB")
+		writeError(w, http.StatusRequestEntityTooLarge, rules.tooLarge)
 		return "", false
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || format != "jpeg" || cfg.Width < 64 || cfg.Height < 64 || cfg.Width > maxImageSide || cfg.Height > maxImageSide {
-		writeError(w, http.StatusBadRequest, "image must be a JPEG from 64×64 to 2048×2048")
+	if err != nil || format != "jpeg" || cfg.Width < rules.minWidth || cfg.Height < rules.minHeight ||
+		cfg.Width > rules.maxWidth || cfg.Height > rules.maxHeight {
+		writeError(w, http.StatusBadRequest, rules.badSize)
 		return "", false
 	}
-	key := filepath.Join("covers", "custom", randomKey()+".jpg")
+	key := filepath.Join("covers", rules.dir, randomKey()+".jpg")
 	path := filepath.Join(s.StorageDir, key)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		serverError(w, r, "could not save image", err)

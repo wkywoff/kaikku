@@ -11,7 +11,9 @@ import (
 func (s *Server) handleGetArtist(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var a models.Artist
-	err := s.DB.QueryRow(`SELECT id, name, deezer_id, picture_key, edited, picture_custom FROM artists WHERE id = $1`, id).Scan(&a.ID, &a.Name, &a.DeezerID, &a.PictureKey, &a.Edited, &a.PictureCustom)
+	var header sql.NullString
+	err := s.DB.QueryRow(`SELECT id, name, deezer_id, picture_key, edited, picture_custom, header_key, header_hidden FROM artists WHERE id = $1`, id).
+		Scan(&a.ID, &a.Name, &a.DeezerID, &a.PictureKey, &a.Edited, &a.PictureCustom, &header, &a.HeaderHidden)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "artist not found")
 		return
@@ -28,5 +30,9 @@ func (s *Server) handleGetArtist(w http.ResponseWriter, r *http.Request) {
 			a.ImageURL = dz.PictureURL
 		}
 	}
+	if header.Valid {
+		a.HeaderURL, a.HeaderCustom = "/media/"+header.String, true
+	}
+	a.SpotifyHeader = s.spotifyHeaderOf(a.DeezerID)
 	writeJSON(w, http.StatusOK, a)
 }

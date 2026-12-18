@@ -1,0 +1,1 @@
+ALTER TABLE artists ADD COLUMN header_key TEXT, ADD COLUMN header_hidden BOOLEAN NOT NULL DEFAULT false;

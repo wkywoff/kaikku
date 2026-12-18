@@ -2,7 +2,7 @@
   import { onMount, createEventDispatcher } from 'svelte';
   import { api } from '../api.js';
   import { t } from '../i18n.js';
-  import { toSquareJpeg } from '../image.js';
+  import { toSquareJpeg, toHeaderJpeg, headerFit, HEADER_WIDTH, HEADER_HEIGHT, HEADER_MIN_WIDTH, HEADER_MIN_HEIGHT } from '../image.js';
   import Dialog from './Dialog.svelte';
   import ImageSource from './ImageSource.svelte';
   import ImageUp from '@lucide/svelte/icons/image-up';
@@ -53,6 +53,15 @@
   let spotify = null;
   let spotifyLink = '';
   let spotifyInitial = '';
+  let headerSource;
+  let newHeader = null;
+  let newHeaderUrl = null;
+  let headerAction = '';
+  let headerWarning = '';
+
+  $: savedHeader = item && !item.header_hidden ? item.header_url || item.spotify_header_url || '' : '';
+  $: shownHeader = { upload: newHeaderUrl, hide: '', spotify: item?.spotify_header_url || '' }[headerAction] ?? savedHeader;
+  $: headerAuto = headerAction ? headerAction !== 'spotify' : !!(item?.header_custom || item?.header_hidden);
 
   $: imageUrl = newImageUrl || (kind === 'track' ? null : sized(item?.image_url, 300));
   $: customImage = kind === 'artist' ? item?.picture_custom : item?.cover_custom;
@@ -62,6 +71,7 @@
     load();
     return () => {
       if (newImageUrl) URL.revokeObjectURL(newImageUrl);
+      if (newHeaderUrl) URL.revokeObjectURL(newHeaderUrl);
     };
   });
 
@@ -223,6 +233,31 @@
     }
   }
 
+  async function pickHeader(file) {
+    error = '';
+    try {
+      const { blob, width, height } = await toHeaderJpeg(file);
+      newHeader = blob;
+      if (newHeaderUrl) URL.revokeObjectURL(newHeaderUrl);
+      newHeaderUrl = URL.createObjectURL(blob);
+      headerAction = 'upload';
+      const fit = headerFit(width, height);
+      headerWarning = fit.small ? $t('edit.headerSmall', { w: width, h: height }) : fit.shape ? $t('edit.headerShape') : '';
+    } catch {
+      error = $t('edit.badImage');
+    }
+  }
+
+  function setHeader(action) {
+    headerAction = action;
+    headerWarning = '';
+  }
+
+  async function saveHeader() {
+    if (headerAction === 'upload') await api.uploadArtistHeader(id, newHeader);
+    else if (headerAction) await api.removeArtistHeader(id, headerAction === 'hide');
+  }
+
   async function save() {
     error = '';
     if (!name.trim()) {
@@ -235,6 +270,7 @@
       if (kind === 'artist') {
         if (name.trim() !== initial.name.trim()) await api.updateArtist(id, { name });
         if (newImage) await api.uploadArtistPicture(id, newImage);
+        await saveHeader();
         if (spotify && spotifyLink.trim() !== spotifyInitial) await api.setArtistSpotify(deezerId, spotifyLink.trim());
       } else if (own) {
         await api.saveOwnTrack(deezerId, { title: name, explicit, artists: ownArtists ? artists.map((a) => a.id) : null });
@@ -328,6 +364,29 @@
           <input type="checkbox" bind:checked={ownArtists} on:change={() => !ownArtists && (artists = (item.release_artists || []).map((a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null })))} />
           <span>{$t('upload.ownTrackArtists')}<small>{ownArtists ? $t('upload.ownTrackArtistsHint') : $t('upload.asRelease', { names: (item.release_artists || []).map((a) => a.name).join(', ') || '—' })}</small></span>
         </label>
+      </div>
+    {/if}
+
+    {#if kind === 'artist'}
+      <div class="credits">
+        <span class="caption">{$t('edit.header')}</span>
+        <button type="button" class="image header-preview" disabled={busy} on:click={() => headerSource.choose()} title={$t('edit.chooseImage')}>
+          {#if shownHeader}<img src={sized(shownHeader, 640)} alt="" />{:else}<span class="header-empty">{$t('edit.headerNone')}</span>{/if}
+          <span class="image-overlay"><ImageUp size={24} /><span>{$t('edit.chooseImage')}</span></span>
+        </button>
+        <ImageSource bind:this={headerSource} catchPaste={false} align="start" disabled={busy} on:image={(e) => pickHeader(e.detail)} />
+        <small class="hint">{$t('edit.headerHint', { w: HEADER_WIDTH, h: HEADER_HEIGHT, minW: HEADER_MIN_WIDTH, minH: HEADER_MIN_HEIGHT })}</small>
+        {#if headerWarning}<small class="hint warn">{headerWarning}</small>{/if}
+        {#if shownHeader || headerAuto}
+          <div class="header-actions">
+            {#if shownHeader}<button type="button" class="text-btn" disabled={busy} on:click={() => setHeader('hide')}>{$t('edit.headerHide')}</button>{/if}
+            {#if headerAuto}
+              <button type="button" class="text-btn" disabled={busy} on:click={() => setHeader('spotify')}>
+                {$t(item.spotify_header_url ? 'edit.headerSpotify' : 'edit.headerReset')}
+              </button>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -553,6 +612,28 @@
   .hint {
     font-size: 12px;
     color: var(--text-dim);
+  }
+  .hint.warn {
+    color: var(--text);
+  }
+  .image.header-preview {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2660 / 1140;
+    box-shadow: none;
+  }
+  .header-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-size: 13px;
+    color: var(--text-faint);
+  }
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
   }
   .add-artist {
     display: flex;
