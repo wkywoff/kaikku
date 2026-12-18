@@ -126,8 +126,8 @@ yt-dlp to start.
 
 ## Lyrics
 
-`internal/lyrics` asks Deezer and LRCLIB at once, and lrc.red
-(by ISRC) when `LRCRED_CONTACT` is set. Word-by-word timing beats line
+`internal/lyrics` asks Deezer, LRCLIB and lrc.red (by ISRC) at once,
+unless `LRCRED=off`. Word-by-word timing beats line
 timing, line timing beats plain text; lrc.red's word timing beats Deezer's.
 Results are stored per recording. "Not found" is rechecked after a week,
 lyrics without word timing (or with it, but not from lrc.red) after a month.

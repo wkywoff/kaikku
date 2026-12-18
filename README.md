@@ -38,8 +38,8 @@ app, or use any Subsonic app.
 **Lyrics**
 - Synced lyrics, word by word where available, with backing vocals; tap a
   line to jump to it.
-- From Deezer and LRCLIB, no keys needed; with a contact email set, also
-  lrc.red (word and syllable timing, duets).
+- From Deezer, LRCLIB and lrc.red (word and syllable timing, duets), no
+  keys needed.
 
 **Library and playlists**
 - Liked songs, saved albums, followed artists; an artist's page shows what

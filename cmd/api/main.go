@@ -20,6 +20,7 @@ import (
 	"kaikku/internal/db"
 	"kaikku/internal/deezer"
 	"kaikku/internal/lastfm"
+	"kaikku/internal/lyrics"
 	"kaikku/internal/media"
 	"kaikku/internal/musicbrainz"
 	"kaikku/internal/spotify"
@@ -93,7 +94,7 @@ func main() {
 		PublicURL:        os.Getenv("MEDIA_BASE_URL"),
 		UploadQuotaBytes: uploadQuota,
 	}
-	srv.EnableLyrics(os.Getenv("LRCRED_CONTACT"))
+	srv.EnableLyrics(loadLRCRed())
 	srv.SweepUploads()
 	handler := api.NewRouter(srv)
 
@@ -140,6 +141,13 @@ func loadMusicBrainz() *musicbrainz.Client {
 		return nil
 	}
 	return musicbrainz.New()
+}
+
+func loadLRCRed() *lyrics.LRCRed {
+	if os.Getenv("LRCRED") == "off" {
+		return nil
+	}
+	return &lyrics.LRCRed{Contact: os.Getenv("LRCRED_CONTACT")}
 }
 
 func loadSpotify() *spotify.Client {

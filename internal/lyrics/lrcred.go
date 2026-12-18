@@ -17,14 +17,22 @@ type LRCRed struct {
 
 var lrcredAPI = "https://lrc.red"
 
+const projectLink = "https://github.com/wkywoff/kaikku"
+
 func (LRCRed) Name() string { return "lrcred" }
+
+func (p LRCRed) userAgent() string {
+	if p.Contact == "" {
+		return "kaikku (" + projectLink + ")"
+	}
+	return "kaikku (" + projectLink + "; " + p.Contact + ")"
+}
 
 func (p LRCRed) Find(ctx context.Context, t Track) (*Lyrics, error) {
 	if len(t.ISRC) != 12 || strings.Trim(strings.ToUpper(t.ISRC), "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" {
 		return nil, nil
 	}
-	ua := "kaikku (https://github.com/wkywoff/kaikku; " + p.Contact + ")"
-	b, err := fetch(ctx, lrcredAPI+"/s/"+strings.ToUpper(t.ISRC)+".ttml", map[string]string{"User-Agent": ua})
+	b, err := fetch(ctx, lrcredAPI+"/s/"+strings.ToUpper(t.ISRC)+".ttml", map[string]string{"User-Agent": p.userAgent()})
 	var se *statusError
 	if errors.As(err, &se) && se.Code == 404 {
 		return nil, nil

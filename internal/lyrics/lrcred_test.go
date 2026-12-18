@@ -61,6 +61,15 @@ func TestParseTTML_LineTimingAndPlain(t *testing.T) {
 	}
 }
 
+func TestLRCRed_UserAgent(t *testing.T) {
+	if ua := (LRCRed{}).userAgent(); ua != "kaikku (https://github.com/wkywoff/kaikku)" {
+		t.Errorf("without a contact: %q", ua)
+	}
+	if ua := (LRCRed{Contact: "me@example.com"}).userAgent(); ua != "kaikku (https://github.com/wkywoff/kaikku; me@example.com)" {
+		t.Errorf("with a contact: %q", ua)
+	}
+}
+
 func TestLRCRed_FindsByISRCWithContact(t *testing.T) {
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

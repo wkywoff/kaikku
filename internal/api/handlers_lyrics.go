@@ -6,10 +6,10 @@ import (
 	"kaikku/internal/lyrics"
 )
 
-func (s *Server) EnableLyrics(lrcredContact string) {
+func (s *Server) EnableLyrics(lrcred *lyrics.LRCRed) {
 	providers := []lyrics.Provider{&lyrics.Deezer{}, lyrics.LRCLIB{}}
-	if lrcredContact != "" {
-		providers = append([]lyrics.Provider{lyrics.LRCRed{Contact: lrcredContact}}, providers...)
+	if lrcred != nil {
+		providers = append([]lyrics.Provider{*lrcred}, providers...)
 	}
 	s.Lyrics = &lyrics.Service{DB: s.DB, Providers: providers}
 }
