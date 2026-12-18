@@ -8,7 +8,7 @@
   import { artistPages as cache } from '../artistCache.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { navStore, paths, link } from '../stores/nav.js';
-  import { lang } from '../stores/settings.js';
+  import { lang, settings } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { libraryState, refresh, playRows, trackIdOf, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
@@ -159,9 +159,9 @@
 {#if error}
   <p class="error-text page-pad">{error}</p>
 {:else if artist}
-  <div class="page-pad" role="group" on:contextmenu={artistMenu} use:longpress={artistMenu}>
+  <div class:page-pad={!artist.header_url || $settings.artistHeader !== 'poster'} role="group" on:contextmenu={artistMenu} use:longpress={artistMenu}>
     {#if artist.header_url}
-      <ArtistHeader header={artist.header_url} avatar={artist.picture_url} kind={$t('artist.kind')} title={artist.name}>
+      <ArtistHeader poster={$settings.artistHeader === 'poster'} header={artist.header_url} avatar={artist.picture_url} kind={$t('artist.kind')} title={artist.name}>
         <svelte:fragment slot="meta">{artistReach(artist, $lang)}</svelte:fragment>
       </ArtistHeader>
     {:else}

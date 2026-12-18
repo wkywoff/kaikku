@@ -205,6 +205,18 @@
     </div>
     <div class="row">
       <div class="label">
+        <span>{$t('settings.artistHeader')}</span>
+        <small>{$t('settings.artistHeaderHint')}</small>
+      </div>
+      <Segmented
+        options={['profile', 'poster'].map((v) => [v, $t(`settings.artistHeader.${v}`)])}
+        value={$settings.artistHeader}
+        label={$t('settings.artistHeader')}
+        on:change={(e) => settings.set('artistHeader', e.detail)}
+      />
+    </div>
+    <div class="row">
+      <div class="label">
         <span>{$t('settings.animatedBg')}</span>
         <small>{$t('settings.animatedBgHint')}</small>
       </div>

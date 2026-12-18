@@ -8,35 +8,65 @@
   export let avatar = '';
   export let kind = '';
   export let title = '';
+  export let poster = false;
 
   const HEADER_WIDTHS = [1494, 2660];
   const HEADER_SIZES = '(max-width: 768px) 100vw, calc(100vw - 360px)';
+  const POSTER_SIZES = '(max-width: 768px) 100vw, calc(100vw - 296px)';
   const MAX_SCROLL = 900;
+  const POSTER_WIDTH = 0.98;
+  const POSTER_TWO_LINES_BELOW = 64;
 
-  let banner;
+  let root;
   let info;
   let probe;
+  let halfProbes = [];
   let fontSize = 0;
+  let lines = [];
   let y = 0;
 
-  function fit() {
-    if (!info || !probe) return;
-    const cs = getComputedStyle(info);
-    fontSize = fitFontSize(
-      info.clientWidth,
-      probe.getBoundingClientRect().width / 100,
-      parseFloat(cs.getPropertyValue('--fit-min')),
-      parseFloat(cs.getPropertyValue('--fit-max')),
-    );
+  function halves(text) {
+    const words = text.split(' ');
+    let best = [text];
+    let longest = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+      const n = Math.max(pair[0].length, pair[1].length);
+      if (n < longest) [best, longest] = [pair, n];
+    }
+    return best;
   }
 
-  $: title, queueMicrotask(fit);
+  const unitOf = (el) => (el ? el.getBoundingClientRect().width / 100 : 0);
+
+  function fit() {
+    const box = poster ? root : info;
+    if (!box || !probe) return;
+    const cs = getComputedStyle(box);
+    const min = parseFloat(cs.getPropertyValue('--fit-min'));
+    const max = parseFloat(cs.getPropertyValue('--fit-max'));
+    const width = box.clientWidth * (poster ? POSTER_WIDTH : 1);
+    fontSize = fitFontSize(width, unitOf(probe), min, max);
+    lines = [title];
+    if (poster && split.length === 2 && fontSize < POSTER_TWO_LINES_BELOW) {
+      fontSize = fitFontSize(width, Math.max(...halfProbes.map(unitOf)), min, max);
+      lines = split;
+    }
+  }
+
+  $: split = halves(title);
+  $: poster, split, queueMicrotask(fit);
+
+  let ro;
+  $: if (ro && root) {
+    ro.disconnect();
+    ro.observe(root);
+  }
 
   onMount(() => {
-    const ro = new ResizeObserver(fit);
-    ro.observe(info);
+    ro = new ResizeObserver(fit);
     document.fonts?.ready.then(fit);
-    const main = banner.closest('main');
+    const main = root.closest('main');
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let frame = 0;
     const onScroll = () => {
@@ -55,26 +85,45 @@
   });
 </script>
 
-<header class="artist-header" style:--y="{y}px">
-  <div class="banner" bind:this={banner}>
-    <img src={sized(header, 1494)} srcset={srcsetOf(header, HEADER_WIDTHS)} sizes={HEADER_SIZES} alt="" />
-  </div>
-  <div class="row">
-    <div class="avatar">
-      {#if avatar}
-        <img src={sized(avatar, 320)} srcset={srcsetOf(avatar, [160, 320, 640])} sizes="168px" alt="" />
-      {:else}
-        <UserRound size={64} />
-      {/if}
+<div class="ruler" aria-hidden="true">
+  <span class="probe" class:caps={poster} bind:this={probe}>{title}</span>
+  {#each split as half, i}<span class="probe" class:caps={poster} bind:this={halfProbes[i]}>{half}</span>{/each}
+</div>
+
+{#if poster}
+  <header class="poster" bind:this={root} style:--y="{y}px" style:--fs="{fontSize}px">
+    <div class="photo">
+      <img src={sized(header, 1494)} srcset={srcsetOf(header, HEADER_WIDTHS)} sizes={POSTER_SIZES} alt="" />
     </div>
-    <div class="info" bind:this={info}>
+    <div class="top page-pad">
       {#if kind}<span class="kind">{kind}</span>{/if}
-      <div class="ruler" aria-hidden="true"><span class="probe" bind:this={probe}>{title}</span></div>
-      <h1 style:font-size={fontSize ? `${fontSize}px` : null}>{title}</h1>
-      <div class="meta"><slot name="meta" /></div>
+      <span class="meta"><slot name="meta" /></span>
     </div>
-  </div>
-</header>
+    <h1 aria-label={title} style:font-size={fontSize ? `${fontSize}px` : null}>
+      {#each lines as line}<span class="line">{line}</span>{/each}
+    </h1>
+  </header>
+{:else}
+  <header class="artist-header" bind:this={root} style:--y="{y}px">
+    <div class="banner">
+      <img src={sized(header, 1494)} srcset={srcsetOf(header, HEADER_WIDTHS)} sizes={HEADER_SIZES} alt="" />
+    </div>
+    <div class="row">
+      <div class="avatar">
+        {#if avatar}
+          <img src={sized(avatar, 320)} srcset={srcsetOf(avatar, [160, 320, 640])} sizes="168px" alt="" />
+        {:else}
+          <UserRound size={64} />
+        {/if}
+      </div>
+      <div class="info" bind:this={info}>
+        {#if kind}<span class="kind">{kind}</span>{/if}
+        <h1 style:font-size={fontSize ? `${fontSize}px` : null}>{title}</h1>
+        <div class="meta"><slot name="meta" /></div>
+      </div>
+    </div>
+  </header>
+{/if}
 
 <style>
   .artist-header {
@@ -154,8 +203,7 @@
   .ruler {
     position: absolute;
     left: 0;
-    right: 0;
-    top: 0;
+    width: 0;
     height: 0;
     overflow: hidden;
     visibility: hidden;
@@ -167,6 +215,75 @@
     top: 0;
     font-size: 100px;
     white-space: nowrap;
+  }
+  .probe.caps,
+  .poster h1 {
+    text-transform: uppercase;
+    letter-spacing: -0.06em;
+    font-weight: 900;
+  }
+
+  .poster {
+    --fit-min: 32px;
+    --fit-max: 340px;
+    position: relative;
+    height: clamp(380px, 38vw, 560px);
+    margin-bottom: calc(var(--fs) * 0.42);
+    isolation: isolate;
+  }
+  .photo {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--bg-press);
+  }
+  .photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 30%;
+    display: block;
+    transform: scale(calc(1.04 + var(--y) / 4000));
+    transform-origin: 50% 40%;
+  }
+  .photo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent 45%);
+  }
+  .top {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding-top: 24px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    text-shadow: 0 2px 20px rgba(0, 0, 0, 0.35);
+  }
+  .top .kind,
+  .top .meta {
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .poster h1 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: translateY(0.36em);
+    text-align: center;
+    line-height: 0.8;
+    color: #fff;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    text-shadow: 0 2px 20px rgba(0, 0, 0, 0.35);
+  }
+  .line {
+    display: block;
   }
   .meta {
     font-size: 14px;
@@ -202,6 +319,17 @@
     }
     .meta {
       justify-content: center;
+    }
+    .poster {
+      height: clamp(340px, 110vw, 460px);
+    }
+    .top {
+      flex-direction: column;
+      gap: 4px;
+      padding-top: 16px;
+    }
+    .top .meta {
+      justify-content: flex-start;
     }
   }
 </style>
