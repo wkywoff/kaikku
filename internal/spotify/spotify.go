@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -21,6 +22,7 @@ import (
 const (
 	siteRoot     = "https://open.spotify.com"
 	queryURL     = "https://api-partner.spotify.com/pathfinder/v2/query"
+	metadataURL  = "https://spclient.wg.spotify.com/metadata/4/track/"
 	browserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 	plainAgent   = "curl/8.5.0"
 	knownArtist  = "4Z8W4fKeB5YxbusRsdQVPb"
@@ -46,10 +48,11 @@ type StatusError struct{ Code int }
 func (e *StatusError) Error() string { return fmt.Sprintf("spotify: HTTP %d", e.Code) }
 
 type Client struct {
-	site  string
-	query string
-	gap   time.Duration
-	http  *http.Client
+	site     string
+	query    string
+	metadata string
+	gap      time.Duration
+	http     *http.Client
 
 	mu   sync.Mutex
 	next time.Time
@@ -63,15 +66,16 @@ type Client struct {
 }
 
 func New() *Client {
-	return NewWithBaseURLs(siteRoot, queryURL, requestGap)
+	return NewWithBaseURLs(siteRoot, queryURL, metadataURL, requestGap)
 }
 
-func NewWithBaseURLs(site, query string, gap time.Duration) *Client {
+func NewWithBaseURLs(site, query, metadata string, gap time.Duration) *Client {
 	return &Client{
-		site:  strings.TrimRight(site, "/"),
-		query: query,
-		gap:   gap,
-		http:  &http.Client{Timeout: 20 * time.Second},
+		site:     strings.TrimRight(site, "/"),
+		query:    query,
+		metadata: metadata,
+		gap:      gap,
+		http:     &http.Client{Timeout: 20 * time.Second},
 	}
 }
 
@@ -109,6 +113,14 @@ type Artist struct {
 	AvatarURL        string
 	Biography        string
 	Related          []Related
+	Top              []Track
+}
+
+type Track struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Plays    int64  `json:"plays,omitempty"`
+	Duration int64  `json:"ms,omitempty"`
 }
 
 type Related struct {
@@ -426,6 +438,18 @@ type artistEntity struct {
 		Singles               releaseGroup `json:"singles"`
 		Compilations          releaseGroup `json:"compilations"`
 		PopularReleasesAlbums releaseGroup `json:"popularReleasesAlbums"`
+		TopTracks             struct {
+			Items []struct {
+				Track struct {
+					ID        string `json:"id"`
+					Name      string `json:"name"`
+					Playcount string `json:"playcount"`
+					Duration  struct {
+						TotalMilliseconds int64 `json:"totalMilliseconds"`
+					} `json:"duration"`
+				} `json:"track"`
+			} `json:"items"`
+		} `json:"topTracks"`
 	} `json:"discography"`
 }
 
@@ -471,6 +495,13 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 		rid := strings.TrimPrefix(r.URI, "spotify:artist:")
 		if ValidID(rid) && rid != id && r.Profile.Name != "" {
 			a.Related = append(a.Related, Related{ID: rid, Name: r.Profile.Name, AvatarURL: r.Visuals.avatar()})
+		}
+	}
+	for _, it := range d.TopTracks.Items {
+		t := it.Track
+		if ValidID(t.ID) && t.Name != "" {
+			plays, _ := strconv.ParseInt(t.Playcount, 10, 64)
+			a.Top = append(a.Top, Track{ID: t.ID, Name: t.Name, Plays: plays, Duration: t.Duration.TotalMilliseconds})
 		}
 	}
 	return a, nil
@@ -617,4 +648,61 @@ func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]R
 		}
 	}
 	return refs, nil
+}
+
+const base62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func gid(id string) string {
+	n, sixtyTwo := new(big.Int), big.NewInt(62)
+	for _, ch := range id {
+		n.Mul(n, sixtyTwo).Add(n, big.NewInt(int64(strings.IndexRune(base62, ch))))
+	}
+	return fmt.Sprintf("%032x", n)
+}
+
+func (c *Client) ISRC(ctx context.Context, trackID string) (string, error) {
+	if !ValidID(trackID) {
+		return "", ErrNotFound
+	}
+	for attempt := 0; ; attempt++ {
+		token, err := c.accessToken(ctx)
+		if err != nil {
+			return "", err
+		}
+		req, err := http.NewRequest(http.MethodGet, c.metadata+gid(trackID)+"?market=from_token", nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("User-Agent", browserAgent)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("App-Platform", "WebPlayer")
+		code, body, err := c.do(ctx, req, maxReply)
+		switch {
+		case err != nil:
+			return "", err
+		case code == http.StatusUnauthorized && attempt == 0:
+			c.forgetToken()
+			continue
+		case code == http.StatusNotFound:
+			return "", ErrNotFound
+		case code != http.StatusOK:
+			return "", &StatusError{Code: code}
+		}
+		var meta struct {
+			ExternalID []struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"external_id"`
+		}
+		if err := json.Unmarshal(body, &meta); err != nil {
+			return "", err
+		}
+		for _, x := range meta.ExternalID {
+			if isrc := strings.ToUpper(x.ID); x.Type == "isrc" && isrcPattern.MatchString(isrc) {
+				return isrc, nil
+			}
+		}
+		return "", nil
+	}
 }

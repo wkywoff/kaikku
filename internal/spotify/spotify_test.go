@@ -31,6 +31,7 @@ type fakeSpotify struct {
 	staleHash   atomic.Int32
 	expired     atomic.Int32
 	overview    atomic.Int32
+	metadata    atomic.Int32
 	reply       func(op string, vars map[string]any) string
 }
 
@@ -107,6 +108,22 @@ func newFake(t *testing.T) *fakeSpotify {
 		}
 		w.Write([]byte(f.reply(req.OperationName, req.Variables)))
 	})
+	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
+		f.metadata.Add(1)
+		if f.expired.Load() > 0 {
+			f.expired.Add(-1)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch strings.TrimPrefix(r.URL.Path, "/metadata/4/track/") {
+		case "8d7a9f6ce5504beea04d1aa1d4c9beb6":
+			w.Write([]byte(`{"name":"the VISIM OST","external_id":[{"type":"upc","id":"1"},{"type":"isrc","id":"qzwv32628843"}]}`))
+		case "00000000000000000000000000000001":
+			w.Write([]byte(`{"name":"No ISRC","external_id":[{"type":"isrc","id":"nope"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	f.reply = func(op string, vars map[string]any) string {
@@ -114,7 +131,11 @@ func newFake(t *testing.T) *fakeSpotify {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
 			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
 				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
-				"popularReleasesAlbums":{"items":[{"name":"MIR"}]}},
+				"popularReleasesAlbums":{"items":[{"name":"MIR"}]},
+				"topTracks":{"items":[
+					{"track":{"id":"4iXXkaKSvO0A6gu9pC5I2O","name":"the VISIM OST","playcount":"19433","duration":{"totalMilliseconds":142784}}},
+					{"track":{"id":"bad","name":"Broken"}},
+					{"track":{"id":"5iXXkaKSvO0A6gu9pC5I2O","name":"","playcount":"1"}}]}},
 				"relatedContent":{"relatedArtists":{"items":[
 					{"uri":"spotify:artist:3jiFQ3NPFm9VvzDragD4av","profile":{"name":"takizava"},"visuals":{"avatarImage":{"sources":[{"url":"https://i.scdn.co/image/ab6761610000e5eb03c0d3f733825f91893bf2b5","width":640}]}}},
 					{"uri":"spotify:artist:bad","profile":{"name":"Bad"}},
@@ -138,7 +159,7 @@ func newFake(t *testing.T) *fakeSpotify {
 }
 
 func (f *fakeSpotify) client() *Client {
-	return NewWithBaseURLs(f.srv.URL, f.srv.URL+"/query", 0)
+	return NewWithBaseURLs(f.srv.URL, f.srv.URL+"/query", f.srv.URL+"/metadata/4/track/", 0)
 }
 
 func TestArtist_FromWebPlayerQuery(t *testing.T) {
@@ -154,7 +175,8 @@ func TestArtist_FromWebPlayerQuery(t *testing.T) {
 			!slices.Equal(a.Related, []Related{
 				{ID: takizava, Name: "takizava", AvatarURL: "https://i.scdn.co/image/ab6761610000e5eb03c0d3f733825f91893bf2b5"},
 				{ID: "6ldkZSWt8TAnVCvFaT444G", Name: "ВУЛЬФ"},
-			}) {
+			}) ||
+			!slices.Equal(a.Top, []Track{{ID: "4iXXkaKSvO0A6gu9pC5I2O", Name: "the VISIM OST", Plays: 19433, Duration: 142784}}) {
 			t.Fatalf("artist = %+v", a)
 		}
 	}
@@ -244,6 +266,28 @@ func TestArtistsOfISRC(t *testing.T) {
 	before := f.queries.Load()
 	if refs, err := c.ArtistsOfISRC(context.Background(), `x" OR 1`); err != nil || refs != nil || f.queries.Load() != before {
 		t.Fatalf("a malformed ISRC was searched: %v %v", refs, err)
+	}
+}
+
+func TestISRC(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	f.expired.Store(1)
+	if isrc, err := c.ISRC(context.Background(), "4iXXkaKSvO0A6gu9pC5I2O"); err != nil || isrc != "QZWV32628843" {
+		t.Fatalf("ISRC = %q, %v", isrc, err)
+	}
+	if f.tokens.Load() != 2 {
+		t.Fatalf("%d tokens, want a new one after 401", f.tokens.Load())
+	}
+	if isrc, err := c.ISRC(context.Background(), "0000000000000000000001"); err != nil || isrc != "" {
+		t.Fatalf("malformed ISRC = %q, %v", isrc, err)
+	}
+	if _, err := c.ISRC(context.Background(), "9iXXkaKSvO0A6gu9pC5I2O"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing track: %v", err)
+	}
+	before := f.metadata.Load()
+	if _, err := c.ISRC(context.Background(), "../x"); !errors.Is(err, ErrNotFound) || f.metadata.Load() != before {
+		t.Fatalf("an invalid ID was requested: %v", err)
 	}
 }
 

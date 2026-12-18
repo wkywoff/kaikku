@@ -112,9 +112,9 @@ func isCredited(artistID string, t deezer.Track) bool {
 	return t.ArtistID == artistID || slices.ContainsFunc(t.Contributors, func(c deezer.ArtistRef) bool { return c.ID == artistID })
 }
 
-func popularTracks(played, deezerTop []deezer.Track) []deezer.Track {
+func popularTracks(played []deezer.Track, charts ...[]deezer.Track) []deezer.Track {
 	out := played
-	for _, t := range deezerTop {
+	for _, t := range slices.Concat(charts...) {
 		if len(out) >= topLimit {
 			break
 		}
@@ -168,7 +168,9 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	}
 	top = cloneTracks(top)
 	s.overlayFor(nil, nil, top)
-	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(played, creditedTo(id, top))
+	spotifyTop := s.spotifyTop(id)
+	s.overlayFor(nil, nil, spotifyTop)
+	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(played, spotifyTop, creditedTo(id, top))
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
 	s.addListeners([]*deezer.Artist{&artist})
 	s.loadSpotifySoon(id)

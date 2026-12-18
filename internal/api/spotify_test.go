@@ -37,6 +37,7 @@ type fakeSpotifyArtist struct {
 	releases             []string
 	avatar, bio          string
 	related              []string
+	top                  []string
 }
 
 const spBandAvatar = "https://i.scdn.co/image/ab6761610000e5eb8e05f88421fa634445ec5cfc"
@@ -46,6 +47,7 @@ type fakeSpotify struct {
 	searches     atomic.Int32
 	nameSearches atomic.Int32
 	lookups      atomic.Int32
+	metadata     atomic.Int32
 	down         atomic.Bool
 }
 
@@ -54,7 +56,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	f := &fakeSpotify{}
 	artists := map[string]fakeSpotifyArtist{
 		spBand: {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, bio: "A band from <b>Tallinn</b>.\nmail &#64;band",
-			related: []string{spGuest, spSlava, spSmall, spKermin, spLeft}},
+			related: []string{spGuest, spSlava, spSmall, spKermin, spLeft},
+			top:     []string{"0000000000000000000001", "0000000000000000000002", "0000000000000000000003", "0000000000000000000004", "0000000000000000000005"}},
 		spNamesake: {name: "Test Band"},
 		spGuest:    {name: "Guest"},
 		spSmall:    {name: "Small Artist", followers: 12, listeners: 345},
@@ -78,6 +81,13 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		"USRC10000011": {spLeftToo},
 	}
 	byName := map[string][]string{"kermin": {spKermin2, spKermin}}
+	isrcOf := map[string]string{
+		"00000000000000000000000000000001": `[{"type":"isrc","id":"USRC10000001"}]`,
+		"00000000000000000000000000000002": `[{"type":"isrc","id":"USRC10000020"}]`,
+		"00000000000000000000000000000003": `[]`,
+		"00000000000000000000000000000004": `[{"type":"isrc","id":"USRC10000022"}]`,
+		"00000000000000000000000000000005": `[{"type":"isrc","id":"USRC10000021"}]`,
+	}
 	ref := func(id string) string {
 		return fmt.Sprintf(`{"uri":"spotify:artist:%s","profile":{"name":%q}}`, id, artists[id].name)
 	}
@@ -91,6 +101,15 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s"`,
 			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64))
+	})
+	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
+		f.metadata.Add(1)
+		ids, ok := isrcOf[strings.TrimPrefix(r.URL.Path, "/metadata/4/track/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintf(w, `{"external_id":%s}`, ids)
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		if f.down.Load() {
@@ -144,9 +163,13 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			for _, rid := range a.related {
 				related = append(related, ref(rid))
 			}
+			var top []string
+			for i, tid := range a.top {
+				top = append(top, fmt.Sprintf(`{"track":{"id":%q,"name":"Song %d","playcount":"%d","duration":{"totalMilliseconds":180000}}}`, tid, i+1, 1000-i))
+			}
 			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q}},"stats":{"followers":%d,"monthlyListeners":%d},
-				"visuals":%s,"discography":{"singles":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
-				a.name, a.bio, a.followers, a.listeners, visuals, strings.Join(releases, ","), strings.Join(related, ","))
+				"visuals":%s,"discography":{"singles":{"items":[%s]},"topTracks":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
+				a.name, a.bio, a.followers, a.listeners, visuals, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -156,7 +179,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 }
 
 func (f *fakeSpotify) client() *spotify.Client {
-	return spotify.NewWithBaseURLs(f.url, f.url+"/query", 0)
+	return spotify.NewWithBaseURLs(f.url, f.url+"/query", f.url+"/metadata/4/track/", 0)
 }
 
 type spotifyFixture struct {
@@ -172,8 +195,8 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 	t.Helper()
 	f := &spotifyFixture{}
 	db, router, token, srv := newTestServer(t)
-	db.Exec(`TRUNCATE spotify_artists, spotify_deezer`)
-	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists, spotify_deezer`) })
+	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks`)
+	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks`) })
 	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/artist/50":
@@ -182,6 +205,12 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"data":[{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}},
 				{"id":2,"title":"B","isrc":"USRC10000009","artist":{"id":50,"name":"Test Band"}},
 				{"id":3,"title":"C","artist":{"id":50,"name":"Test Band"}}]}`))
+		case "/track/isrc:USRC10000001":
+			w.Write([]byte(`{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}}`))
+		case "/track/isrc:USRC10000020", "/track/isrc:USRC10000021":
+			w.Write([]byte(`{"id":30,"title":"Hit","isrc":"USRC10000020","artist":{"id":51,"name":"Feature Host"},"contributors":[{"id":51,"name":"Feature Host"},{"id":50,"name":"Test Band"}]}`))
+		case "/track/isrc:USRC10000022":
+			w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -572,5 +601,51 @@ func TestSpotify_RelatedArtists(t *testing.T) {
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/related", f.token, "", http.StatusOK), &related)
 	if len(related.Artists) != 2 || related.Artists[0].ID != "2" {
 		t.Fatalf("related with Spotify off: %+v", related.Artists)
+	}
+}
+
+func (f *spotifyFixture) topOnPage(t *testing.T, id string) string {
+	t.Helper()
+	var page struct{ Top []deezer.Track }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/"+id, f.token, "", http.StatusOK), &page)
+	var ids []string
+	for _, tr := range page.Top {
+		ids = append(ids, tr.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestSpotify_TopTracks(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	if err := f.srv.refreshSpotify(ctx, "50", "Test Band"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.topOnPage(t, "50"); got != "1 2 3" {
+		t.Fatalf("before the tracks are found on Deezer: %s", got)
+	}
+	if full := f.srv.topTracksBatch(ctx, ""); full {
+		t.Fatal("a short batch is not full")
+	}
+	if got := f.topOnPage(t, "50"); got != "1 30 2 3" {
+		t.Fatalf("top = %s, want Spotify's tracks first and Deezer's after them", got)
+	}
+	var missing int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_tracks WHERE deezer_id IS NULL`).Scan(&missing)
+	if missing != 2 {
+		t.Errorf("%d tracks remembered as missing on Deezer, want 2", missing)
+	}
+
+	asked := f.sp.metadata.Load()
+	f.srv.topTracksBatch(ctx, "")
+	f.db.Exec(`UPDATE spotify_tracks SET checked_at = now() - interval '31 days'`)
+	f.srv.topTracksBatch(ctx, "")
+	if got := f.sp.metadata.Load() - asked; got != 1 {
+		t.Errorf("%d ISRC lookups on recheck, want 1: only the track without a known ISRC", got)
+	}
+
+	f.srv.Spotify = nil
+	if got := f.topOnPage(t, "50"); got != "1 2 3" {
+		t.Fatalf("top with Spotify off: %s", got)
 	}
 }

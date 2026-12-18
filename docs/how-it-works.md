@@ -82,6 +82,13 @@ songs belong to someone else is skipped; a sole namesake Spotify can't
 confirm either way is taken. Misses are tried again after 30 days. An admin can paste the
 right Spotify link in the artist editor, or clear it, and that stays.
 
+Popular tracks on the artist page (and Subsonic's top songs) are the songs
+played most on kaikku in the last 30 days, then Spotify's top 10 for that
+artist, then Deezer's top. Each Spotify track is found on Deezer by its ISRC,
+which the web player's track metadata gives, in the background and right after
+an artist's numbers are refreshed (`spotify_tracks`); tracks are checked again
+after 30 days.
+
 ## Downloads
 
 Jobs live in `ingest_jobs` (`pending → processing → done/failed`), one per

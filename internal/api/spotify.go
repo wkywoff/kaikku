@@ -138,7 +138,9 @@ func (s *Server) loadSpotifySoon(id string) {
 		defer cancel()
 		if err := s.refreshSpotify(ctx, id, a.Name); err != nil {
 			log.Printf("spotify of %s: %v", id, err)
+			return
 		}
+		s.resolveTopOf(id)
 	})
 }
 
@@ -172,7 +174,7 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			    SET spotify_id = CASE WHEN matched_by = $2 THEN spotify_id END,
 			        stats_at = CASE WHEN matched_by = $2 THEN now() END,
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
-			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', related = '[]', matched_at = now()
+			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', related = '[]', top = '[]', matched_at = now()
 			  WHERE deezer_id = $1`, id, spotifyByHand)
 		return err
 	}
@@ -180,8 +182,8 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		return err
 	}
 	_, err = s.DB.Exec(
-		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, related = $7, stats_at = now()
-		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a))
+		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, related = $7, top = $8, stats_at = now()
+		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a), topJSON(a))
 	return err
 }
 
@@ -358,6 +360,7 @@ func (s *Server) StartSpotify(ctx context.Context) {
 			}
 			safe.Run("spotify", func() { s.spotifyForListenedArtists(ctx) })
 			safe.Run("spotify related", func() { s.resolveRelatedArtists(ctx) })
+			safe.Run("spotify top", func() { s.resolveTopTracks(ctx) })
 			t.Reset(spotifyEvery)
 		}
 	}()
@@ -505,6 +508,7 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 		serverError(w, r, "could not save", err)
 		return
 	}
+	s.inBackground(func() { s.resolveTopOf(id) })
 	s.writeSpotifyLink(w, r, id)
 }
 
@@ -516,12 +520,13 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 		avatar, bio = a.AvatarURL, a.Biography
 	}
 	_, err := s.DB.Exec(
-		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography, related)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography, related, top)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
-		        avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, related = EXCLUDED.related, matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio, relatedJSON(a))
+		        avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, related = EXCLUDED.related, top = EXCLUDED.top,
+		        matched_at = now()`,
+		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio, relatedJSON(a), topJSON(a))
 	return err
 }
 
