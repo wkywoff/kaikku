@@ -16,6 +16,9 @@ import Disc3 from '@lucide/svelte/icons/disc-3';
 import Trash2 from '@lucide/svelte/icons/trash-2';
 import Pencil from '@lucide/svelte/icons/pencil';
 import Radio from '@lucide/svelte/icons/radio';
+import Info from '@lucide/svelte/icons/info';
+import { creditsFor } from './stores/credits.js';
+import { isLocalId } from './links.js';
 
 export function trackMenuHeader(row) {
   return {
@@ -80,6 +83,13 @@ export function trackMenuItems(row, { playlist = null, onRemove = null, onEdit =
   }
 
   if (row.album?.href && row.deezerId) items.push(shareItem(paths.albumTrack(row.album.href, row.deezerId), row.title));
+  if (row.deezerId && !isLocalId(row.deezerId)) {
+    items.push({
+      label: tr('credits.show'),
+      icon: Info,
+      onClick: () => creditsFor.set({ deezerId: row.deezerId, title: row.title, artists: row.artists || [] }),
+    });
+  }
 
   const artists = (row.artists || []).filter((a) => a.href);
   const go = [];

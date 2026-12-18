@@ -15,6 +15,7 @@
   import { closeMenu } from './lib/stores/contextMenu.js';
   import ContextMenu from './lib/components/ContextMenu.svelte';
   import AccountDialogs from './lib/components/AccountDialogs.svelte';
+  import { creditsFor } from './lib/stores/credits.js';
   import Toast from './lib/components/Toast.svelte';
   import StatusBanner from './lib/components/StatusBanner.svelte';
   import { lang, settings } from './lib/stores/settings.js';
@@ -258,6 +259,11 @@
 
   <ContextMenu />
   <AccountDialogs />
+  {#if $creditsFor}
+    {#await import('./lib/components/CreditsDialog.svelte') then m}
+      <svelte:component this={m.default} track={$creditsFor} on:close={() => creditsFor.set(null)} />
+    {/await}
+  {/if}
   <Toast />
 
   {#if fullView && hasTrack && loaded.nowPlaying}

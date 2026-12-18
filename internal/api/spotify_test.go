@@ -53,6 +53,7 @@ type fakeSpotify struct {
 	nameSearches  atomic.Int32
 	albumSearches atomic.Int32
 	albumLookups  atomic.Int32
+	credits       atomic.Int32
 	lookups       atomic.Int32
 	metadata      atomic.Int32
 	down          atomic.Bool
@@ -106,8 +107,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
 	})
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s"`,
-			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64))
+		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s";"queryTrackCreditsGroupedModal","query","%s"`,
+			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64))
 	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
@@ -137,6 +138,17 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 				items = fmt.Sprintf(`{"data":{"uri":"spotify:album:%s","name":"Cold Room"}}`, spAlbum)
 			}
 			fmt.Fprintf(w, `{"data":{"searchV2":{"albumsV2":{"items":[%s]}}}}`, items)
+		case "queryTrackCreditsGroupedModal":
+			f.credits.Add(1)
+			if req.Variables["trackUri"] != "spotify:track:5TrackTrackTrackTrack5" {
+				w.Write([]byte(`{"data":{"trackUnion":{"__typename":"NotFound"}}}`))
+				return
+			}
+			fmt.Fprintf(w, `{"data":{"trackUnion":{"__typename":"Track","creditsTrait":{"contributors":{"items":[
+				{"name":"Test Band","role":"Main Artist","roleGroup":{"name":"Artist"},"uri":"spotify:artist:%s"},
+				{"name":"Guest","role":"Composer","roleGroup":{"name":"Composition & Lyrics"},"uri":"spotify:artist:%s"},
+				{"name":"Nobody","role":"Producer","roleGroup":{"name":"Production & Engineering"},"uri":"spotify:artist:%s"}]},
+				"sources":{"items":[{"name":"Label"}]}}}}}`, spBand, spGuest, spSmall)
 		case "getAlbum":
 			f.albumLookups.Add(1)
 			switch req.Variables["uri"] {
@@ -157,7 +169,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			isrc, _ := strings.CutPrefix(fmt.Sprint(req.Variables["searchTerm"]), "isrc:")
 			if isrc == "USRC10000030" {
 				fmt.Fprintf(w, `{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{"albumOfTrack":{"uri":"spotify:album:%s","name":"Second Album (Deluxe)"},"artists":{"items":[]}}}},
-					{"item":{"data":{"albumOfTrack":{"uri":"spotify:album:%s","name":"Second Album"},"artists":{"items":[]}}}}]}}}}`, spLeft, spAlbum2)
+					{"item":{"data":{"uri":"spotify:track:6OnlyOnlyOnlyOnlyOnly6","albumOfTrack":{"uri":"spotify:album:%s","name":"Second Album"},"artists":{"items":[]}}}}]}}}}`, spLeft, spAlbum2)
 				return
 			}
 			var refs []string
@@ -233,8 +245,10 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 	t.Helper()
 	f := &spotifyFixture{}
 	db, router, token, srv := newTestServer(t)
-	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums`)
-	t.Cleanup(func() { db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums`) })
+	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits`)
+	t.Cleanup(func() {
+		db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits`)
+	})
 	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/artist/50":
@@ -259,6 +273,8 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":310,"title":"Second Album","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/310/tracks":
 			w.Write([]byte(`{"data":[{"id":311,"title":"Only","duration":121,"track_position":1,"disk_number":1,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+		case "/track/311":
+			w.Write([]byte(`{"id":311,"title":"Only","duration":121,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320":
 			w.Write([]byte(`{"id":320,"title":"Nowhere","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320/tracks":
@@ -751,5 +767,48 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f.srv.Spotify = nil
 	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil {
 		t.Fatalf("Spotify off: %v %v", plays, album.Copyright)
+	}
+}
+
+func TestSpotify_TrackCredits(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_tracks (spotify_id, isrc, deezer_id, meta) VALUES ('5TrackTrackTrackTrack5', 'USRC10000001', '1', '{}')`)
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('50', $1, 'isrc')`, spBand)
+	f.db.Exec(`INSERT INTO spotify_deezer (spotify_id, deezer_id, deezer_name) VALUES ($1, '70', 'Guest')`, spGuest)
+	credits := func(id string) creditsReply {
+		t.Helper()
+		var c creditsReply
+		json.Unmarshal(call(t, f.router, "GET", "/api/discover/tracks/"+id+"/credits", f.token, "", http.StatusOK), &c)
+		return c
+	}
+
+	c := credits("1")
+	var got []string
+	for _, p := range c.People {
+		got = append(got, p.Name+"/"+p.Role+"/"+p.Group+"/"+p.DeezerID)
+	}
+	want := "Test Band/Main Artist/Artist/50, Guest/Composer/Composition & Lyrics/70, Nobody/Producer/Production & Engineering/"
+	if strings.Join(got, ", ") != want || fmt.Sprint(c.Sources) != "[Label]" {
+		t.Fatalf("credits = %s %v\nwant      %s", strings.Join(got, ", "), c.Sources, want)
+	}
+	asked := f.sp.credits.Load()
+	credits("1")
+	if f.sp.credits.Load() != asked {
+		t.Error("cached credits were fetched again")
+	}
+
+	if c := credits("311"); len(c.People) != 0 || len(c.Sources) != 0 {
+		t.Fatalf("a track Spotify has no credits for: %+v", c)
+	}
+	var spotifyID string
+	f.db.QueryRow(`SELECT spotify_id FROM spotify_credits WHERE deezer_id = '311'`).Scan(&spotifyID)
+	if spotifyID != "6OnlyOnlyOnlyOnlyOnly6" {
+		t.Errorf("track found by ISRC = %q", spotifyID)
+	}
+
+	f.srv.Spotify = nil
+	f.db.Exec(`DELETE FROM spotify_credits`)
+	if c := credits("1"); len(c.People) != 0 {
+		t.Fatalf("credits with Spotify off: %+v", c)
 	}
 }

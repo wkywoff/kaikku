@@ -62,11 +62,14 @@ func newFake(t *testing.T) *fakeSpotify {
 	mux.HandleFunc("/cdn/web-player.c304fcbe.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `let u=new l.l("queryArtistOverview","query","%s",null);new l.l("getAlbum","query","%s",null);`, artistHash, strings.Repeat("5", 64))
 		w.Write([]byte(`r.u=e=>({4374:"home-v2-section",4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";`))
-		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search"})[e]+"."+{421:"93b34e10",4406:"a31b96aa"}[e]+".js";`))
+		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search",4500:"xpui-routes-track-v2"})[e]+"."+{421:"93b34e10",4406:"a31b96aa",4500:"77777777"}[e]+".js";`))
 	})
 	mux.HandleFunc("/cdn/xpui-routes-search.a31b96aa.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `new s.l("searchTracks","query","%s",null);new s.l("searchArtists","query","%s",null);new s.l("searchAlbums","query","%s",null)`,
 			tracksHash, strings.Repeat("3", 64), strings.Repeat("4", 64))
+	})
+	mux.HandleFunc("/cdn/xpui-routes-track-v2.77777777.js", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `let l=new i.l("queryTrackCreditsGroupedModal","query","%s",null);`, strings.Repeat("6", 64))
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		f.queries.Add(1)
@@ -95,6 +98,7 @@ func newFake(t *testing.T) *fakeSpotify {
 		}
 		want := map[string]string{
 			opArtist: artistHash, opTracks: tracksHash, opArtists: strings.Repeat("3", 64), opAlbums: strings.Repeat("4", 64), opAlbum: strings.Repeat("5", 64),
+			opCredits: strings.Repeat("6", 64),
 		}[req.OperationName]
 		if want == "" || req.Extensions.PersistedQuery.Sha256Hash != want {
 			w.WriteHeader(http.StatusPreconditionFailed)
@@ -155,6 +159,18 @@ func newFake(t *testing.T) *fakeSpotify {
 				{"data":{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}}]}}}}`, dekma, takizava)
 		case op == opArtists:
 			return `{"data":{"searchV2":{"artists":{"items":[]}}}}`
+		case op == opCredits && vars["trackUri"] == "spotify:track:4iXXkaKSvO0A6gu9pC5I2O":
+			if vars["contributorsLimit"] != float64(creditsMax) {
+				return `{"data":{"trackUnion":{"__typename":"Track","creditsTrait":{"contributors":{"items":[]},"sources":{"items":[]}}}}}`
+			}
+			return `{"data":{"trackUnion":{"__typename":"Track","creditsTrait":{
+				"contributors":{"items":[
+					{"name":"dekma","role":"Main Artist","roleGroup":{"name":"Artist"},"uri":"spotify:artist:4Kdoc0XdqBQaa3vgHj7mX9"},
+					{"name":"Данила Синяткин","role":"Composer","roleGroup":{"name":"Composition & Lyrics"},"uri":"spotify:artist:bad"},
+					{"name":" ","role":"Lyricist","roleGroup":{"name":"Composition & Lyrics"}}]},
+				"sources":{"items":[{"name":"AGONY"},{"name":"AGONY"},{"name":""}]}}}}}`
+		case op == opCredits:
+			return `{"data":{"trackUnion":{"__typename":"NotFound"}}}`
 		case op == opAlbums && vars["searchTerm"] == "upc:5057827808383":
 			return `{"data":{"searchV2":{"albumsV2":{"items":[{"data":{"uri":"spotify:album:25J1dMgvMYX3hdxo5YSAey","name":"KILL YOUR FAMILY"}}]}}}}`
 		case op == opAlbums:
@@ -176,7 +192,7 @@ func newFake(t *testing.T) *fakeSpotify {
 			return `{"data":{"albumUnion":{"__typename":"NotFound"}}}`
 		case vars["searchTerm"] == "isrc:RUA1D2134078":
 			return fmt.Sprintf(`{"data":{"searchV2":{"tracksV2":{"items":[
-				{"item":{"data":{"name":"KILL YOUR FAMILY","albumOfTrack":{"uri":"spotify:album:25J1dMgvMYX3hdxo5YSAey","name":"KILL YOUR FAMILY"},"artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
+				{"item":{"data":{"uri":"spotify:track:4iXXkaKSvO0A6gu9pC5I2O","name":"KILL YOUR FAMILY","albumOfTrack":{"uri":"spotify:album:25J1dMgvMYX3hdxo5YSAey","name":"KILL YOUR FAMILY"},"artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
 				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}]}}}}]}}}}`, dekma, takizava, dekma)
 		}
 		return `{"data":{"searchV2":{"tracksV2":{"items":[]}}}}`
@@ -353,6 +369,28 @@ func TestAlbum(t *testing.T) {
 	}
 }
 
+func TestCredits(t *testing.T) {
+	c := newFake(t).client()
+	ctx := context.Background()
+	if id, err := c.TrackOfISRC(ctx, "RUA1D2134078"); err != nil || id != "4iXXkaKSvO0A6gu9pC5I2O" {
+		t.Fatalf("track of ISRC = %q, %v", id, err)
+	}
+	got, err := c.Credits(ctx, "4iXXkaKSvO0A6gu9pC5I2O")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Credits{Sources: []string{"AGONY"}, People: []Credit{
+		{Name: "dekma", Role: "Main Artist", Group: "Artist", Artist: dekma},
+		{Name: "Данила Синяткин", Role: "Composer", Group: "Composition & Lyrics"},
+	}}
+	if !slices.Equal(got.Sources, want.Sources) || !slices.Equal(got.People, want.People) {
+		t.Fatalf("credits = %+v", got)
+	}
+	if _, err := c.Credits(ctx, "0000000000000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing track: %v", err)
+	}
+}
+
 func TestSearchArtists(t *testing.T) {
 	c := newFake(t).client()
 	refs, err := c.SearchArtists(context.Background(), "dekma", 10)
@@ -384,7 +422,7 @@ func TestArtistIDFrom(t *testing.T) {
 
 func TestSearchChunkNames(t *testing.T) {
 	main := []byte(`({4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";({4406:"xpui-routes-search"})[e]+"."+{14406:"deadbeef",4406:"a31b96aa"}[e]+".js"`)
-	got := searchChunkNames(main)
+	got := chunkNames(main, searchChunk)
 	if strings.Join(got, ",") != "xpui-routes-search.3b73b3ec.js,xpui-routes-search.a31b96aa.js" {
 		t.Fatalf("names = %v", got)
 	}

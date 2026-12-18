@@ -103,6 +103,11 @@ position and length (±3 s), then by title. An album is looked up when its
 page is opened, and albums played in the last 30 days get fresh numbers once
 a day.
 
+"Credits" in a song's menu shows who made it, by role, and its source (label
+or distributor), from the query Spotify's own credits dialog uses. The song is
+found on Spotify through the top-tracks table or its ISRC; the answer is kept
+for 30 days (`spotify_credits`), and people kaikku knows link to their pages.
+
 ## Downloads
 
 Jobs live in `ingest_jobs` (`pending → processing → done/failed`), one per

@@ -42,6 +42,9 @@ const (
 	albumPage   = 50
 	albumPages  = 6
 	searchChunk = "xpui-routes-search"
+	trackChunk  = "xpui-routes-track-v2"
+	opCredits   = "queryTrackCreditsGroupedModal"
+	creditsMax  = 100
 	isrcResults = 5
 )
 
@@ -245,7 +248,6 @@ func (c *Client) forgetToken() {
 var (
 	bundlePattern    = regexp.MustCompile(`src="([^"]+/web-player\.[0-9a-f]+\.js)"`)
 	operationPattern = regexp.MustCompile(`"(\w+)","(?:query|mutation)","([0-9a-f]{64})"`)
-	chunkIDPattern   = regexp.MustCompile(`(\d+):"` + searchChunk + `"`)
 )
 
 func (c *Client) operationHash(ctx context.Context, op string) (string, error) {
@@ -286,21 +288,27 @@ func (c *Client) loadHashes(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	hashes := operations(bundle)
-	if _, ok := hashes[opTracks]; !ok {
-		base := main[:strings.LastIndex(main, "/")+1]
-		search, err := c.searchBundle(ctx, base, bundle)
-		if err != nil {
+	base := main[:strings.LastIndex(main, "/")+1]
+	for _, lazy := range []struct {
+		chunk, op string
+		needed    bool
+	}{{searchChunk, opTracks, true}, {trackChunk, opCredits, false}} {
+		if _, ok := hashes[lazy.op]; ok {
+			continue
+		}
+		js, err := c.chunkWith(ctx, base, bundle, lazy.chunk, lazy.op)
+		if err != nil && lazy.needed {
 			return nil, err
 		}
-		for op, h := range operations(search) {
+		for op, h := range operations(js) {
 			hashes[op] = h
 		}
 	}
 	return hashes, nil
 }
 
-func (c *Client) searchBundle(ctx context.Context, base string, main []byte) ([]byte, error) {
-	for _, name := range searchChunkNames(main) {
+func (c *Client) chunkWith(ctx context.Context, base string, main []byte, chunk, op string) ([]byte, error) {
+	for _, name := range chunkNames(main, chunk) {
 		js, err := c.get(ctx, base+name, browserAgent, maxBundle)
 		if errors.Is(err, ErrNotFound) {
 			continue
@@ -308,20 +316,21 @@ func (c *Client) searchBundle(ctx context.Context, base string, main []byte) ([]
 		if err != nil {
 			return nil, err
 		}
-		if bytes.Contains(js, []byte(`"`+opTracks+`"`)) {
+		if bytes.Contains(js, []byte(`"`+op+`"`)) {
 			return js, nil
 		}
 	}
-	return nil, errors.New("no search chunk")
+	return nil, fmt.Errorf("no %s chunk", chunk)
 }
 
-func searchChunkNames(main []byte) []string {
+func chunkNames(main []byte, chunk string) []string {
 	var names []string
 	seen := map[string]bool{}
-	for _, id := range chunkIDPattern.FindAllSubmatch(main, -1) {
+	idPattern := regexp.MustCompile(`(\d+):"` + regexp.QuoteMeta(chunk) + `"`)
+	for _, id := range idPattern.FindAllSubmatch(main, -1) {
 		hashOf := regexp.MustCompile(`[{,]` + string(id[1]) + `:"([0-9a-f]{8})"`)
 		for _, h := range hashOf.FindAllSubmatch(main, -1) {
-			name := searchChunk + "." + string(h[1]) + ".js"
+			name := chunk + "." + string(h[1]) + ".js"
 			if !seen[name] {
 				seen[name] = true
 				names = append(names, name)
@@ -601,6 +610,7 @@ type uriName struct {
 }
 
 type isrcTrack struct {
+	URI     string `json:"uri"`
 	Artists struct {
 		Items []uriName `json:"items"`
 	} `json:"artists"`
@@ -887,4 +897,82 @@ func (c *Client) ISRC(ctx context.Context, trackID string) (string, error) {
 		}
 		return "", nil
 	}
+}
+
+type Credit struct {
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	Group  string `json:"group"`
+	Artist string `json:"artist,omitempty"`
+}
+
+type Credits struct {
+	Sources []string `json:"sources"`
+	People  []Credit `json:"people"`
+}
+
+func (c *Client) TrackOfISRC(ctx context.Context, isrc string) (string, error) {
+	tracks, err := c.tracksOfISRC(ctx, isrc)
+	for _, t := range tracks {
+		if id := strings.TrimPrefix(t.URI, "spotify:track:"); ValidID(id) {
+			return id, err
+		}
+	}
+	return "", err
+}
+
+func (c *Client) Credits(ctx context.Context, trackID string) (*Credits, error) {
+	if !ValidID(trackID) {
+		return nil, ErrNotFound
+	}
+	var r struct {
+		Data struct {
+			TrackUnion *struct {
+				Typename     string `json:"__typename"`
+				CreditsTrait struct {
+					Contributors struct {
+						Items []struct {
+							Name      string `json:"name"`
+							Role      string `json:"role"`
+							URI       string `json:"uri"`
+							RoleGroup struct {
+								Name string `json:"name"`
+							} `json:"roleGroup"`
+						} `json:"items"`
+					} `json:"contributors"`
+					Sources struct {
+						Items []struct {
+							Name string `json:"name"`
+						} `json:"items"`
+					} `json:"sources"`
+				} `json:"creditsTrait"`
+			} `json:"trackUnion"`
+		} `json:"data"`
+	}
+	vars := map[string]any{"trackUri": "spotify:track:" + trackID, "contributorsLimit": creditsMax, "contributorsOffset": 0, "enableAiDisclosure": false}
+	if err := c.run(ctx, opCredits, vars, &r); err != nil {
+		return nil, err
+	}
+	u := r.Data.TrackUnion
+	if u == nil || u.Typename == "NotFound" {
+		return nil, ErrNotFound
+	}
+	out := &Credits{Sources: []string{}, People: []Credit{}}
+	for _, s := range u.CreditsTrait.Sources.Items {
+		if name := strings.TrimSpace(s.Name); name != "" && !slices.Contains(out.Sources, name) {
+			out.Sources = append(out.Sources, name)
+		}
+	}
+	for _, p := range u.CreditsTrait.Contributors.Items {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			continue
+		}
+		artist := strings.TrimPrefix(p.URI, "spotify:artist:")
+		if !ValidID(artist) {
+			artist = ""
+		}
+		out.People = append(out.People, Credit{Name: name, Role: strings.TrimSpace(p.Role), Group: strings.TrimSpace(p.RoleGroup.Name), Artist: artist})
+	}
+	return out, nil
 }
