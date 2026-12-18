@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,8 @@ const (
 	spotifyRecentPlays = 30 * 24 * time.Hour
 	spotifyByISRC      = "isrc"
 	spotifyByHand      = "manual"
+	spotifyByName      = "name"
+	isrcAlbums         = 10
 )
 
 type spotifyRow struct {
@@ -153,12 +156,14 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		spotifyID = row.spotifyID
 	}
 	if spotifyID == "" {
-		if spotifyID, err = s.matchSpotify(ctx, id, name); err != nil {
+		m, err := s.matchSpotify(ctx, id, name)
+		if err != nil {
 			return err
 		}
-		if err := s.saveSpotifyMatch(id, spotifyID); err != nil || spotifyID == "" {
+		if err := s.saveSpotifyMatch(id, m); err != nil || m.id == "" {
 			return err
 		}
+		spotifyID = m.id
 	}
 	a, err := s.Spotify.Artist(ctx, spotifyID)
 	if errors.Is(err, spotify.ErrNotFound) {
@@ -180,52 +185,162 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 	return err
 }
 
-func (s *Server) saveSpotifyMatch(id, spotifyID string) error {
-	by := ""
-	if spotifyID != "" {
-		by = spotifyByISRC
-	}
+type spotifyMatch struct {
+	id string
+	by string
+}
+
+func (s *Server) saveSpotifyMatch(id string, m spotifyMatch) error {
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        matched_at = now(), stats_at = NULL
-		  WHERE spotify_artists.matched_by <> $4`, id, spotifyID, by, spotifyByHand)
+		  WHERE spotify_artists.matched_by <> $4`, id, m.id, m.by, spotifyByHand)
 	return err
 }
 
-func (s *Server) matchSpotify(ctx context.Context, id, name string) (string, error) {
+func (s *Server) matchSpotify(ctx context.Context, id, name string) (spotifyMatch, error) {
 	want := matchKey(name)
 	if want == "" {
-		return "", nil
+		return spotifyMatch{}, nil
+	}
+	named := map[string]int{}
+	onTrack := map[string]int{}
+	found := 0
+	err := s.eachArtistISRC(id, func(isrc string) (bool, error) {
+		refs, err := s.Spotify.ArtistsOfISRC(ctx, isrc)
+		if err != nil || len(refs) == 0 {
+			return false, err
+		}
+		found++
+		for _, r := range refs {
+			onTrack[r.ID]++
+			if matchKey(r.Name) == want {
+				named[r.ID]++
+			}
+		}
+		_, n := leader(named)
+		return n >= isrcVotes, nil
+	})
+	if err != nil {
+		return spotifyMatch{}, err
+	}
+	if best, _ := leader(named); best != "" {
+		return spotifyMatch{best, spotifyByISRC}, nil
+	}
+	if found >= isrcVotes {
+		if only := onEveryTrack(onTrack, found); only != "" {
+			return spotifyMatch{only, spotifyByISRC}, nil
+		}
+	}
+	return s.matchSpotifyByName(ctx, id, name, want)
+}
+
+func onEveryTrack(onTrack map[string]int, tracks int) string {
+	only := ""
+	for id, n := range onTrack {
+		if n != tracks {
+			continue
+		}
+		if only != "" {
+			return ""
+		}
+		only = id
+	}
+	return only
+}
+
+func (s *Server) eachArtistISRC(id string, yield func(isrc string) (stop bool, err error)) error {
+	seen := map[string]bool{}
+	try := func(t deezer.Track) (bool, error) {
+		isrc, err := s.trackISRC(t)
+		if err != nil || isrc == "" || seen[isrc] {
+			return false, err
+		}
+		seen[isrc] = true
+		return yield(isrc)
 	}
 	top, err := s.artistTop(id)
 	if err != nil {
-		return "", err
+		return err
 	}
-	votes := map[string]int{}
-	for _, t := range top[:min(len(top), isrcTracks)] {
-		isrc, err := s.trackISRC(t)
-		if err != nil {
-			return "", err
+	for _, t := range top {
+		if len(seen) == isrcTracks {
+			return nil
 		}
-		if isrc == "" {
+		if stop, err := try(t); stop || err != nil {
+			return err
+		}
+	}
+	if len(seen) >= isrcVotes {
+		return nil
+	}
+	albums, err := s.artistDiscography(id)
+	if err != nil {
+		return err
+	}
+	for i := range albums[:min(len(albums), isrcAlbums)] {
+		if len(seen) == isrcTracks {
+			return nil
+		}
+		album := albums[i]
+		tracks, err := s.Deezer.GetAlbumTracks(&album, 1)
+		if err != nil {
+			return err
+		}
+		if len(tracks) == 0 {
 			continue
 		}
-		refs, err := s.Spotify.ArtistsOfISRC(ctx, isrc)
-		if err != nil {
-			return "", err
-		}
-		for _, r := range refs {
-			if matchKey(r.Name) == want {
-				votes[r.ID]++
-			}
-		}
-		if best, n := leader(votes); n >= isrcVotes {
-			return best, nil
+		if stop, err := try(tracks[0]); stop || err != nil {
+			return err
 		}
 	}
-	best, _ := leader(votes)
-	return best, nil
+	return nil
+}
+
+func (s *Server) matchSpotifyByName(ctx context.Context, id, name, want string) (spotifyMatch, error) {
+	refs, err := s.Spotify.SearchArtists(ctx, name, nameSearchLimit)
+	if err != nil {
+		return spotifyMatch{}, err
+	}
+	var named []string
+	for _, r := range refs {
+		if len(named) < nameCandidates && matchKey(r.Name) == want {
+			named = append(named, r.ID)
+		}
+	}
+	if len(named) == 0 {
+		return spotifyMatch{}, nil
+	}
+	albums, err := s.artistDiscography(id)
+	if err != nil {
+		return spotifyMatch{}, err
+	}
+	titles := map[string]bool{}
+	for _, a := range albums {
+		for _, k := range titleKeys(a.Title) {
+			titles[k] = true
+		}
+	}
+	var hits []string
+	for _, candidate := range named {
+		a, err := s.Spotify.Artist(ctx, candidate)
+		if errors.Is(err, spotify.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return spotifyMatch{}, err
+		}
+		if slices.ContainsFunc(a.Releases, func(t string) bool {
+			return slices.ContainsFunc(titleKeys(t), func(k string) bool { return titles[k] })
+		}) {
+			hits = append(hits, candidate)
+		}
+	}
+	if len(hits) == 1 {
+		return spotifyMatch{hits[0], spotifyByName}, nil
+	}
+	return spotifyMatch{}, nil
 }
 
 func (s *Server) StartSpotify(ctx context.Context) {
@@ -299,7 +414,7 @@ func (s *Server) spotifyBatch(ctx context.Context) bool {
 		cancel()
 		s.spotifyLoading.Delete(a.id)
 		if goneFromDeezer(err) {
-			err = s.saveSpotifyMatch(a.id, "")
+			err = s.saveSpotifyMatch(a.id, spotifyMatch{})
 		}
 		if err != nil {
 			log.Printf("spotify: %s (%s): %v (next pass later)", a.id, a.name, err)

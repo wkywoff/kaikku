@@ -22,22 +22,56 @@ const (
 	spNamesake = "6NamesakeNamesakeName6"
 	spGuest    = "7GuestGuestGuestGuest7"
 	spGone     = "8GoneGoneGoneGoneGone8"
+	spSmall    = "9SmallSmallSmallSmall9"
+	spSlava    = "1SlavaSlavaSlavaSlava1"
+	spLeft     = "2LeftLeftLeftLeftLeft2"
+	spRight    = "3RightRightRightRight3"
+	spKermin   = "4KerminKerminKerminKe4"
+	spKermin2  = "5KerminTwoKerminTwoKe5"
 )
 
+type fakeSpotifyArtist struct {
+	name                 string
+	followers, listeners int64
+	releases             []string
+}
+
 type fakeSpotify struct {
-	url      string
-	searches atomic.Int32
-	lookups  atomic.Int32
-	down     atomic.Bool
+	url          string
+	searches     atomic.Int32
+	nameSearches atomic.Int32
+	lookups      atomic.Int32
+	down         atomic.Bool
 }
 
 func newFakeSpotify(t *testing.T) *fakeSpotify {
 	t.Helper()
 	f := &fakeSpotify{}
+	artists := map[string]fakeSpotifyArtist{
+		spBand:     {name: "Test Band", followers: 27962, listeners: 20477},
+		spNamesake: {name: "Test Band"},
+		spGuest:    {name: "Guest"},
+		spSmall:    {name: "Small Artist", followers: 12, listeners: 345},
+		spSlava:    {name: "Slava KPSS", followers: 600000, listeners: 900000},
+		spLeft:     {name: "Left"},
+		spRight:    {name: "Right"},
+		spKermin:   {name: "kermin", listeners: 77, releases: []string{"Cold Room - Single", "Other"}},
+		spKermin2:  {name: "Kermin", listeners: 5, releases: []string{"Unrelated"}},
+	}
 	tracks := map[string][]string{
-		"USRC10000001": {spBand, "Test Band", spGuest, "Guest"},
-		"USRC10000002": {spGuest, "Guest", spBand, "Test Band"},
-		"USRC10000003": {spNamesake, "Test Band"},
+		"USRC10000001": {spBand, spGuest},
+		"USRC10000002": {spGuest, spBand},
+		"USRC10000003": {spNamesake},
+		"USRC10000004": {spSmall},
+		"USRC10000005": {spSmall},
+		"USRC10000006": {spSlava, spGuest},
+		"USRC10000007": {spSlava},
+		"USRC10000008": {spLeft, spRight},
+		"USRC10000010": {spRight, spLeft},
+	}
+	byName := map[string][]string{"kermin": {spKermin2, spKermin}}
+	ref := func(id string) string {
+		return fmt.Sprintf(`{"uri":"spotify:artist:%s","profile":{"name":%q}}`, id, artists[id].name)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/embed/artist/", func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +81,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
 	})
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s"`, strings.Repeat("a", 64), strings.Repeat("b", 64))
+		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s"`,
+			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64))
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		if f.down.Load() {
@@ -60,27 +95,41 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		}
 		body, _ := io.ReadAll(r.Body)
 		json.Unmarshal(body, &req)
-		if req.OperationName == "searchTracks" {
+		switch req.OperationName {
+		case "searchTracks":
 			f.searches.Add(1)
 			isrc, _ := strings.CutPrefix(fmt.Sprint(req.Variables["searchTerm"]), "isrc:")
-			var artists []string
-			found := tracks[isrc]
-			for i := 0; i < len(found); i += 2 {
-				artists = append(artists, fmt.Sprintf(`{"uri":"spotify:artist:%s","profile":{"name":%q}}`, found[i], found[i+1]))
+			var refs []string
+			for _, id := range tracks[isrc] {
+				refs = append(refs, ref(id))
 			}
 			items := ""
-			if len(artists) > 0 {
-				items = fmt.Sprintf(`{"item":{"data":{"artists":{"items":[%s]}}}}`, strings.Join(artists, ","))
+			if len(refs) > 0 {
+				items = fmt.Sprintf(`{"item":{"data":{"artists":{"items":[%s]}}}}`, strings.Join(refs, ","))
 			}
 			fmt.Fprintf(w, `{"data":{"searchV2":{"tracksV2":{"items":[%s]}}}}`, items)
-			return
+		case "searchArtists":
+			f.nameSearches.Add(1)
+			var items []string
+			for _, id := range byName[strings.ToLower(fmt.Sprint(req.Variables["searchTerm"]))] {
+				items = append(items, `{"data":`+ref(id)+`}`)
+			}
+			fmt.Fprintf(w, `{"data":{"searchV2":{"artists":{"items":[%s]}}}}`, strings.Join(items, ","))
+		default:
+			f.lookups.Add(1)
+			id, _ := strings.CutPrefix(fmt.Sprint(req.Variables["uri"]), "spotify:artist:")
+			a, ok := artists[id]
+			if !ok {
+				w.Write([]byte(`{"data":{"artistUnion":{"__typename":"NotFound"}}}`))
+				return
+			}
+			var releases []string
+			for _, name := range a.releases {
+				releases = append(releases, fmt.Sprintf(`{"releases":{"items":[{"name":%q}]}}`, name))
+			}
+			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q},"stats":{"followers":%d,"monthlyListeners":%d},
+				"discography":{"singles":{"items":[%s]}}}}}`, a.name, a.followers, a.listeners, strings.Join(releases, ","))
 		}
-		f.lookups.Add(1)
-		if req.Variables["uri"] == "spotify:artist:"+spBand {
-			w.Write([]byte(`{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"Test Band"},"stats":{"followers":27962,"monthlyListeners":20477}}}}`))
-			return
-		}
-		w.Write([]byte(`{"data":{"artistUnion":{"__typename":"NotFound"}}}`))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -119,8 +168,24 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":60,"name":"Unknown Band","nb_fan":3}`))
 		case "/artist/60/top":
 			w.Write([]byte(`{"data":[{"id":4,"title":"D","isrc":"USRC10000003","artist":{"id":60,"name":"Unknown Band"}}]}`))
-		case "/artist/50/albums", "/artist/60/albums":
+		case "/artist/50/albums", "/artist/60/albums", "/artist/90/albums", "/artist/91/albums":
 			w.Write([]byte(`{"data":[],"total":0}`))
+		case "/artist/80/top", "/artist/95/top":
+			w.Write([]byte(`{"data":[],"total":0}`))
+		case "/artist/80/albums":
+			w.Write([]byte(`{"data":[{"id":81,"title":"First","artist":{"id":80,"name":"Small Artist"}},{"id":83,"title":"Second","artist":{"id":80,"name":"Small Artist"}}],"total":2}`))
+		case "/album/81/tracks":
+			w.Write([]byte(`{"data":[{"id":82,"title":"One","isrc":"USRC10000004","artist":{"id":80,"name":"Small Artist"}}],"total":1}`))
+		case "/album/83/tracks":
+			w.Write([]byte(`{"data":[{"id":84,"title":"Two","isrc":"USRC10000005","artist":{"id":80,"name":"Small Artist"}}],"total":1}`))
+		case "/artist/90/top":
+			w.Write([]byte(`{"data":[{"id":91,"title":"E","isrc":"USRC10000006"},{"id":92,"title":"F","isrc":"USRC10000007"}]}`))
+		case "/artist/91/top":
+			w.Write([]byte(`{"data":[{"id":93,"title":"G","isrc":"USRC10000008"},{"id":94,"title":"H","isrc":"USRC10000010"}]}`))
+		case "/artist/95/albums":
+			w.Write([]byte(`{"data":[{"id":96,"title":"Cold Room","artist":{"id":95,"name":"kermin"}}],"total":1}`))
+		case "/album/96/tracks":
+			w.Write([]byte(`{"data":[{"id":97,"title":"Cold","isrc":"QZES72100001","artist":{"id":95,"name":"kermin"}}],"total":1}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -176,14 +241,14 @@ func TestSpotify_ListenersOnArtistPage(t *testing.T) {
 func TestSpotify_MatchNeedsTheSameName(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	got, err := f.srv.matchSpotify(context.Background(), "50", "Test Band")
-	if err != nil || got != spBand {
-		t.Fatalf("match = %q, %v", got, err)
+	if err != nil || got != (spotifyMatch{spBand, spotifyByISRC}) {
+		t.Fatalf("match = %+v, %v", got, err)
 	}
 	if n := f.sp.searches.Load(); n != 3 {
 		t.Fatalf("%d ISRC searches, want to stop after two agree", n)
 	}
-	if got, err := f.srv.matchSpotify(context.Background(), "50", "Guest"); err != nil || got != spGuest {
-		t.Fatalf("guest = %q, %v", got, err)
+	if got, err := f.srv.matchSpotify(context.Background(), "50", "Guest"); err != nil || got.id != spGuest {
+		t.Fatalf("guest = %+v, %v", got, err)
 	}
 }
 
@@ -350,5 +415,42 @@ func TestSpotify_DailyOnlyForRecentPlays(t *testing.T) {
 	f.db.QueryRow(`SELECT monthly_listeners FROM spotify_artists WHERE deezer_id = '50'`).Scan(&listeners)
 	if listeners != 20477 {
 		t.Fatalf("artist played today kept old numbers: %d", listeners)
+	}
+}
+
+func TestSpotify_MatchFromAlbumsWhenDeezerHasNoTop(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	got, err := f.srv.matchSpotify(context.Background(), "80", "Small Artist")
+	if err != nil || got != (spotifyMatch{spSmall, spotifyByISRC}) {
+		t.Fatalf("match = %+v, %v", got, err)
+	}
+}
+
+func TestSpotify_MatchWhenOneArtistIsOnEveryTrack(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	got, err := f.srv.matchSpotify(context.Background(), "90", "Слава КПСС")
+	if err != nil || got != (spotifyMatch{spSlava, spotifyByISRC}) {
+		t.Fatalf("other spelling = %+v, %v", got, err)
+	}
+	got, err = f.srv.matchSpotify(context.Background(), "91", "Left & Right")
+	if err != nil || got != (spotifyMatch{}) {
+		t.Fatalf("two artists on every track = %+v, %v", got, err)
+	}
+}
+
+func TestSpotify_MatchByNameAndReleases(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	got, err := f.srv.matchSpotify(context.Background(), "95", "kermin")
+	if err != nil || got != (spotifyMatch{spKermin, spotifyByName}) {
+		t.Fatalf("match = %+v, %v", got, err)
+	}
+	if err := f.srv.refreshSpotify(context.Background(), "95", "kermin"); err != nil {
+		t.Fatal(err)
+	}
+	var by string
+	var listeners int64
+	f.db.QueryRow(`SELECT matched_by, monthly_listeners FROM spotify_artists WHERE deezer_id = '95'`).Scan(&by, &listeners)
+	if by != spotifyByName || listeners != 77 {
+		t.Fatalf("saved %q with %d listeners", by, listeners)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ const (
 
 	opArtist    = "queryArtistOverview"
 	opTracks    = "searchTracks"
+	opArtists   = "searchArtists"
 	searchChunk = "xpui-routes-search"
 	isrcResults = 5
 )
@@ -103,6 +105,7 @@ type Artist struct {
 	Name             string
 	Followers        int64
 	MonthlyListeners int64
+	Releases         []string
 }
 
 type Ref struct {
@@ -362,12 +365,44 @@ type artistStats struct {
 	MonthlyListeners int64 `json:"monthlyListeners"`
 }
 
+type releaseGroup struct {
+	Items []struct {
+		Name     string `json:"name"`
+		Releases struct {
+			Items []struct {
+				Name string `json:"name"`
+			} `json:"items"`
+		} `json:"releases"`
+	} `json:"items"`
+}
+
+func (g releaseGroup) names() []string {
+	var out []string
+	for _, it := range g.Items {
+		if it.Name != "" {
+			out = append(out, it.Name)
+		}
+		for _, r := range it.Releases.Items {
+			if r.Name != "" {
+				out = append(out, r.Name)
+			}
+		}
+	}
+	return out
+}
+
 type artistEntity struct {
 	Typename string `json:"__typename"`
 	Profile  struct {
 		Name string `json:"name"`
 	} `json:"profile"`
-	Stats *artistStats `json:"stats"`
+	Stats       *artistStats `json:"stats"`
+	Discography struct {
+		Albums                releaseGroup `json:"albums"`
+		Singles               releaseGroup `json:"singles"`
+		Compilations          releaseGroup `json:"compilations"`
+		PopularReleasesAlbums releaseGroup `json:"popularReleasesAlbums"`
+	} `json:"discography"`
 }
 
 func (e *artistEntity) artist(id string) (*Artist, error) {
@@ -379,7 +414,8 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 	case e.Profile.Name == "":
 		return nil, errors.New("spotify: artist without a name")
 	}
-	a := &Artist{ID: id, Name: e.Profile.Name}
+	d := e.Discography
+	a := &Artist{ID: id, Name: e.Profile.Name, Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names())}
 	if e.Stats != nil {
 		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners
 	}
@@ -486,6 +522,44 @@ func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) 
 				seen[id] = true
 				refs = append(refs, Ref{ID: id, Name: a.Profile.Name})
 			}
+		}
+	}
+	return refs, nil
+}
+
+func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]Ref, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil
+	}
+	var r struct {
+		Data struct {
+			SearchV2 struct {
+				Artists struct {
+					Items []struct {
+						Data struct {
+							URI     string `json:"uri"`
+							Profile struct {
+								Name string `json:"name"`
+							} `json:"profile"`
+						} `json:"data"`
+					} `json:"items"`
+				} `json:"artists"`
+			} `json:"searchV2"`
+		} `json:"data"`
+	}
+	vars := map[string]any{
+		"searchTerm": name, "offset": 0, "limit": limit, "numberOfTopResults": limit,
+		"includeAudiobooks": false, "includePreReleases": false,
+	}
+	if err := c.run(ctx, opArtists, vars, &r); err != nil {
+		return nil, err
+	}
+	var refs []Ref
+	for _, it := range r.Data.SearchV2.Artists.Items {
+		id := strings.TrimPrefix(it.Data.URI, "spotify:artist:")
+		if ValidID(id) {
+			refs = append(refs, Ref{ID: id, Name: it.Data.Profile.Name})
 		}
 	}
 	return refs, nil

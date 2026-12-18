@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -90,7 +91,7 @@ func newFake(t *testing.T) *fakeSpotify {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		want := map[string]string{opArtist: artistHash, opTracks: tracksHash}[req.OperationName]
+		want := map[string]string{opArtist: artistHash, opTracks: tracksHash, opArtists: strings.Repeat("3", 64)}[req.OperationName]
 		if want == "" || req.Extensions.PersistedQuery.Sha256Hash != want {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			return
@@ -111,9 +112,17 @@ func newFake(t *testing.T) *fakeSpotify {
 	f.reply = func(op string, vars map[string]any) string {
 		switch {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
-			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0}}}}`
+			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
+				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
+				"popularReleasesAlbums":{"items":[{"name":"MIR"}]}}}}}`
 		case op == opArtist:
 			return `{"data":{"artistUnion":{"__typename":"NotFound"}}}`
+		case op == opArtists && vars["searchTerm"] == "dekma":
+			return fmt.Sprintf(`{"data":{"searchV2":{"artists":{"items":[
+				{"data":{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}},{"data":{"uri":"spotify:artist:bad","profile":{"name":"Bad"}}},
+				{"data":{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}}]}}}}`, dekma, takizava)
+		case op == opArtists:
+			return `{"data":{"searchV2":{"artists":{"items":[]}}}}`
 		case vars["searchTerm"] == "isrc:RUA1D2134078":
 			return fmt.Sprintf(`{"data":{"searchV2":{"tracksV2":{"items":[
 				{"item":{"data":{"name":"KILL YOUR FAMILY","artists":{"items":[{"uri":"spotify:artist:%s","profile":{"name":"dekma"}},{"uri":"spotify:artist:%s","profile":{"name":"takizava"}}]}}}},
@@ -136,7 +145,8 @@ func TestArtist_FromWebPlayerQuery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if *a != (Artist{ID: dekma, Name: "dekma", Followers: 27962, MonthlyListeners: 20477}) {
+		if a.ID != dekma || a.Name != "dekma" || a.Followers != 27962 || a.MonthlyListeners != 20477 ||
+			!slices.Equal(a.Releases, []string{"RED LEATHER SKIN", "1000", "MIR"}) {
 			t.Fatalf("artist = %+v", a)
 		}
 	}
@@ -226,6 +236,17 @@ func TestArtistsOfISRC(t *testing.T) {
 	before := f.queries.Load()
 	if refs, err := c.ArtistsOfISRC(context.Background(), `x" OR 1`); err != nil || refs != nil || f.queries.Load() != before {
 		t.Fatalf("a malformed ISRC was searched: %v %v", refs, err)
+	}
+}
+
+func TestSearchArtists(t *testing.T) {
+	c := newFake(t).client()
+	refs, err := c.SearchArtists(context.Background(), "dekma", 10)
+	if err != nil || len(refs) != 2 || refs[0] != (Ref{ID: dekma, Name: "dekma"}) || refs[1].ID != takizava {
+		t.Fatalf("refs = %+v, %v", refs, err)
+	}
+	if refs, err := c.SearchArtists(context.Background(), "  ", 10); err != nil || refs != nil {
+		t.Fatalf("blank name: %+v, %v", refs, err)
 	}
 }
 

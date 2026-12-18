@@ -103,7 +103,7 @@
     ? ''
     : spotify.matched_by === 'manual'
       ? $t(spotify.spotify_id ? 'edit.spotifyByHand' : 'edit.spotifyUnlinked')
-      : $t(spotify.spotify_id ? 'edit.spotifyByIsrc' : 'edit.spotifyNotFound');
+      : $t(!spotify.spotify_id ? 'edit.spotifyNotFound' : spotify.matched_by === 'name' ? 'edit.spotifyByName' : 'edit.spotifyByIsrc');
 
   async function spotifyAuto() {
     toolBusy = 'spotify';
