@@ -27,6 +27,7 @@ const (
 	plainAgent   = "curl/8.5.0"
 	knownArtist  = "4Z8W4fKeB5YxbusRsdQVPb"
 	requestGap   = time.Second
+	quickGap     = 200 * time.Millisecond
 	tokenMargin  = time.Minute
 	tokenDefault = 30 * time.Minute
 	busyPause    = 30 * time.Second
@@ -61,8 +62,10 @@ type Client struct {
 	gap      time.Duration
 	http     *http.Client
 
-	mu   sync.Mutex
-	next time.Time
+	mu         sync.Mutex
+	next       time.Time
+	lastQuick  time.Time
+	pauseUntil time.Time
 
 	authMu     sync.Mutex
 	token      string
@@ -142,14 +145,39 @@ type Ref struct {
 	Name string
 }
 
+type interactiveKey struct{}
+
+func Interactive(ctx context.Context) context.Context {
+	return context.WithValue(ctx, interactiveKey{}, true)
+}
+
+func isInteractive(ctx context.Context) bool {
+	v, _ := ctx.Value(interactiveKey{}).(bool)
+	return v
+}
+
+func latest(times ...time.Time) time.Time {
+	out := times[0]
+	for _, t := range times[1:] {
+		if t.After(out) {
+			out = t
+		}
+	}
+	return out
+}
+
 func (c *Client) wait(ctx context.Context) error {
 	c.mu.Lock()
 	now := time.Now()
-	at := now
-	if c.next.After(now) {
-		at = c.next
+	var at time.Time
+	if isInteractive(ctx) {
+		at = latest(now, c.lastQuick.Add(min(c.gap, quickGap)), c.pauseUntil)
+		c.lastQuick = at
+		c.next = latest(c.next, at.Add(c.gap))
+	} else {
+		at = latest(now, c.next, c.pauseUntil)
+		c.next = at.Add(c.gap)
 	}
-	c.next = at.Add(c.gap)
 	c.mu.Unlock()
 	if at.Equal(now) {
 		return nil
@@ -171,9 +199,9 @@ func (c *Client) backOff(resp *http.Response) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if until := time.Now().Add(pause); until.After(c.next) {
-		c.next = until
-	}
+	until := time.Now().Add(pause)
+	c.pauseUntil = latest(c.pauseUntil, until)
+	c.next = latest(c.next, until)
 }
 
 func (c *Client) do(ctx context.Context, req *http.Request, limit int64) (int, []byte, error) {

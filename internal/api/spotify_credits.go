@@ -36,7 +36,7 @@ func (s *Server) handleTrackCredits(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, creditsReply{Sources: []string{}, People: []creditPerson{}})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), spotifyTimeout)
+	ctx, cancel := context.WithTimeout(spotify.Interactive(r.Context()), spotifyTimeout)
 	defer cancel()
 	credits, err := s.trackCredits(ctx, id)
 	if goneFromDeezer(err) {

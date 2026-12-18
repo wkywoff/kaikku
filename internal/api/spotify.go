@@ -496,7 +496,7 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "a Spotify artist link is required")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), spotifyTimeout)
+	ctx, cancel := context.WithTimeout(spotify.Interactive(r.Context()), spotifyTimeout)
 	defer cancel()
 	a, err := s.Spotify.Artist(ctx, spotifyID)
 	if errors.Is(err, spotify.ErrNotFound) {

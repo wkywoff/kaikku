@@ -391,6 +391,38 @@ func TestCredits(t *testing.T) {
 	}
 }
 
+func TestInteractiveRequestsSkipTheQueue(t *testing.T) {
+	c := NewWithBaseURLs("http://x", "http://x/query", "http://x/meta/", 400*time.Millisecond)
+	bg := context.Background()
+	for range 3 {
+		go c.wait(bg)
+	}
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	if err := c.wait(Interactive(bg)); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Fatalf("an interactive request waited %v behind the background", took)
+	}
+	start = time.Now()
+	if err := c.wait(Interactive(bg)); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 150*time.Millisecond {
+		t.Fatalf("two interactive requests only %v apart", took)
+	}
+
+	c.mu.Lock()
+	c.pauseUntil = time.Now().Add(300 * time.Millisecond)
+	c.mu.Unlock()
+	start = time.Now()
+	c.wait(Interactive(bg))
+	if took := time.Since(start); took < 250*time.Millisecond {
+		t.Fatalf("an interactive request ignored Spotify's pause: %v", took)
+	}
+}
+
 func TestSearchArtists(t *testing.T) {
 	c := newFake(t).client()
 	refs, err := c.SearchArtists(context.Background(), "dekma", 10)
