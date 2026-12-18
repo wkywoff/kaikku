@@ -70,3 +70,15 @@ test('image sizes match the ones the server cuts', async () => {
   assert.deepEqual(await serverSizes('covers.go', 'coverSizes'), LOCAL_COVER_SIZES);
   assert.deepEqual(await serverSizes('images.go', 'imageSizes'), DEEZER_IMAGE_SIZES);
 });
+
+test('Spotify artist pictures go through the proxy in the size asked for', async () => {
+  const { sized, srcsetOf } = await import('../src/lib/imageproxy.js');
+  const id = '8e05f88421fa634445ec5cfc';
+  const got = proxyImages({ picture_url: `https://i.scdn.co/image/ab6761610000e5eb${id}`, cover: 'https://i.scdn.co/image/ab67616d0000b273abc' });
+  assert.equal(got.picture_url, `/api/img/spotify/ab6761610000e5eb${id}`);
+  assert.equal(got.cover, 'https://i.scdn.co/image/ab67616d0000b273abc');
+  assert.equal(sized(got.picture_url, 64), `/api/img/spotify/ab6761610000f178${id}`);
+  assert.equal(sized(got.picture_url, 320), `/api/img/spotify/ab67616100005174${id}`);
+  assert.equal(sized(got.picture_url, 1000), `/api/img/spotify/ab6761610000e5eb${id}`);
+  assert.equal(srcsetOf(got.picture_url, [160, 640]), `/api/img/spotify/ab6761610000f178${id} 160w, /api/img/spotify/ab6761610000e5eb${id} 640w`);
+});

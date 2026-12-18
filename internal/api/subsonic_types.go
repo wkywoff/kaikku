@@ -346,6 +346,12 @@ func (s *Server) publicImageURL(u string) string {
 		return ""
 	case deezerCDNRe.MatchString(u):
 		u = deezerCDNRe.ReplaceAllString(u, "/api/img/")
+	case strings.HasPrefix(u, spotifyImageURL):
+		id, ok := spotifyAvatarID(u)
+		if !ok {
+			return ""
+		}
+		u = "/api/img/spotify/" + id
 	case !strings.HasPrefix(u, "/"):
 		return u
 	}

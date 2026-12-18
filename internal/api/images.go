@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -32,10 +33,51 @@ func (s *Server) handleDeezerImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := kind + "/" + hash + "/" + file
+	serveRemoteImage(w, r, key, deezerImageHost+key)
+}
+
+const spotifyImageURL = "https://i.scdn.co/image/"
+
+var (
+	spotifyImageHost = spotifyImageURL
+	spotifyAvatarRe  = regexp.MustCompile(`^ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
+)
+
+var spotifyAvatarSizes = []struct {
+	px   int
+	code string
+}{{160, "f178"}, {320, "5174"}, {640, "e5eb"}}
+
+func spotifyAvatarID(u string) (string, bool) {
+	id, ok := strings.CutPrefix(u, spotifyImageURL)
+	return id, ok && spotifyAvatarRe.MatchString(id)
+}
+
+func spotifyAvatarAt(id string, px int) string {
+	code := spotifyAvatarSizes[len(spotifyAvatarSizes)-1].code
+	for _, size := range spotifyAvatarSizes {
+		if px > 0 && size.px >= px {
+			code = size.code
+			break
+		}
+	}
+	return id[:12] + code + id[16:]
+}
+
+func (s *Server) handleSpotifyImage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !spotifyAvatarRe.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	serveRemoteImage(w, r, "spotify/"+id, spotifyImageHost+id)
+}
+
+func serveRemoteImage(w http.ResponseWriter, r *http.Request, key, target string) {
 	img, ok := imageCache.get(key)
 	if !ok {
 		var err error
-		if img, err = fetchDeezerImage(r.Context(), key); err != nil {
+		if img, err = fetchImage(r.Context(), target); err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -49,8 +91,8 @@ func (s *Server) handleDeezerImage(w http.ResponseWriter, r *http.Request) {
 
 const maxImageBytes = 4 << 20
 
-func fetchDeezerImage(ctx context.Context, path string) (cachedImage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, deezerImageHost+path, nil)
+func fetchImage(ctx context.Context, target string) (cachedImage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return cachedImage{}, errors.New("bad image path")
 	}

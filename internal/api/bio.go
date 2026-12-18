@@ -73,6 +73,36 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) artistBio(ctx context.Context, id, lang string) artistBio {
+	b := s.ownOrDeezerBio(ctx, id, lang)
+	if b.Text == "" {
+		if fromSpotify, ok := s.spotifyBio(id); ok {
+			return fromSpotify
+		}
+	}
+	return b
+}
+
+func (s *Server) spotifyBio(id string) (artistBio, bool) {
+	if s.Spotify == nil || !validDeezerID(id) {
+		return artistBio{}, false
+	}
+	var spotifyID, text string
+	err := s.DB.QueryRow(
+		`SELECT spotify_id, biography FROM spotify_artists WHERE deezer_id = $1 AND spotify_id IS NOT NULL AND biography <> ''`, id,
+	).Scan(&spotifyID, &text)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("bio of %s: spotify: %v", id, err)
+		}
+		return artistBio{}, false
+	}
+	if text = bioText(text); text == "" {
+		return artistBio{}, false
+	}
+	return artistBio{Text: text, Source: "spotify", URL: "https://open.spotify.com/artist/" + spotifyID}, true
+}
+
+func (s *Server) ownOrDeezerBio(ctx context.Context, id, lang string) artistBio {
 	var b artistBio
 	var updated time.Time
 	err := s.DB.QueryRow(

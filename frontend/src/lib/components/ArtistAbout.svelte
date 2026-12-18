@@ -56,7 +56,7 @@
   $: facts = [...factLabels(bio?.facts, $lang, $t), ...(followers ? [{ icon: 'followers', text: followers }] : [])];
 
   $: long = !!bio?.text && (bio.text.length > 420 || bio.text.split('\n').length > 4);
-  $: sourceName = bio?.source === 'deezer' ? 'Deezer' : '';
+  $: sourceName = { deezer: 'Deezer', spotify: 'Spotify' }[bio?.source] || '';
 
   function startEdit() {
     draft = bio?.text || '';

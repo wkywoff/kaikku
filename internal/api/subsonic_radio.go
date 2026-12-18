@@ -145,6 +145,9 @@ func (s *Server) imagesOf(u string) subImages {
 		if kind, hash, file, ok := deezerImageAt(u, px); ok {
 			return strings.TrimRight(s.PublicURL, "/") + "/api/img/" + kind + "/" + hash + "/" + file
 		}
+		if id, ok := spotifyAvatarID(u); ok {
+			return strings.TrimRight(s.PublicURL, "/") + "/api/img/spotify/" + spotifyAvatarAt(id, px)
+		}
 		return s.publicImageURL(u)
 	}
 	if u == "" {

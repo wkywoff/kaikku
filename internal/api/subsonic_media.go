@@ -72,6 +72,12 @@ func subsonicCoverArt(c *subCtx) error {
 		c.s.handleDeezerImage(c.w, r)
 		return nil
 	}
+	if spotifyID, ok := spotifyAvatarID(u); ok {
+		r := c.r.Clone(c.r.Context())
+		r.SetPathValue("id", spotifyAvatarAt(spotifyID, size))
+		c.s.handleSpotifyImage(c.w, r)
+		return nil
+	}
 	if key, ok := strings.CutPrefix(u, "/media/"); ok && coverKeyRe.MatchString(key) && c.s.StorageDir != "" {
 		if px := fitSize(size, []int{64, 200, 300, 320, 640}); px > 0 {
 			r := c.r.Clone(c.r.Context())

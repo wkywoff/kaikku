@@ -106,6 +106,8 @@ type Artist struct {
 	Followers        int64
 	MonthlyListeners int64
 	Releases         []string
+	AvatarURL        string
+	Biography        string
 }
 
 type Ref struct {
@@ -394,8 +396,19 @@ func (g releaseGroup) names() []string {
 type artistEntity struct {
 	Typename string `json:"__typename"`
 	Profile  struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		Biography struct {
+			Text string `json:"text"`
+		} `json:"biography"`
 	} `json:"profile"`
+	Visuals struct {
+		AvatarImage struct {
+			Sources []struct {
+				URL   string `json:"url"`
+				Width int    `json:"width"`
+			} `json:"sources"`
+		} `json:"avatarImage"`
+	} `json:"visuals"`
 	Stats       *artistStats `json:"stats"`
 	Discography struct {
 		Albums                releaseGroup `json:"albums"`
@@ -403,6 +416,18 @@ type artistEntity struct {
 		Compilations          releaseGroup `json:"compilations"`
 		PopularReleasesAlbums releaseGroup `json:"popularReleasesAlbums"`
 	} `json:"discography"`
+}
+
+var avatarPattern = regexp.MustCompile(`^https://i\.scdn\.co/image/ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
+
+func (e *artistEntity) avatar() string {
+	best, width := "", 0
+	for _, s := range e.Visuals.AvatarImage.Sources {
+		if avatarPattern.MatchString(s.URL) && s.Width > width {
+			best, width = s.URL, s.Width
+		}
+	}
+	return best
 }
 
 func (e *artistEntity) artist(id string) (*Artist, error) {
@@ -415,7 +440,10 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 		return nil, errors.New("spotify: artist without a name")
 	}
 	d := e.Discography
-	a := &Artist{ID: id, Name: e.Profile.Name, Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names())}
+	a := &Artist{
+		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.avatar(),
+		Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names()),
+	}
 	if e.Stats != nil {
 		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners
 	}

@@ -68,7 +68,10 @@ background once; those played in the last 30 days get fresh numbers once a
 day, and a miss among them is tried again after 14 days. Everyone else keeps
 the numbers they had until someone opens their page, which asks for its own
 artist when the numbers are a day old.
-Without a match the page shows Deezer fans, as before. An admin can paste the
+Without a match the page shows Deezer fans, as before. A matched artist
+shows the picture they chose on Spotify (through `/api/img/spotify/`, like
+Deezer's images) instead of Deezer's, which is often an album cover, and
+Spotify's bio when Deezer has none; a picture or bio an admin set still wins. An admin can paste the
 right Spotify link in the artist editor, or clear it, and that stays.
 
 ## Downloads

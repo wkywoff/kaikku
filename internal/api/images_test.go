@@ -54,3 +54,43 @@ func TestDeezerImageProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestSpotifyImageProxy(t *testing.T) {
+	const id = "ab6761610000e5eb8e05f88421fa634445ec5cfc"
+	var gotPath string
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Write([]byte("spotify-jpeg"))
+	}))
+	t.Cleanup(cdn.Close)
+	old := spotifyImageHost
+	spotifyImageHost = cdn.URL + "/image/"
+	t.Cleanup(func() { spotifyImageHost = old })
+
+	router := NewRouter(&Server{})
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	if rec := get("/api/img/spotify/" + id); rec.Code != http.StatusOK || rec.Body.String() != "spotify-jpeg" || gotPath != "/image/"+id {
+		t.Fatalf("status %d, body %q, upstream %q", rec.Code, rec.Body.String(), gotPath)
+	}
+	for _, bad := range []string{"ab67616d0000b2738e05f88421fa634445ec5cfc", "ab6761610000e5eb8e05f88421fa634445ec5cf", "..%2f..%2fetc"} {
+		if rec := get("/api/img/spotify/" + bad); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d", bad, rec.Code)
+		}
+	}
+	if got, ok := spotifyAvatarID("https://i.scdn.co/image/" + id); !ok || got != id {
+		t.Errorf("spotifyAvatarID = %q %v", got, ok)
+	}
+	if _, ok := spotifyAvatarID("https://i.scdn.co/image/ab67616d0000b2738e05f88421fa634445ec5cfc"); ok {
+		t.Error("an album cover is not an artist picture")
+	}
+	for px, want := range map[int]string{0: "e5eb", 64: "f178", 160: "f178", 250: "5174", 500: "e5eb", 2000: "e5eb"} {
+		if got := spotifyAvatarAt(id, px); got != "ab6761610000"+want+"8e05f88421fa634445ec5cfc" {
+			t.Errorf("%d px: %s", px, got)
+		}
+	}
+}

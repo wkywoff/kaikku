@@ -49,6 +49,7 @@ type overlay struct {
 	tracks  map[string]trackOverride
 	credits map[string]trackCredits
 	home    map[string]string
+	avatars map[string]string
 }
 
 func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
@@ -58,6 +59,7 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 		tracks:  map[string]trackOverride{},
 		credits: map[string]trackCredits{},
 		home:    map[string]string{},
+		avatars: map[string]string{},
 	}
 
 	var local []string
@@ -172,10 +174,34 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 	} else {
 		log.Printf("overlay: artists: %v", err)
 	}
+	s.loadSpotifyAvatars(o, artistIDs)
 	return o
 }
 
+func (s *Server) loadSpotifyAvatars(o *overlay, artistIDs []string) {
+	if s.Spotify == nil || len(artistIDs) == 0 {
+		return
+	}
+	rows, err := s.DB.Query(
+		`SELECT deezer_id, avatar_url FROM spotify_artists WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND avatar_url <> ''`,
+		pq.Array(artistIDs))
+	if err != nil {
+		log.Printf("overlay: spotify avatars: %v", err)
+		return
+	}
+	defer closeRows("overlay: spotify avatars", rows)
+	for rows.Next() {
+		var dz, avatar string
+		if rows.Scan(&dz, &avatar) == nil {
+			o.avatars[dz] = avatar
+		}
+	}
+}
+
 func (o *overlay) artist(a *deezer.Artist) {
+	if avatar := o.avatars[a.ID]; avatar != "" {
+		a.PictureURL = avatar
+	}
 	ov, ok := o.artists[a.ID]
 	if !ok {
 		return
@@ -191,6 +217,9 @@ func (o *overlay) artist(a *deezer.Artist) {
 
 func (o *overlay) refs(refs []deezer.ArtistRef) {
 	for i := range refs {
+		if avatar := o.avatars[refs[i].ID]; avatar != "" {
+			refs[i].PictureURL = avatar
+		}
 		if ov, ok := o.artists[refs[i].ID]; ok {
 			if ov.name != "" {
 				refs[i].Name = ov.name
@@ -208,6 +237,9 @@ func (o *overlay) creditRefs(ids []string, known []deezer.ArtistRef) []deezer.Ar
 		ref := deezer.ArtistRef{ID: id}
 		if i := slices.IndexFunc(known, func(k deezer.ArtistRef) bool { return k.ID == id }); i >= 0 {
 			ref = known[i]
+		}
+		if avatar := o.avatars[id]; avatar != "" {
+			ref.PictureURL = avatar
 		}
 		if ov, ok := o.artists[id]; ok {
 			if ref.Name == "" {

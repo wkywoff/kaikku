@@ -212,6 +212,7 @@ func NewRouter(s *Server) http.Handler {
 	mux.Handle("POST /api/uploads/artists", s.authed(s.handleCreateArtist))
 
 	mux.HandleFunc("GET /api/img/{kind}/{hash}/{file}", s.handleDeezerImage)
+	mux.HandleFunc("GET /api/img/spotify/{id}", s.handleSpotifyImage)
 	mux.HandleFunc("GET /api/cover/{px}/{key...}", s.handleSizedCover)
 
 	return limitBodies(mux)

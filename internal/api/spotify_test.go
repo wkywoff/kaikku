@@ -34,7 +34,10 @@ type fakeSpotifyArtist struct {
 	name                 string
 	followers, listeners int64
 	releases             []string
+	avatar, bio          string
 }
+
+const spBandAvatar = "https://i.scdn.co/image/ab6761610000e5eb8e05f88421fa634445ec5cfc"
 
 type fakeSpotify struct {
 	url          string
@@ -48,7 +51,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	t.Helper()
 	f := &fakeSpotify{}
 	artists := map[string]fakeSpotifyArtist{
-		spBand:     {name: "Test Band", followers: 27962, listeners: 20477},
+		spBand:     {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, bio: "A band from <b>Tallinn</b>.\nmail &#64;band"},
 		spNamesake: {name: "Test Band"},
 		spGuest:    {name: "Guest"},
 		spSmall:    {name: "Small Artist", followers: 12, listeners: 345},
@@ -127,8 +130,13 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			for _, name := range a.releases {
 				releases = append(releases, fmt.Sprintf(`{"releases":{"items":[{"name":%q}]}}`, name))
 			}
-			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q},"stats":{"followers":%d,"monthlyListeners":%d},
-				"discography":{"singles":{"items":[%s]}}}}}`, a.name, a.followers, a.listeners, strings.Join(releases, ","))
+			visuals := `{"avatarImage":null}`
+			if a.avatar != "" {
+				small := strings.Replace(a.avatar, "e5eb", "f178", 1)
+				visuals = fmt.Sprintf(`{"avatarImage":{"sources":[{"url":%q,"width":160},{"url":%q,"width":640}]}}`, small, a.avatar)
+			}
+			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q}},"stats":{"followers":%d,"monthlyListeners":%d},
+				"visuals":%s,"discography":{"singles":{"items":[%s]}}}}}`, a.name, a.bio, a.followers, a.listeners, visuals, strings.Join(releases, ","))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -452,5 +460,39 @@ func TestSpotify_MatchByNameAndReleases(t *testing.T) {
 	f.db.QueryRow(`SELECT matched_by, monthly_listeners FROM spotify_artists WHERE deezer_id = '95'`).Scan(&by, &listeners)
 	if by != spotifyByName || listeners != 77 {
 		t.Fatalf("saved %q with %d listeners", by, listeners)
+	}
+}
+
+func TestSpotify_AvatarAndBio(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`TRUNCATE artist_bios`)
+	t.Cleanup(func() { f.db.Exec(`TRUNCATE artist_bios`) })
+	f.artistPage(t, "50")
+	if a := f.artistPage(t, "50"); a.PictureURL != spBandAvatar {
+		t.Fatalf("picture = %q", a.PictureURL)
+	}
+	var bio struct{ Text, Source, URL string }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=ru", f.token, "", http.StatusOK), &bio)
+	if bio.Source != "spotify" || bio.Text != "A band from Tallinn.\nmail @band" || bio.URL != "https://open.spotify.com/artist/"+spBand {
+		t.Fatalf("bio = %+v", bio)
+	}
+
+	f.db.Exec(`INSERT INTO artist_bios (deezer_id, lang, text, source) VALUES ('50', '', 'Written by hand.', 'custom')`)
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=ru", f.token, "", http.StatusOK), &bio)
+	if bio.Source != "custom" {
+		t.Fatalf("a hand-written bio lost to Spotify: %+v", bio)
+	}
+
+	if _, err := f.db.Exec(`INSERT INTO artists (deezer_id, name, picture_custom, picture_key) VALUES ('50', 'Test Band', true, 'covers/artists/mine.jpg')`); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.artistPage(t, "50"); a.PictureURL != "/media/covers/artists/mine.jpg" {
+		t.Fatalf("an uploaded picture lost to Spotify: %q", a.PictureURL)
+	}
+
+	f.srv.Spotify = nil
+	f.db.Exec(`DELETE FROM artists WHERE deezer_id = '50'`)
+	if a := f.artistPage(t, "50"); a.PictureURL == spBandAvatar {
+		t.Fatal("Spotify picture with Spotify off")
 	}
 }

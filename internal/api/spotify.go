@@ -77,7 +77,7 @@ func (s *Server) spotifyStatsOf(ids []string) map[string]spotifyStats {
 	}
 	rows, err := s.DB.Query(
 		`SELECT deezer_id, coalesce(followers, 0), coalesce(monthly_listeners, 0) FROM spotify_artists
-		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND stats_at IS NOT NULL`, pq.Array(ids))
+		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND monthly_listeners IS NOT NULL`, pq.Array(ids))
 	if err != nil {
 		log.Printf("spotify stats: %v", err)
 		return out
@@ -172,7 +172,7 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			    SET spotify_id = CASE WHEN matched_by = $2 THEN spotify_id END,
 			        stats_at = CASE WHEN matched_by = $2 THEN now() END,
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
-			        followers = NULL, monthly_listeners = NULL, matched_at = now()
+			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', matched_at = now()
 			  WHERE deezer_id = $1`, id, spotifyByHand)
 		return err
 	}
@@ -180,8 +180,8 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		return err
 	}
 	_, err = s.DB.Exec(
-		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, stats_at = now()
-		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners)
+		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, stats_at = now()
+		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography)
 	return err
 }
 
@@ -383,6 +383,7 @@ func (s *Server) spotifyBatch(ctx context.Context) bool {
 		SELECT a.id, a.name FROM artists a
 		  LEFT JOIN spotify_artists s ON s.deezer_id = a.id
 		 WHERE s.deezer_id IS NULL
+		    OR (s.spotify_id IS NOT NULL AND s.stats_at IS NULL)
 		    OR (a.recent AND CASE WHEN s.spotify_id IS NULL
 		                          THEN s.matched_by <> $5 AND s.matched_at < now() - $2 * interval '1 second'
 		                          ELSE s.stats_at IS NULL OR s.stats_at < now() - $3 * interval '1 second' END)
@@ -507,18 +508,19 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
-	var spotifyID any
-	var followers, listeners, statsAt any
+	var spotifyID, followers, listeners, statsAt any
+	var avatar, bio string
 	if a != nil {
 		spotifyID, followers, listeners, statsAt = a.ID, a.Followers, a.MonthlyListeners, time.Now()
+		avatar, bio = a.AvatarURL, a.Biography
 	}
 	_, err := s.DB.Exec(
-		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners,
-		        stats_at = EXCLUDED.stats_at, matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt)
+		        stats_at = EXCLUDED.stats_at, avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, matched_at = now()`,
+		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio)
 	return err
 }
 
