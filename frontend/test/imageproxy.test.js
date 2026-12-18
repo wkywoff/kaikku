@@ -82,3 +82,17 @@ test('Spotify artist pictures go through the proxy in the size asked for', async
   assert.equal(sized(got.picture_url, 1000), `/api/img/spotify/ab6761610000e5eb${id}`);
   assert.equal(srcsetOf(got.picture_url, [160, 640]), `/api/img/spotify/ab6761610000f178${id} 160w, /api/img/spotify/ab6761610000e5eb${id} 640w`);
 });
+
+test('Spotify artist headers go through the proxy, wide or narrower', async () => {
+  const { sized, srcsetOf } = await import('../src/lib/imageproxy.js');
+  const id = 'deddc352191e57cc38400906';
+  const got = proxyImages({ header_url: `https://i2o.scdn.co/image/ab67618600001016${id}`, other: `https://i2o.scdn.co/image/ab67616d00001016${id}` });
+  assert.equal(got.header_url, `/api/img/spotify-header/ab67618600001016${id}`);
+  assert.equal(got.other, `https://i2o.scdn.co/image/ab67616d00001016${id}`);
+  assert.equal(sized(got.header_url, 800), `/api/img/spotify-header/ab6761860000660e${id}`);
+  assert.equal(sized(got.header_url, 2000), `/api/img/spotify-header/ab67618600001016${id}`);
+  assert.equal(
+    srcsetOf(got.header_url, [1494, 2660]),
+    `/api/img/spotify-header/ab6761860000660e${id} 1494w, /api/img/spotify-header/ab67618600001016${id} 2660w`,
+  );
+});

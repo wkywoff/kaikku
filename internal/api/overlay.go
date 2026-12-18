@@ -50,6 +50,7 @@ type overlay struct {
 	credits map[string]trackCredits
 	home    map[string]string
 	avatars map[string]string
+	headers map[string]string
 }
 
 func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
@@ -60,6 +61,7 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 		credits: map[string]trackCredits{},
 		home:    map[string]string{},
 		avatars: map[string]string{},
+		headers: map[string]string{},
 	}
 
 	var local []string
@@ -183,7 +185,8 @@ func (s *Server) loadSpotifyAvatars(o *overlay, artistIDs []string) {
 		return
 	}
 	rows, err := s.DB.Query(
-		`SELECT deezer_id, avatar_url FROM spotify_artists WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND avatar_url <> ''`,
+		`SELECT deezer_id, avatar_url, header_url FROM spotify_artists
+		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND (avatar_url <> '' OR header_url <> '')`,
 		pq.Array(artistIDs))
 	if err != nil {
 		log.Printf("overlay: spotify avatars: %v", err)
@@ -191,9 +194,14 @@ func (s *Server) loadSpotifyAvatars(o *overlay, artistIDs []string) {
 	}
 	defer closeRows("overlay: spotify avatars", rows)
 	for rows.Next() {
-		var dz, avatar string
-		if rows.Scan(&dz, &avatar) == nil {
-			o.avatars[dz] = avatar
+		var dz, avatar, header string
+		if rows.Scan(&dz, &avatar, &header) == nil {
+			if avatar != "" {
+				o.avatars[dz] = avatar
+			}
+			if header != "" {
+				o.headers[dz] = header
+			}
 		}
 	}
 }
@@ -202,6 +210,7 @@ func (o *overlay) artist(a *deezer.Artist) {
 	if avatar := o.avatars[a.ID]; avatar != "" {
 		a.PictureURL = avatar
 	}
+	a.HeaderURL = o.headers[a.ID]
 	ov, ok := o.artists[a.ID]
 	if !ok {
 		return

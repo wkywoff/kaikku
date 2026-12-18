@@ -64,6 +64,22 @@ func spotifyAvatarAt(id string, px int) string {
 	return id[:12] + code + id[16:]
 }
 
+const spotifyHeaderURL = "https://i2o.scdn.co/image/"
+
+var (
+	spotifyHeaderHost = spotifyHeaderURL
+	spotifyHeaderRe   = regexp.MustCompile(`^ab6761860000(?:1016|1666|660e|6fba)[0-9a-f]{24}$`)
+)
+
+func (s *Server) handleSpotifyHeader(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !spotifyHeaderRe.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	serveRemoteImage(w, r, "spotify-header/"+id, spotifyHeaderHost+id)
+}
+
 func (s *Server) handleSpotifyImage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !spotifyAvatarRe.MatchString(id) {

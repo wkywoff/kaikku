@@ -111,6 +111,7 @@ type Artist struct {
 	MonthlyListeners int64
 	Releases         []string
 	AvatarURL        string
+	HeaderURL        string
 	Biography        string
 	Related          []Related
 	Top              []Track
@@ -420,7 +421,15 @@ type artistEntity struct {
 			Text string `json:"text"`
 		} `json:"biography"`
 	} `json:"profile"`
-	Visuals        visuals      `json:"visuals"`
+	Visuals     visuals `json:"visuals"`
+	HeaderImage struct {
+		Data struct {
+			Sources []struct {
+				URL      string `json:"url"`
+				MaxWidth int    `json:"maxWidth"`
+			} `json:"sources"`
+		} `json:"data"`
+	} `json:"headerImage"`
 	Stats          *artistStats `json:"stats"`
 	RelatedContent struct {
 		RelatedArtists struct {
@@ -453,7 +462,22 @@ type artistEntity struct {
 	} `json:"discography"`
 }
 
-var avatarPattern = regexp.MustCompile(`^https://i\.scdn\.co/image/ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
+var (
+	avatarPattern = regexp.MustCompile(`^https://i\.scdn\.co/image/ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
+	headerPattern = regexp.MustCompile(`^https://(?:i2o\.scdn\.co|image-cdn-[a-z]+\.spotifycdn\.com)/image/(ab6761860000(?:1016|1666|660e|6fba)[0-9a-f]{24})$`)
+)
+
+const headerHost = "https://i2o.scdn.co/image/"
+
+func (e *artistEntity) header() string {
+	best, width := "", 0
+	for _, s := range e.HeaderImage.Data.Sources {
+		if m := headerPattern.FindStringSubmatch(s.URL); m != nil && s.MaxWidth > width {
+			best, width = headerHost+m[1], s.MaxWidth
+		}
+	}
+	return best
+}
 
 type visuals struct {
 	AvatarImage struct {
@@ -485,7 +509,7 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 	}
 	d := e.Discography
 	a := &Artist{
-		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.Visuals.avatar(),
+		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.Visuals.avatar(), HeaderURL: e.header(),
 		Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names()),
 	}
 	if e.Stats != nil {

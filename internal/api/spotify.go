@@ -174,7 +174,8 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			    SET spotify_id = CASE WHEN matched_by = $2 THEN spotify_id END,
 			        stats_at = CASE WHEN matched_by = $2 THEN now() END,
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
-			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', related = '[]', top = '[]', matched_at = now()
+			        followers = NULL, monthly_listeners = NULL, avatar_url = '', header_url = '', biography = '', related = '[]', top = '[]',
+			        matched_at = now()
 			  WHERE deezer_id = $1`, id, spotifyByHand)
 		return err
 	}
@@ -182,8 +183,10 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		return err
 	}
 	_, err = s.DB.Exec(
-		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, related = $7, top = $8, stats_at = now()
-		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a), topJSON(a))
+		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, header_url = $6, biography = $7, related = $8,
+		        top = $9, stats_at = now()
+		  WHERE deezer_id = $1 AND spotify_id = $2`,
+		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, relatedJSON(a), topJSON(a))
 	return err
 }
 
@@ -514,19 +517,20 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	var spotifyID, followers, listeners, statsAt any
-	var avatar, bio string
+	var avatar, header, bio string
 	if a != nil {
 		spotifyID, followers, listeners, statsAt = a.ID, a.Followers, a.MonthlyListeners, time.Now()
-		avatar, bio = a.AvatarURL, a.Biography
+		avatar, header, bio = a.AvatarURL, a.HeaderURL, a.Biography
 	}
 	_, err := s.DB.Exec(
-		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography, related, top)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, header_url,
+		        biography, related, top)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
-		        avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, related = EXCLUDED.related, top = EXCLUDED.top,
-		        matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio, relatedJSON(a), topJSON(a))
+		        avatar_url = EXCLUDED.avatar_url, header_url = EXCLUDED.header_url, biography = EXCLUDED.biography,
+		        related = EXCLUDED.related, top = EXCLUDED.top, matched_at = now()`,
+		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, header, bio, relatedJSON(a), topJSON(a))
 	return err
 }
 

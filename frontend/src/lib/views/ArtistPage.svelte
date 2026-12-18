@@ -22,6 +22,7 @@
   import { artistReach, dayMonth, recordCategory, recordTypeLabel, releasesCount, tracksCount, year } from '../format.js';
   import { countLiked, latestRelease } from '../artistHighlights.js';
   import Hero from '../components/Hero.svelte';
+  import ArtistHeader from '../components/ArtistHeader.svelte';
   import HeroActions from '../components/HeroActions.svelte';
   import SectionHead from '../components/SectionHead.svelte';
   import CardGrid from '../components/CardGrid.svelte';
@@ -159,9 +160,15 @@
   <p class="error-text page-pad">{error}</p>
 {:else if artist}
   <div class="page-pad" role="group" on:contextmenu={artistMenu} use:longpress={artistMenu}>
-    <Hero image={artist.picture_url} round kind={$t('artist.kind')} title={artist.name}>
-      <svelte:fragment slot="meta">{artistReach(artist, $lang)}</svelte:fragment>
-    </Hero>
+    {#if artist.header_url}
+      <ArtistHeader header={artist.header_url} avatar={artist.picture_url} kind={$t('artist.kind')} title={artist.name}>
+        <svelte:fragment slot="meta">{artistReach(artist, $lang)}</svelte:fragment>
+      </ArtistHeader>
+    {:else}
+      <Hero image={artist.picture_url} round kind={$t('artist.kind')} title={artist.name}>
+        <svelte:fragment slot="meta">{artistReach(artist, $lang)}</svelte:fragment>
+      </Hero>
+    {/if}
   </div>
 
   <HeroActions class="fit">

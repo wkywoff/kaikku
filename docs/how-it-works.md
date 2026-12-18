@@ -72,6 +72,9 @@ Without a match the page shows Deezer fans, as before. A matched artist
 shows the picture they chose on Spotify (through `/api/img/spotify/`, like
 Deezer's images) instead of Deezer's, which is often an album cover, and
 Spotify's bio when Deezer has none; a picture or bio an admin set still wins.
+When the artist has a wide header image on Spotify, the page shows it as a
+banner with the round picture overlapping its edge (through
+`/api/img/spotify-header/`, in two widths).
 
 Related artists come from Spotify first (up to 20), then Deezer's fill the
 list; this feeds the artist page, "You might like" on Home and Subsonic apps.

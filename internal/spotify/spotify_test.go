@@ -129,7 +129,11 @@ func newFake(t *testing.T) *fakeSpotify {
 	f.reply = func(op string, vars map[string]any) string {
 		switch {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
-			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
+			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},
+				"headerImage":{"data":{"sources":[
+					{"url":"https://i2o.scdn.co/image/ab67618600001666deddc352191e57cc38400906","maxWidth":1920},
+					{"url":"https://image-cdn-fa.spotifycdn.com/image/ab67618600001016deddc352191e57cc38400906","maxWidth":2660},
+					{"url":"https://evil.example/image/ab67618600001016deddc352191e57cc38400906","maxWidth":9000}]}},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
 				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
 				"popularReleasesAlbums":{"items":[{"name":"MIR"}]},
 				"topTracks":{"items":[
@@ -176,7 +180,8 @@ func TestArtist_FromWebPlayerQuery(t *testing.T) {
 				{ID: takizava, Name: "takizava", AvatarURL: "https://i.scdn.co/image/ab6761610000e5eb03c0d3f733825f91893bf2b5"},
 				{ID: "6ldkZSWt8TAnVCvFaT444G", Name: "ВУЛЬФ"},
 			}) ||
-			!slices.Equal(a.Top, []Track{{ID: "4iXXkaKSvO0A6gu9pC5I2O", Name: "the VISIM OST", Plays: 19433, Duration: 142784}}) {
+			!slices.Equal(a.Top, []Track{{ID: "4iXXkaKSvO0A6gu9pC5I2O", Name: "the VISIM OST", Plays: 19433, Duration: 142784}}) ||
+			a.HeaderURL != "https://i2o.scdn.co/image/ab67618600001016deddc352191e57cc38400906" {
 			t.Fatalf("artist = %+v", a)
 		}
 	}

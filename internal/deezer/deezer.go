@@ -91,6 +91,7 @@ type Artist struct {
 	PictureURL string `json:"picture_url"`
 	Fans       int    `json:"fans,omitempty"`
 	Listeners  int64  `json:"listeners,omitempty"`
+	HeaderURL  string `json:"header_url,omitempty"`
 	LibraryID  string `json:"library_id,omitempty"`
 }
 

@@ -35,12 +35,15 @@ type fakeSpotifyArtist struct {
 	name                 string
 	followers, listeners int64
 	releases             []string
-	avatar, bio          string
+	avatar, bio, header  string
 	related              []string
 	top                  []string
 }
 
-const spBandAvatar = "https://i.scdn.co/image/ab6761610000e5eb8e05f88421fa634445ec5cfc"
+const (
+	spBandAvatar = "https://i.scdn.co/image/ab6761610000e5eb8e05f88421fa634445ec5cfc"
+	spBandHeader = "https://i2o.scdn.co/image/ab67618600001016deddc352191e57cc38400906"
+)
 
 type fakeSpotify struct {
 	url          string
@@ -55,7 +58,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	t.Helper()
 	f := &fakeSpotify{}
 	artists := map[string]fakeSpotifyArtist{
-		spBand: {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, bio: "A band from <b>Tallinn</b>.\nmail &#64;band",
+		spBand: {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, header: spBandHeader, bio: "A band from <b>Tallinn</b>.\nmail &#64;band",
 			related: []string{spGuest, spSlava, spSmall, spKermin, spLeft},
 			top:     []string{"0000000000000000000001", "0000000000000000000002", "0000000000000000000003", "0000000000000000000004", "0000000000000000000005"}},
 		spNamesake: {name: "Test Band"},
@@ -163,13 +166,17 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			for _, rid := range a.related {
 				related = append(related, ref(rid))
 			}
+			header := `null`
+			if a.header != "" {
+				header = fmt.Sprintf(`{"data":{"sources":[{"url":%q,"maxWidth":2660}]}}`, a.header)
+			}
 			var top []string
 			for i, tid := range a.top {
 				top = append(top, fmt.Sprintf(`{"track":{"id":%q,"name":"Song %d","playcount":"%d","duration":{"totalMilliseconds":180000}}}`, tid, i+1, 1000-i))
 			}
 			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q}},"stats":{"followers":%d,"monthlyListeners":%d},
-				"visuals":%s,"discography":{"singles":{"items":[%s]},"topTracks":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
-				a.name, a.bio, a.followers, a.listeners, visuals, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
+				"visuals":%s,"headerImage":%s,"discography":{"singles":{"items":[%s]},"topTracks":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
+				a.name, a.bio, a.followers, a.listeners, visuals, header, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -533,8 +540,8 @@ func TestSpotify_AvatarAndBio(t *testing.T) {
 	f.db.Exec(`TRUNCATE artist_bios`)
 	t.Cleanup(func() { f.db.Exec(`TRUNCATE artist_bios`) })
 	f.artistPage(t, "50")
-	if a := f.artistPage(t, "50"); a.PictureURL != spBandAvatar {
-		t.Fatalf("picture = %q", a.PictureURL)
+	if a := f.artistPage(t, "50"); a.PictureURL != spBandAvatar || a.HeaderURL != spBandHeader {
+		t.Fatalf("picture = %q, header = %q", a.PictureURL, a.HeaderURL)
 	}
 	var bio struct{ Text, Source, URL string }
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=ru", f.token, "", http.StatusOK), &bio)
@@ -557,7 +564,7 @@ func TestSpotify_AvatarAndBio(t *testing.T) {
 
 	f.srv.Spotify = nil
 	f.db.Exec(`DELETE FROM artists WHERE deezer_id = '50'`)
-	if a := f.artistPage(t, "50"); a.PictureURL == spBandAvatar {
+	if a := f.artistPage(t, "50"); a.PictureURL == spBandAvatar || a.HeaderURL != "" {
 		t.Fatal("Spotify picture with Spotify off")
 	}
 }
