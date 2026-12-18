@@ -114,7 +114,11 @@ func newFake(t *testing.T) *fakeSpotify {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
 			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma"},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
 				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
-				"popularReleasesAlbums":{"items":[{"name":"MIR"}]}}}}}`
+				"popularReleasesAlbums":{"items":[{"name":"MIR"}]}},
+				"relatedContent":{"relatedArtists":{"items":[
+					{"uri":"spotify:artist:3jiFQ3NPFm9VvzDragD4av","profile":{"name":"takizava"},"visuals":{"avatarImage":{"sources":[{"url":"https://i.scdn.co/image/ab6761610000e5eb03c0d3f733825f91893bf2b5","width":640}]}}},
+					{"uri":"spotify:artist:bad","profile":{"name":"Bad"}},
+					{"uri":"spotify:artist:6ldkZSWt8TAnVCvFaT444G","profile":{"name":"ВУЛЬФ"},"visuals":{"avatarImage":null}}]}}}}}`
 		case op == opArtist:
 			return `{"data":{"artistUnion":{"__typename":"NotFound"}}}`
 		case op == opArtists && vars["searchTerm"] == "dekma":
@@ -146,7 +150,11 @@ func TestArtist_FromWebPlayerQuery(t *testing.T) {
 			t.Fatal(err)
 		}
 		if a.ID != dekma || a.Name != "dekma" || a.Followers != 27962 || a.MonthlyListeners != 20477 ||
-			!slices.Equal(a.Releases, []string{"RED LEATHER SKIN", "1000", "MIR"}) {
+			!slices.Equal(a.Releases, []string{"RED LEATHER SKIN", "1000", "MIR"}) ||
+			!slices.Equal(a.Related, []Related{
+				{ID: takizava, Name: "takizava", AvatarURL: "https://i.scdn.co/image/ab6761610000e5eb03c0d3f733825f91893bf2b5"},
+				{ID: "6ldkZSWt8TAnVCvFaT444G", Name: "ВУЛЬФ"},
+			}) {
 			t.Fatalf("artist = %+v", a)
 		}
 	}

@@ -258,12 +258,6 @@ func (s *Server) handleDiscoverTrack(w http.ResponseWriter, r *http.Request) {
 
 const relatedTTL = 12 * time.Hour
 
-func (s *Server) relatedArtists(id string) ([]deezer.Artist, error) {
-	return storedCached(s, "related:"+id, relatedTTL, func() ([]deezer.Artist, error) {
-		return s.Deezer.GetArtistRelated(id, 20)
-	})
-}
-
 func (s *Server) handleDiscoverRelated(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if isLocalID(id) {

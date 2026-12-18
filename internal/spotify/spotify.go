@@ -108,6 +108,13 @@ type Artist struct {
 	Releases         []string
 	AvatarURL        string
 	Biography        string
+	Related          []Related
+}
+
+type Related struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar,omitempty"`
 }
 
 type Ref struct {
@@ -401,15 +408,19 @@ type artistEntity struct {
 			Text string `json:"text"`
 		} `json:"biography"`
 	} `json:"profile"`
-	Visuals struct {
-		AvatarImage struct {
-			Sources []struct {
-				URL   string `json:"url"`
-				Width int    `json:"width"`
-			} `json:"sources"`
-		} `json:"avatarImage"`
-	} `json:"visuals"`
-	Stats       *artistStats `json:"stats"`
+	Visuals        visuals      `json:"visuals"`
+	Stats          *artistStats `json:"stats"`
+	RelatedContent struct {
+		RelatedArtists struct {
+			Items []struct {
+				URI     string `json:"uri"`
+				Profile struct {
+					Name string `json:"name"`
+				} `json:"profile"`
+				Visuals visuals `json:"visuals"`
+			} `json:"items"`
+		} `json:"relatedArtists"`
+	} `json:"relatedContent"`
 	Discography struct {
 		Albums                releaseGroup `json:"albums"`
 		Singles               releaseGroup `json:"singles"`
@@ -420,9 +431,18 @@ type artistEntity struct {
 
 var avatarPattern = regexp.MustCompile(`^https://i\.scdn\.co/image/ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
 
-func (e *artistEntity) avatar() string {
+type visuals struct {
+	AvatarImage struct {
+		Sources []struct {
+			URL   string `json:"url"`
+			Width int    `json:"width"`
+		} `json:"sources"`
+	} `json:"avatarImage"`
+}
+
+func (v visuals) avatar() string {
 	best, width := "", 0
-	for _, s := range e.Visuals.AvatarImage.Sources {
+	for _, s := range v.AvatarImage.Sources {
 		if avatarPattern.MatchString(s.URL) && s.Width > width {
 			best, width = s.URL, s.Width
 		}
@@ -441,11 +461,17 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 	}
 	d := e.Discography
 	a := &Artist{
-		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.avatar(),
+		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.Visuals.avatar(),
 		Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names()),
 	}
 	if e.Stats != nil {
 		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners
+	}
+	for _, r := range e.RelatedContent.RelatedArtists.Items {
+		rid := strings.TrimPrefix(r.URI, "spotify:artist:")
+		if ValidID(rid) && rid != id && r.Profile.Name != "" {
+			a.Related = append(a.Related, Related{ID: rid, Name: r.Profile.Name, AvatarURL: r.Visuals.avatar()})
+		}
 	}
 	return a, nil
 }

@@ -71,7 +71,15 @@ artist when the numbers are a day old.
 Without a match the page shows Deezer fans, as before. A matched artist
 shows the picture they chose on Spotify (through `/api/img/spotify/`, like
 Deezer's images) instead of Deezer's, which is often an album cover, and
-Spotify's bio when Deezer has none; a picture or bio an admin set still wins. An admin can paste the
+Spotify's bio when Deezer has none; a picture or bio an admin set still wins.
+
+Related artists come from Spotify first (up to 20), then Deezer's fill the
+list; this feeds the artist page, "You might like" on Home and Subsonic apps.
+Each Spotify artist is found on Deezer in the background once
+(`spotify_deezer`): an artist kaikku already matched, or a Deezer artist with
+the same name whose songs Spotify credits to that artist. A namesake whose
+songs belong to someone else is skipped; a sole namesake Spotify can't
+confirm either way is taken. Misses are tried again after 30 days. An admin can paste the
 right Spotify link in the artist editor, or clear it, and that stays.
 
 ## Downloads

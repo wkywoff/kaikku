@@ -172,7 +172,7 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			    SET spotify_id = CASE WHEN matched_by = $2 THEN spotify_id END,
 			        stats_at = CASE WHEN matched_by = $2 THEN now() END,
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
-			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', matched_at = now()
+			        followers = NULL, monthly_listeners = NULL, avatar_url = '', biography = '', related = '[]', matched_at = now()
 			  WHERE deezer_id = $1`, id, spotifyByHand)
 		return err
 	}
@@ -180,8 +180,8 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		return err
 	}
 	_, err = s.DB.Exec(
-		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, stats_at = now()
-		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography)
+		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, biography = $6, related = $7, stats_at = now()
+		  WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a))
 	return err
 }
 
@@ -357,6 +357,7 @@ func (s *Server) StartSpotify(ctx context.Context) {
 			case <-t.C:
 			}
 			safe.Run("spotify", func() { s.spotifyForListenedArtists(ctx) })
+			safe.Run("spotify related", func() { s.resolveRelatedArtists(ctx) })
 			t.Reset(spotifyEvery)
 		}
 	}()
@@ -515,12 +516,12 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 		avatar, bio = a.AvatarURL, a.Biography
 	}
 	_, err := s.DB.Exec(
-		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, biography, related)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
-		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners,
-		        stats_at = EXCLUDED.stats_at, avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio)
+		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
+		        avatar_url = EXCLUDED.avatar_url, biography = EXCLUDED.biography, related = EXCLUDED.related, matched_at = now()`,
+		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, bio, relatedJSON(a))
 	return err
 }
 
@@ -535,4 +536,15 @@ func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Reques
 	}
 	s.loadSpotifySoon(id)
 	s.writeSpotifyLink(w, r, id)
+}
+
+func relatedJSON(a *spotify.Artist) string {
+	if a == nil || len(a.Related) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(a.Related)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
