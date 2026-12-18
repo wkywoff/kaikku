@@ -5,7 +5,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM golang:1.27-trixie AS backend
+FROM golang:1.27.5-trixie AS backend
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
