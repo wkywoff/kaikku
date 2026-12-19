@@ -282,8 +282,6 @@ func TestUploadTrackAudio(t *testing.T) {
 			t.Fatalf("upload: %d %s, want %d", rec.Code, rec.Body.String(), want)
 		}
 	}
-	upload(wavTone(), http.StatusConflict)
-
 	var artistID, albumID string
 	db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Test Artist', '1') RETURNING id`).Scan(&artistID)
 	db.QueryRow(`INSERT INTO albums (artist_id, title, deezer_id) VALUES ($1, 'Test Album', '9') RETURNING id`, artistID).Scan(&albumID)
@@ -353,5 +351,23 @@ func TestUploadTrackAudio_OutlivesServerTimeouts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("upload: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestUploadTrackAudio_TrackNeverDownloaded(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	if rec := adminRequest(router, "PUT", "/api/tracks/deezer/12345/audio", token, wavTone(), "audio/wav"); rec.Code != http.StatusOK {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	var pinned bool
+	var status string
+	db.QueryRow(`SELECT audio_pinned FROM tracks WHERE deezer_id = '12345'`).Scan(&pinned)
+	db.QueryRow(`SELECT status FROM ingest_jobs WHERE source_ref = 'deezer:12345'`).Scan(&status)
+	if !pinned || status != "done" {
+		t.Fatalf("after uploading a song never downloaded: pinned %v, job %q", pinned, status)
 	}
 }

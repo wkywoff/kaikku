@@ -463,15 +463,13 @@
             {$t('edit.redownload')}
           </button>
         {/if}
-        {#if item.library_id || item.missing}
-          <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={() => audioInput.click()}>
-            {#if toolBusy === 'upload'}<LoaderCircle class="spin" size={16} />{:else}<FileMusic size={16} />{/if}
-            {#if uploadPct === null}{$t('edit.uploadAudio')}
-            {:else if uploadPct < 1}{$t('edit.uploading', { pct: Math.floor(uploadPct * 100) })}
-            {:else}{$t('edit.preparing')}{/if}
-          </button>
-          <input bind:this={audioInput} type="file" accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg,.opus,.aac,.alac,.aiff" hidden on:change={uploadAudio} />
-        {/if}
+        <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={() => audioInput.click()}>
+          {#if toolBusy === 'upload'}<LoaderCircle class="spin" size={16} />{:else}<FileMusic size={16} />{/if}
+          {#if uploadPct === null}{$t('edit.uploadAudio')}
+          {:else if uploadPct < 1}{$t('edit.uploading', { pct: Math.floor(uploadPct * 100) })}
+          {:else}{$t('edit.preparing')}{/if}
+        </button>
+        <input bind:this={audioInput} type="file" accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg,.opus,.aac,.alac,.aiff" hidden on:change={uploadAudio} />
         <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={refreshLyrics}>
           {#if toolBusy === 'lyrics'}<LoaderCircle class="spin" size={16} />{:else}<MicVocal size={16} />{/if}
           {$t('edit.refreshLyrics')}

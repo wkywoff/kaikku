@@ -284,8 +284,8 @@ func (s *Server) handleUploadTrackAudio(w http.ResponseWriter, r *http.Request) 
 	var oldKey string
 	missing := false
 	if err := s.DB.QueryRow(`SELECT storage_key FROM tracks WHERE deezer_id = $1`, dz).Scan(&oldKey); err == sql.ErrNoRows {
-		if missing = s.trackMissing(dz); !missing {
-			writeError(w, http.StatusConflict, "the track is not in the library yet")
+		missing = true
+		if !s.trackMissing(dz) && !s.waitForUpload(w, r, dz) {
 			return
 		}
 	} else if err != nil {
@@ -355,6 +355,26 @@ func (s *Server) handleUploadTrackAudio(w http.ResponseWriter, r *http.Request) 
 	log.Printf("track %s: audio replaced by an upload (%s -> %s)", dz, oldKey, key)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "replaced", "gain_db": gainDB})
 }
+
+func (s *Server) waitForUpload(w http.ResponseWriter, r *http.Request, dz string) bool {
+	if _, err := s.enqueueTrack(currentUser(r), dz); err != nil {
+		writeDeezerError(w, "deezer track lookup failed", err)
+		return false
+	}
+	res, err := s.DB.Exec(`UPDATE ingest_jobs SET status = 'failed', error = $2 WHERE source_ref = $1 AND status = 'pending'`,
+		"deezer:"+dz, uploadPending)
+	if err != nil {
+		serverError(w, r, "query failed", err)
+		return false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeError(w, http.StatusConflict, "the track is being downloaded, try again in a minute")
+		return false
+	}
+	return true
+}
+
+const uploadPending = "waiting for an uploaded file"
 
 func (s *Server) saveMissingTrack(w http.ResponseWriter, r *http.Request, dz, key string, lufs, gainDB float64) {
 	job, err := ingest.LoadJob(s.DB, "deezer:"+dz)
