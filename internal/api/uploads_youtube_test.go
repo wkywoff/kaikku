@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"kaikku/internal/deezer"
 	"kaikku/internal/ytdlp"
 )
 
@@ -77,7 +78,16 @@ func TestUploads_YouTube(t *testing.T) {
 	if newKey == oldKey || !strings.HasPrefix(newKey, "uploads/") {
 		t.Fatalf("audio not replaced: %q -> %q", oldKey, newKey)
 	}
-	if strings.Join(*downloads, ",") != "aaaaaaaaaaa,ccccccccccc" {
+	var bonus struct{ Track deezer.Track }
+	json.Unmarshal(call(t, router, "POST", "/api/albums/deezer/77/tracklist/youtube", admin, `{"video":"https://www.youtube.com/watch?v=ddddddddddd","title":"Bonus Clip"}`, http.StatusCreated), &bonus)
+	if !isLocalID(bonus.Track.ID) || bonus.Track.Title != "Bonus Clip" || bonus.Track.AlbumID != "77" {
+		t.Fatalf("bonus track = %+v", bonus.Track)
+	}
+	if got := trackIDs(albumTracklist(t, router, admin)); !strings.HasSuffix(got, " "+bonus.Track.ID+" ") {
+		t.Errorf("tracklist: %s, want the video last", got)
+	}
+
+	if strings.Join(*downloads, ",") != "aaaaaaaaaaa,ccccccccccc,ddddddddddd" {
 		t.Errorf("downloads = %v", *downloads)
 	}
 	if left, _ := filepath.Glob(filepath.Join(srv.StorageDir, ".*")); len(left) != 0 {

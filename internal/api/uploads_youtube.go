@@ -121,6 +121,20 @@ func readYouTubeRequest(w http.ResponseWriter, r *http.Request) (youtubeRequest,
 	return req, id, true
 }
 
+func youtubeTitle(asked string, a receivedAudio) string {
+	title := strings.TrimSpace(asked)
+	if title == "" {
+		title = a.info.Tags.Title
+	}
+	if title == "" {
+		title = youtubeFallback
+	}
+	if tooLong(title) {
+		title = string([]rune(title)[:maxTitle])
+	}
+	return title
+}
+
 func (s *Server) handleAddReleaseYouTube(w http.ResponseWriter, r *http.Request) {
 	rel, ok := s.releaseFor(w, r)
 	if !ok {
@@ -136,16 +150,7 @@ func (s *Server) handleAddReleaseYouTube(w http.ResponseWriter, r *http.Request)
 	}
 	defer os.Remove(a.src)
 	defer releaseAudioSlot()
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = a.info.Tags.Title
-	}
-	if title == "" {
-		title = youtubeFallback
-	}
-	if tooLong(title) {
-		title = string([]rune(title)[:maxTitle])
-	}
+	title := youtubeTitle(req.Title, a)
 	trackID, disc, err := s.insertOwnTrack(rel, title, a)
 	if err != nil {
 		s.removeStorageFiles(a.key)

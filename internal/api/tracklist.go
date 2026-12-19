@@ -247,8 +247,42 @@ func (s *Server) handleAddAlbumAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(a.src)
 	defer releaseAudioSlot()
+	s.addBonusTrack(w, r, album, libraryID, uploadedTitle(r, a), a)
+}
+
+func (s *Server) handleAddAlbumYouTube(w http.ResponseWriter, r *http.Request) {
+	dz := r.PathValue("id")
+	if !validDeezerID(dz) {
+		writeError(w, http.StatusBadRequest, "numeric deezer id is required")
+		return
+	}
+	req, videoID, ok := readYouTubeRequest(w, r)
+	if !ok {
+		return
+	}
+	libraryID, err := s.claimAlbum(dz)
+	if err != nil {
+		writeSaveError(w, r, err)
+		return
+	}
+	album, err := s.Deezer.GetAlbum(dz)
+	if err != nil {
+		writeDeezerError(w, "deezer album lookup failed", err)
+		return
+	}
+	a, ok := s.receiveYouTube(w, r, videoID)
+	if !ok {
+		return
+	}
+	defer os.Remove(a.src)
+	defer releaseAudioSlot()
+	s.addBonusTrack(w, r, album, libraryID, youtubeTitle(req.Title, a), a)
+}
+
+func (s *Server) addBonusTrack(w http.ResponseWriter, r *http.Request, album *deezer.Album, libraryID, title string, a receivedAudio) {
+	dz := album.ID
 	rel := releaseRow{id: dz, libraryID: libraryID}
-	trackID, _, err := s.insertOwnTrack(rel, uploadedTitle(r, a), a)
+	trackID, _, err := s.insertOwnTrack(rel, title, a)
 	if err != nil {
 		s.removeStorageFiles(a.key)
 		serverError(w, r, "could not save the track", err)

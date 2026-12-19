@@ -197,6 +197,8 @@ export const api = {
   refreshAlbum: (deezerId) => request(`/albums/deezer/${enc(deezerId)}/refresh`, { method: 'POST' }),
   redownloadTrack: (deezerId) => request(`/tracks/deezer/${enc(deezerId)}/redownload`, { method: 'POST' }),
   addAlbumAudio: (albumDeezerId, file, opts) => sendFile('POST', `/albums/deezer/${enc(albumDeezerId)}/tracklist/audio?name=${enc(file.name)}`, file, opts),
+  addAlbumYouTube: (albumDeezerId, video, opts = {}) =>
+    request(`/albums/deezer/${enc(albumDeezerId)}/tracklist/youtube`, { method: 'POST', body: { video: video.id, title: video.title }, signal: opts.signal }),
   replaceAlbumTrack: (albumDeezerId, track, withId) =>
     request(`/albums/deezer/${enc(albumDeezerId)}/tracklist/replace`, { method: 'POST', body: { track, with: withId } }),
   missing: () => request('/admin/missing'),

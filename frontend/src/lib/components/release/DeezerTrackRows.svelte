@@ -32,6 +32,8 @@
   import Replace from '@lucide/svelte/icons/replace';
   import X from '@lucide/svelte/icons/x';
   import Link2 from '@lucide/svelte/icons/link-2';
+  import SquarePlay from '@lucide/svelte/icons/square-play';
+  import LinkField from '../upload/LinkField.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
@@ -49,10 +51,12 @@
   let busy = '';
   let addLink = '';
   let addError = '';
+  let youtubeLink = '';
+  let youtubeError = '';
 
   let pending = [];
   const queue = createQueue(
-    (item, onProgress, signal) => api.addAlbumAudio(albumId, item.file, { onProgress, signal }),
+    (item, onProgress, signal) => (item.video ? api.addAlbumYouTube(albumId, item.video, { signal }) : api.addAlbumAudio(albumId, item.file, { onProgress, signal })),
     syncQueue,
   );
   onDestroy(() => queue.stop());
@@ -71,6 +75,21 @@
   function addFiles(files) {
     const ok = files.filter((file) => file.size <= MAX_AUDIO_BYTES || (toast($t('upload.tooBig', { name: file.name }), 'error'), false));
     if (ok.length) queue.add(ok);
+  }
+
+  async function addYouTube() {
+    youtubeError = '';
+    busy = 'youtube';
+    try {
+      const { videos } = await api.youtubeListing(youtubeLink.trim());
+      if (!videos.length) return (youtubeError = $t('upload.youtubeEmpty'));
+      queue.addVideos(videos);
+      youtubeLink = '';
+    } catch (e) {
+      youtubeError = e.message;
+    } finally {
+      busy = '';
+    }
   }
 
   function dismiss(item) {
@@ -235,7 +254,7 @@
         <span class="handle"></span>
         <span class="n"></span>
         <div class="main">
-          <span class="title">{item.file.name}</span>
+          <span class="title">{item.file?.name ?? item.video.title}</span>
           {#if item.state === 'error'}
             <span class="status err"><CircleAlert size={14} /> {item.error || $t('upload.failed')}</span>
           {:else}
@@ -268,18 +287,10 @@
   <AudioDrop hint={$t('edit.bonusAudioHint')} on:files={(e) => addFiles(e.detail)} on:rejected={() => toast($t('upload.notAudio'), 'error')} />
 </div>
 
-<div class="field add">
-  <label class="label sub" for="add-track"><Link2 size={16} /> {$t('edit.addTrack')}</label>
-  <div class="link-row">
-    <input class="input" id="add-track" type="text" bind:value={addLink} placeholder={$t('edit.trackLink')}
-      on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), add())} />
-    <button type="button" class="pill outline lg" disabled={!addLink.trim() || !!busy} on:click={add}>
-      {#if busy === 'add'}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.add')}
-    </button>
-  </div>
-  {#if addError}<p class="error-text">{addError}</p>{/if}
-  <small>{$t('edit.addTrackHint')}</small>
-</div>
+<LinkField id="add-track" icon={Link2} label={$t('upload.addExisting')} hint={$t('upload.addExistingHint')} placeholder={$t('edit.trackLink')}
+  bind:value={addLink} error={addError} busy={busy === 'add'} on:submit={add} />
+<LinkField id="add-youtube" icon={SquarePlay} label={$t('upload.fromYouTube')} hint={$t('upload.fromYouTubeHint')} placeholder={$t('upload.youtubePlaceholder')} url
+  bind:value={youtubeLink} error={youtubeError} busy={busy === 'youtube'} on:submit={addYouTube} />
 
 <style>
   .rows {
@@ -417,11 +428,6 @@
   }
   .upload {
     margin: 16px 0 20px;
-  }
-  .add {
-    margin-top: 0;
-    padding-top: 20px;
-    border-top: 1px solid var(--border);
   }
   .error-text {
     margin: 0;

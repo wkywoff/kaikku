@@ -25,6 +25,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Link2 from '@lucide/svelte/icons/link-2';
   import SquarePlay from '@lucide/svelte/icons/square-play';
+  import LinkField from '../upload/LinkField.svelte';
 
   export let id;
 
@@ -485,30 +486,10 @@
       on:replace={(e) => replaceAudio(e.detail)}
       on:replaceYouTube={(e) => replaceFromYouTube(e.detail)}
     />
-    <div class="field existing">
-      <label class="label sub" for="existing-track"><Link2 size={16} /> {$t('upload.addExisting')}</label>
-      <div class="link-row">
-        <input class="input" id="existing-track" type="text" bind:value={trackLink} placeholder={$t('edit.trackLink')}
-          on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), addExisting())} />
-        <button type="button" class="pill outline lg" disabled={!trackLink.trim() || trackLinkBusy} on:click={addExisting}>
-          {#if trackLinkBusy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.add')}
-        </button>
-      </div>
-      {#if trackLinkError}<p class="error-text">{trackLinkError}</p>{/if}
-      <small>{$t('upload.addExistingHint')}</small>
-    </div>
-    <div class="field existing">
-      <label class="label sub" for="youtube-link"><SquarePlay size={16} /> {$t('upload.fromYouTube')}</label>
-      <div class="link-row">
-        <input class="input" id="youtube-link" type="url" inputmode="url" bind:value={youtubeLink} placeholder={$t('upload.youtubePlaceholder')}
-          on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), addYouTube())} />
-        <button type="button" class="pill outline lg" disabled={!youtubeLink.trim() || youtubeBusy} on:click={addYouTube}>
-          {#if youtubeBusy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.add')}
-        </button>
-      </div>
-      {#if youtubeError}<p class="error-text">{youtubeError}</p>{/if}
-      <small>{$t('upload.fromYouTubeHint')}</small>
-    </div>
+    <LinkField id="existing-track" icon={Link2} label={$t('upload.addExisting')} hint={$t('upload.addExistingHint')} placeholder={$t('edit.trackLink')}
+      bind:value={trackLink} error={trackLinkError} busy={trackLinkBusy} on:submit={addExisting} />
+    <LinkField id="youtube-link" icon={SquarePlay} label={$t('upload.fromYouTube')} hint={$t('upload.fromYouTubeHint')} placeholder={$t('upload.youtubePlaceholder')} url
+      bind:value={youtubeLink} error={youtubeError} busy={youtubeBusy} on:submit={addYouTube} />
   </section>
 
   <VersionField bind:versionOf selfId={id} hint={$t('upload.versionHint')} />
@@ -536,10 +517,3 @@
     </div>
   </svelte:fragment>
 </EditShell>
-
-<style>
-  .existing {
-    padding-top: 20px;
-    border-top: 1px solid var(--border);
-  }
-</style>
