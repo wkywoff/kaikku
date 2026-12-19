@@ -1,22 +1,33 @@
 const STORAGE_KEY = 'kaikku_tracklist_columns';
 
-export const RESIZABLE = ['artist', 'album', 'plays'];
 export const MIN_COLUMN = 64;
-export const MAX_COLUMN = 640;
+export const MIN_TITLE = 120;
 
-export const clampColumn = (px) => Math.round(Math.min(MAX_COLUMN, Math.max(MIN_COLUMN, px)));
-
-export function layoutKey({ compact, album, plays }) {
-  return [compact ? 'compact' : 'list', album && 'album', plays && 'plays'].filter(Boolean).join('+');
+export function layoutKey({ compact, album, added, plays }) {
+  return [compact ? 'compact' : 'list', album && 'album', added && 'added', plays && 'plays'].filter(Boolean).join('+');
 }
 
-export function shownColumns({ compact, album, plays }) {
-  return RESIZABLE.filter((c) => (c === 'artist' ? compact : c === 'album' ? album : plays));
+export function shownColumns({ compact, album, added, plays }) {
+  return ['title', compact && 'artist', album && 'album', added && 'added', plays && 'plays'].filter(Boolean);
 }
 
-export function userCols(columns, widths) {
-  if (!columns.length || !columns.every((c) => widths?.[c] > 0)) return '';
-  return ['40px', 'minmax(0, 1fr)', ...columns.map((c) => `${clampColumn(widths[c])}px`), '32px', '48px', '32px'].join(' ');
+export function userCols(columns, shares) {
+  if (columns.length < 2 || !columns.every((c) => shares?.[c] > 0)) return '';
+  return ['40px', ...columns.map((c) => `minmax(0, ${+shares[c].toFixed(4)}fr)`), '32px', '48px', '32px'].join(' ');
+}
+
+const minOf = (column) => (column === 'title' ? MIN_TITLE : MIN_COLUMN);
+
+export function moveBorder(columns, startPx, index, delta) {
+  const px = { ...startPx };
+  const left = columns[index - 1];
+  const right = columns[index];
+  const pair = px[left] + px[right];
+  const leftPx = Math.min(pair - minOf(right), Math.max(minOf(left), px[left] + delta));
+  px[left] = leftPx;
+  px[right] = pair - leftPx;
+  const total = columns.reduce((sum, c) => sum + px[c], 0);
+  return Object.fromEntries(columns.map((c) => [c, px[c] / total]));
 }
 
 function readAll(storage) {
