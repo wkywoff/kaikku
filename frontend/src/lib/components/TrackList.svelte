@@ -11,6 +11,7 @@
   import { openMenu } from '../stores/contextMenu.js';
   import { trackMenuItems, trackMenuHeader } from '../trackMenu.js';
   import { fullNumber, shortDate } from '../format.js';
+  import { clampColumn, layoutKey, loadWidths, saveWidths, shownColumns, userCols } from '../trackColumns.js';
   import ArtistLinks from './ArtistLinks.svelte';
   import { createEventDispatcher, tick, onDestroy } from 'svelte';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -27,6 +28,47 @@
   export let showAlbum = false;
   export let showAdded = false;
   export let showPlays = false;
+
+  $: layout = { compact, album: showAlbum, plays: showPlays };
+  $: columnsKey = layoutKey(layout);
+  $: resizable = header && !showAdded ? shownColumns(layout) : [];
+  let widths = null;
+  let widthsFor = '';
+  $: if (columnsKey !== widthsFor) {
+    widthsFor = columnsKey;
+    widths = loadWidths(columnsKey);
+  }
+  $: customCols = resizable.length ? userCols(resizable, widths) : '';
+
+  let resizing = null;
+
+  function startResize(e, column) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const head = e.currentTarget.closest('.head');
+    const current = {};
+    for (const c of resizable) current[c] = head.querySelector(`.c-${c}`)?.getBoundingClientRect().width || 120;
+    resizing = { column, x: e.clientX, start: current[column] };
+    widths = { ...current, ...(widths || {}) };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+
+  function moveResize(e) {
+    if (!resizing) return;
+    widths = { ...widths, [resizing.column]: clampColumn(resizing.start - (e.clientX - resizing.x)) };
+  }
+
+  function endResize() {
+    if (!resizing) return;
+    resizing = null;
+    saveWidths(columnsKey, widths);
+  }
+
+  function resetColumns() {
+    widths = null;
+    saveWidths(columnsKey, null);
+  }
   export let numbered = true;
   export let header = true;
   export let view = null;
@@ -188,15 +230,28 @@
 
 <svelte:window on:pointerdown={onWindowPointer} />
 
-<div class="tracklist" class:compact class:with-album={showAlbum} class:with-added={showAdded} class:with-plays={showPlays} class:reorderable class:dragging={drag?.active} class:album-numbers={numbered && !showCover} bind:this={listEl}>
+<div
+  class="tracklist"
+  class:compact
+  class:with-album={showAlbum}
+  class:with-added={showAdded}
+  class:with-plays={showPlays}
+  class:custom-cols={!!customCols}
+  class:resizing={!!resizing}
+  class:reorderable
+  class:dragging={drag?.active}
+  class:album-numbers={numbered && !showCover}
+  style:--user-cols={customCols || null}
+  bind:this={listEl}
+>
   {#if header}
     <div class="head">
       <span class="c-num">{numbered ? '#' : ''}</span>
       <span>{$t('tracks.title')}</span>
-      {#if compact}<span class="c-artist">{$t('tracks.artist')}</span>{/if}
-      {#if showAlbum}<span class="c-album">{$t('tracks.album')}</span>{/if}
+      {#if compact}<span class="c-artist">{#if resizable.includes('artist')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'artist')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.artist')}</span>{/if}
+      {#if showAlbum}<span class="c-album">{#if resizable.includes('album')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'album')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.album')}</span>{/if}
       {#if showAdded}<span class="c-added">{$t('tracks.added')}</span>{/if}
-      {#if showPlays}<span class="c-plays">{$t('tracks.plays')}</span>{/if}
+      {#if showPlays}<span class="c-plays">{#if resizable.includes('plays')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'plays')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.plays')}</span>{/if}
       <span></span>
       <span class="c-dur" title={$t('tracks.duration')}><Clock3 size={16} /></span>
       <span></span>
@@ -348,7 +403,7 @@
     }
   }
   .c-plays {
-    text-align: right;
+    text-align: left;
     color: var(--text-dim);
     font-size: 14px;
     white-space: nowrap;
@@ -391,8 +446,50 @@
     font-size: 14px;
   }
   .head > span {
+    position: relative;
     font-size: inherit;
     color: inherit;
+  }
+  .col-resize {
+    display: none;
+  }
+  @media not all and (max-width: 768px) {
+    .tracklist.custom-cols.custom-cols .head,
+    .tracklist.custom-cols.custom-cols .row {
+      --cols: var(--user-cols);
+    }
+    .col-resize {
+      display: block;
+      position: absolute;
+      top: -8px;
+      bottom: -8px;
+      left: -10px;
+      width: 8px;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    .col-resize::after {
+      content: '';
+      position: absolute;
+      top: 8px;
+      bottom: 8px;
+      left: 3px;
+      width: 2px;
+      border-radius: 1px;
+      background: transparent;
+      transition: background 0.15s;
+    }
+    .head:hover .col-resize::after {
+      background: rgba(255, 255, 255, 0.15);
+    }
+    .col-resize:hover::after,
+    .resizing .col-resize::after {
+      background: rgba(255, 255, 255, 0.5);
+    }
+    .tracklist.resizing {
+      cursor: col-resize;
+      user-select: none;
+    }
   }
   .disc {
     padding: 16px 12px 8px;
