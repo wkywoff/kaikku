@@ -13,13 +13,12 @@ import (
 )
 
 const (
-	spotifyByUPC       = "upc"
-	albumBatch         = 30
-	albumPasses        = 5
-	albumISRCSearches  = 2
-	albumTrackSlackMs  = 3000
-	albumLoadingKey    = "album:"
-	spotifyAlbumTracks = 200
+	spotifyByUPC      = "upc"
+	albumBatch        = 30
+	albumPasses       = 5
+	albumISRCSearches = 2
+	albumTrackSlackMs = 3000
+	albumLoadingKey   = "album:"
 )
 
 type spotifyAlbumRow struct {
@@ -109,9 +108,12 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	tracks, err := s.Deezer.GetAlbumTracks(album, spotifyAlbumTracks)
+	tracks, arranged, err := s.albumTracks(viewer{adminMode: true}, album)
 	if err != nil {
 		return err
+	}
+	if arranged {
+		renumber(tracks, album.ID)
 	}
 	spotifyID := ""
 	if row != nil {

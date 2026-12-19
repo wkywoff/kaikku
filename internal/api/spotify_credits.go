@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"kaikku/internal/deezer"
 	"kaikku/internal/spotify"
 )
 
@@ -48,7 +49,13 @@ func (s *Server) handleTrackCredits(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "could not reach Spotify")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.linkCredits(credits))
+	var performers []deezer.ArtistRef
+	if t, err := s.Deezer.GetTrack(id); err == nil {
+		tracks := []deezer.Track{*t}
+		s.overlayFor(nil, nil, tracks)
+		performers = trackArtists(tracks[0])
+	}
+	writeJSON(w, http.StatusOK, s.linkCredits(credits, performers))
 }
 
 func (s *Server) trackCredits(ctx context.Context, id string) (*spotify.Credits, error) {
@@ -109,7 +116,14 @@ func (s *Server) spotifyTrackOf(ctx context.Context, id string) (string, error) 
 	return s.Spotify.TrackOfISRC(ctx, t.ISRC)
 }
 
-func (s *Server) linkCredits(c *spotify.Credits) creditsReply {
+func trackArtists(t deezer.Track) []deezer.ArtistRef {
+	if len(t.Contributors) > 0 {
+		return t.Contributors
+	}
+	return []deezer.ArtistRef{{ID: t.ArtistID, Name: t.Artist}}
+}
+
+func (s *Server) linkCredits(c *spotify.Credits, performers []deezer.ArtistRef) creditsReply {
 	out := creditsReply{Sources: c.Sources, People: make([]creditPerson, 0, len(c.People))}
 	var ids []string
 	for _, p := range c.People {
@@ -136,7 +150,17 @@ func (s *Server) linkCredits(c *spotify.Credits) creditsReply {
 		}
 	}
 	for _, p := range c.People {
-		out.People = append(out.People, creditPerson{Credit: p, DeezerID: deezerOf[p.Artist]})
+		person := creditPerson{Credit: p, DeezerID: deezerOf[p.Artist]}
+		for _, a := range performers {
+			if a.ID == "" || a.Name == "" {
+				continue
+			}
+			if a.ID == person.DeezerID || (person.DeezerID == "" && matchKey(a.Name) == matchKey(p.Name)) {
+				person.DeezerID, person.Name = a.ID, a.Name
+				break
+			}
+		}
+		out.People = append(out.People, person)
 	}
 	return out
 }

@@ -134,8 +134,11 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		case "searchAlbums":
 			f.albumSearches.Add(1)
 			items := ""
-			if req.Variables["searchTerm"] == "upc:5057827808383" {
+			switch req.Variables["searchTerm"] {
+			case "upc:5057827808383":
 				items = fmt.Sprintf(`{"data":{"uri":"spotify:album:%s","name":"Cold Room"}}`, spAlbum)
+			case "upc:5063287479780":
+				items = `{"data":{"uri":"spotify:album:9FixedFixedFixedFixed9","name":"Fixed"}}`
 			}
 			fmt.Fprintf(w, `{"data":{"searchV2":{"albumsV2":{"items":[%s]}}}}`, items)
 		case "queryTrackCreditsGroupedModal":
@@ -147,7 +150,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			fmt.Fprintf(w, `{"data":{"trackUnion":{"__typename":"Track","creditsTrait":{"contributors":{"items":[
 				{"name":"Test Band","role":"Main Artist","roleGroup":{"name":"Artist"},"uri":"spotify:artist:%s"},
 				{"name":"Guest","role":"Composer","roleGroup":{"name":"Composition & Lyrics"},"uri":"spotify:artist:%s"},
-				{"name":"Nobody","role":"Producer","roleGroup":{"name":"Production & Engineering"},"uri":"spotify:artist:%s"}]},
+				{"name":"Nobody","role":"Producer","roleGroup":{"name":"Production & Engineering"},"uri":"spotify:artist:%s"},
+				{"name":"Guest Star","role":"Main Artist","roleGroup":{"name":"Artist"},"uri":"spotify:artist:9DupeDupeDupeDupeDupe9"}]},
 				"sources":{"items":[{"name":"Label"}]}}}}}`, spBand, spGuest, spSmall)
 		case "getAlbum":
 			f.albumLookups.Add(1)
@@ -158,6 +162,9 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 					{"track":{"uri":"spotify:track:1","name":"Intro","playcount":"500","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":180000}}},
 					{"track":{"uri":"spotify:track:2","name":"Something Else","playcount":"5","discNumber":1,"trackNumber":2,"duration":{"totalMilliseconds":300000}}},
 					{"track":{"uri":"spotify:track:3","name":"Main Theme","playcount":"900","discNumber":1,"trackNumber":3,"duration":{"totalMilliseconds":201500}}}]}}}}`))
+			case "spotify:album:9FixedFixedFixedFixed9":
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Fixed","tracksV2":{"totalCount":1,"items":[
+					{"track":{"uri":"spotify:track:9","name":"Right Song","playcount":"77","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":150000}}}]}}}}`))
 			case "spotify:album:" + spAlbum2:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Second Album","tracksV2":{"totalCount":1,"items":[
 					{"track":{"uri":"spotify:track:4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))
@@ -273,6 +280,14 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":310,"title":"Second Album","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/310/tracks":
 			w.Write([]byte(`{"data":[{"id":311,"title":"Only","duration":121,"track_position":1,"disk_number":1,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+		case "/track/1":
+			w.Write([]byte(`{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"},"contributors":[{"id":50,"name":"Test Band"},{"id":77,"name":"GUEST STAR"}]}`))
+		case "/album/330":
+			w.Write([]byte(`{"id":330,"title":"Fixed","upc":"5063287479780","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/330/tracks":
+			w.Write([]byte(`{"data":[{"id":331,"title":"Wrong Song","duration":100,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+		case "/track/332":
+			w.Write([]byte(`{"id":332,"title":"Right Song","duration":150,"track_position":4,"disk_number":1,"album":{"id":339},"artist":{"id":50,"name":"Test Band"}}`))
 		case "/track/311":
 			w.Write([]byte(`{"id":311,"title":"Only","duration":121,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320":
@@ -787,7 +802,7 @@ func TestSpotify_TrackCredits(t *testing.T) {
 	for _, p := range c.People {
 		got = append(got, p.Name+"/"+p.Role+"/"+p.Group+"/"+p.DeezerID)
 	}
-	want := "Test Band/Main Artist/Artist/50, Guest/Composer/Composition & Lyrics/70, Nobody/Producer/Production & Engineering/"
+	want := "Test Band/Main Artist/Artist/50, Guest/Composer/Composition & Lyrics/70, Nobody/Producer/Production & Engineering/, GUEST STAR/Main Artist/Artist/77"
 	if strings.Join(got, ", ") != want || fmt.Sprint(c.Sources) != "[Label]" {
 		t.Fatalf("credits = %s %v\nwant      %s", strings.Join(got, ", "), c.Sources, want)
 	}
@@ -810,5 +825,18 @@ func TestSpotify_TrackCredits(t *testing.T) {
 	f.db.Exec(`DELETE FROM spotify_credits`)
 	if c := credits("1"); len(c.People) != 0 {
 		t.Fatalf("credits with Spotify off: %+v", c)
+	}
+}
+
+func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	var artistID string
+	f.db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Test Band', '50') RETURNING id`).Scan(&artistID)
+	if _, err := f.db.Exec(`INSERT INTO albums (artist_id, title, deezer_id, tracklist, tracklist_from) VALUES ($1, 'Fixed', '330', '{332}', '{331}')`, artistID); err != nil {
+		t.Fatal(err)
+	}
+	f.albumPage(t, "330")
+	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:77]" {
+		t.Fatalf("plays = %v, want the replacement song paired by its place", plays)
 	}
 }
