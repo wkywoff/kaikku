@@ -10,6 +10,7 @@
   export let locked = false;
   export let keepOnBackdrop = false;
   export let onSubmit = () => {};
+  export let lift = true;
 
   const dispatch = createEventDispatcher();
   const close = () => !locked && dispatch('close');
@@ -23,7 +24,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="backdrop" use:modal={dismiss} transition:fade={{ duration: 120 }} on:click|self={dismiss} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
+<div class="backdrop" use:modal={{ close: dismiss, lift }} transition:fade={{ duration: 120 }} on:click|self={dismiss} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
   <form class="dialog" style:width="min({width}px, 100%)" transition:scale={{ start: 0.96, duration: 150 }} on:submit|preventDefault={onSubmit}>
     <div class="head">
       <h2>{title}</h2>

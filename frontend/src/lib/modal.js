@@ -6,8 +6,8 @@ const open = {};
 const options = (arg) => (typeof arg === 'function' ? { close: arg } : arg || {});
 
 export function modal(node, arg) {
-  let { close: onBack, keepPlayer } = options(arg);
-  const cls = keepPlayer ? 'modal-keep-player' : 'modal-open';
+  let { close: onBack, keepPlayer, lift = true } = options(arg);
+  const cls = !lift ? 'modal-floating' : keepPlayer ? 'modal-keep-player' : 'modal-open';
   open[cls] = (open[cls] || 0) + 1;
   document.body.classList.add(cls);
   const closed = backCloses(() => onBack?.());

@@ -27,7 +27,7 @@
   $: groups = groupCredits(credits?.people);
 </script>
 
-<Dialog title={$t('credits.title')} width={460} on:close={() => dispatch('close')}>
+<Dialog title={$t('credits.title')} width={460} lift={false} on:close={() => dispatch('close')}>
   <p class="track">{track.title}</p>
   <div class="scroll">
     {#if error}
