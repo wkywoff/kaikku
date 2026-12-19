@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -40,6 +41,7 @@ type fakeSpotifyArtist struct {
 	avatar, bio, header  string
 	related              []string
 	top                  []string
+	links                string
 }
 
 const (
@@ -63,7 +65,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	t.Helper()
 	f := &fakeSpotify{}
 	artists := map[string]fakeSpotifyArtist{
-		spBand: {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, header: spBandHeader, bio: "A band from <b>Tallinn</b>.\nmail &#64;band",
+		spBand: {name: "Test Band", followers: 27962, listeners: 20477, avatar: spBandAvatar, header: spBandHeader, links: `[{"name":"INSTAGRAM","url":"https://instagram.com/testband?hl=en"}]`, bio: "A band from <b>Tallinn</b>.\nmail &#64;band",
 			related: []string{spGuest, spSlava, spSmall, spKermin, spLeft},
 			top:     []string{"0000000000000000000001", "0000000000000000000002", "0000000000000000000003", "0000000000000000000004", "0000000000000000000005"}},
 		spNamesake: {name: "Test Band"},
@@ -224,9 +226,9 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			for i, tid := range a.top {
 				top = append(top, fmt.Sprintf(`{"track":{"id":%q,"name":"Song %d","playcount":"%d","duration":{"totalMilliseconds":180000}}}`, tid, i+1, 1000-i))
 			}
-			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q}},"stats":{"followers":%d,"monthlyListeners":%d},
+			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q},"externalLinks":{"items":%s}},"stats":{"followers":%d,"monthlyListeners":%d},
 				"visuals":%s,"headerImage":%s,"discography":{"singles":{"items":[%s]},"topTracks":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
-				a.name, a.bio, a.followers, a.listeners, visuals, header, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
+				a.name, a.bio, cmp.Or(a.links, "[]"), a.followers, a.listeners, visuals, header, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -619,10 +621,16 @@ func TestSpotify_AvatarAndBio(t *testing.T) {
 	if a := f.artistPage(t, "50"); a.PictureURL != spBandAvatar || a.HeaderURL != spBandHeader {
 		t.Fatalf("picture = %q, header = %q", a.PictureURL, a.HeaderURL)
 	}
-	var bio struct{ Text, Source, URL string }
+	var bio struct {
+		Text, Source, URL string
+		Links             []spotify.Link
+	}
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/bio?lang=ru", f.token, "", http.StatusOK), &bio)
 	if bio.Source != "spotify" || bio.Text != "A band from Tallinn.\nmail @band" || bio.URL != "https://open.spotify.com/artist/"+spBand {
 		t.Fatalf("bio = %+v", bio)
+	}
+	if fmt.Sprint(bio.Links) != "[{INSTAGRAM https://instagram.com/testband}]" {
+		t.Fatalf("links = %v", bio.Links)
 	}
 
 	f.db.Exec(`INSERT INTO artist_bios (deezer_id, lang, text, source) VALUES ('50', '', 'Written by hand.', 'custom')`)

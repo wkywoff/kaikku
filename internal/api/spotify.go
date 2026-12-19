@@ -174,7 +174,7 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			    SET spotify_id = CASE WHEN matched_by = $2 THEN spotify_id END,
 			        stats_at = CASE WHEN matched_by = $2 THEN now() END,
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
-			        followers = NULL, monthly_listeners = NULL, avatar_url = '', header_url = '', biography = '', related = '[]', top = '[]',
+			        followers = NULL, monthly_listeners = NULL, avatar_url = '', header_url = '', biography = '', related = '[]', top = '[]', links = '[]',
 			        matched_at = now()
 			  WHERE deezer_id = $1`, id, spotifyByHand)
 		return err
@@ -184,9 +184,9 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 	}
 	_, err = s.DB.Exec(
 		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, header_url = $6, biography = $7, related = $8,
-		        top = $9, stats_at = now()
+		        top = $9, links = $10, stats_at = now()
 		  WHERE deezer_id = $1 AND spotify_id = $2`,
-		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, relatedJSON(a), topJSON(a))
+		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, relatedJSON(a), topJSON(a), linksJSON(a))
 	return err
 }
 
@@ -525,13 +525,13 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	}
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, header_url,
-		        biography, related, top)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		        biography, related, top, links)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
 		        avatar_url = EXCLUDED.avatar_url, header_url = EXCLUDED.header_url, biography = EXCLUDED.biography,
-		        related = EXCLUDED.related, top = EXCLUDED.top, matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, header, bio, relatedJSON(a), topJSON(a))
+		        related = EXCLUDED.related, top = EXCLUDED.top, links = EXCLUDED.links, matched_at = now()`,
+		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, header, bio, relatedJSON(a), topJSON(a), linksJSON(a))
 	return err
 }
 
@@ -546,6 +546,37 @@ func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Reques
 	}
 	s.loadSpotifySoon(id)
 	s.writeSpotifyLink(w, r, id)
+}
+
+func linksJSON(a *spotify.Artist) string {
+	if a == nil || len(a.Links) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(a.Links)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func (s *Server) spotifyLinks(id string) []spotify.Link {
+	out := []spotify.Link{}
+	if s.Spotify == nil || !validDeezerID(id) {
+		return out
+	}
+	var raw []byte
+	err := s.DB.QueryRow(`SELECT links FROM spotify_artists WHERE deezer_id = $1 AND spotify_id IS NOT NULL`, id).Scan(&raw)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("spotify links of %s: %v", id, err)
+		}
+		return out
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		log.Printf("spotify links of %s: %v", id, err)
+		return []spotify.Link{}
+	}
+	return out
 }
 
 func relatedJSON(a *spotify.Artist) string {

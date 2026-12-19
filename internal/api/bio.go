@@ -69,6 +69,7 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 		"facts":         facts,
 		"facts_pending": !known && s.MusicBrainz != nil && validDeezerID(id),
 		"followers":     s.spotifyFollowers(id),
+		"links":         s.spotifyLinks(id),
 	})
 }
 

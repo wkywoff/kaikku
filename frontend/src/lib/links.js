@@ -22,4 +22,19 @@ export const artistIdFrom = (text) => idFrom(text, 'artist');
 export const spotifyArtistUrl = (id) => `https://open.spotify.com/artist/${id}`;
 export const spotifyAlbumUrl = (id) => `https://open.spotify.com/album/${id}`;
 
+const LINK_NAMES = {
+  INSTAGRAM: 'Instagram',
+  FACEBOOK: 'Facebook',
+  TWITTER: 'X',
+  WIKIPEDIA: 'Wikipedia',
+  YOUTUBE: 'YouTube',
+  TIKTOK: 'TikTok',
+  SOUNDCLOUD: 'SoundCloud',
+};
+
+export function linkName(name) {
+  const key = String(name || '').toUpperCase();
+  return LINK_NAMES[key] || key.charAt(0) + key.slice(1).toLowerCase();
+}
+
 export const isShortDeezerLink = (text) => /link\.deezer\.com|deezer\.page\.link/.test(text);

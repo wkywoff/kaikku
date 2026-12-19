@@ -138,6 +138,23 @@ type Artist struct {
 	Biography        string
 	Related          []Related
 	Top              []Track
+	Links            []Link
+}
+
+type Link struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+const maxLinks = 8
+
+func cleanLink(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return "", false
+	}
+	u.Scheme, u.RawQuery, u.Fragment = "https", "", ""
+	return u.String(), true
 }
 
 type Track struct {
@@ -474,6 +491,9 @@ type artistEntity struct {
 		Biography struct {
 			Text string `json:"text"`
 		} `json:"biography"`
+		ExternalLinks struct {
+			Items []Link `json:"items"`
+		} `json:"externalLinks"`
 	} `json:"profile"`
 	Visuals     visuals `json:"visuals"`
 	HeaderImage struct {
@@ -572,6 +592,12 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 		rid := strings.TrimPrefix(r.URI, "spotify:artist:")
 		if ValidID(rid) && rid != id && r.Profile.Name != "" {
 			a.Related = append(a.Related, Related{ID: rid, Name: r.Profile.Name, AvatarURL: r.Visuals.avatar()})
+		}
+	}
+	for _, l := range e.Profile.ExternalLinks.Items {
+		name := strings.ToUpper(strings.TrimSpace(l.Name))
+		if link, ok := cleanLink(l.URL); ok && name != "" && len(a.Links) < maxLinks {
+			a.Links = append(a.Links, Link{Name: name, URL: link})
 		}
 	}
 	for _, it := range d.TopTracks.Items {

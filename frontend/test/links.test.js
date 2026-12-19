@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackIdFrom, albumIdFrom, artistIdFrom, isLocalId, spotifyArtistUrl } from '../src/lib/links.js';
+import { trackIdFrom, albumIdFrom, artistIdFrom, isLocalId, spotifyArtistUrl, linkName } from '../src/lib/links.js';
 
 test('trackIdFrom: Deezer and kaikku links, a bare ID', () => {
   assert.equal(trackIdFrom(' 491201822 '), '491201822');
@@ -27,4 +27,11 @@ test('own uploads: k-IDs in links and bare', () => {
 
 test('spotify artist links', () => {
   assert.equal(spotifyArtistUrl('4Kdoc0XdqBQaa3vgHj7mX9'), 'https://open.spotify.com/artist/4Kdoc0XdqBQaa3vgHj7mX9');
+});
+
+test('linkName spells the sites artists link to', () => {
+  assert.equal(linkName('INSTAGRAM'), 'Instagram');
+  assert.equal(linkName('TWITTER'), 'X');
+  assert.equal(linkName('BANDCAMP'), 'Bandcamp');
+  assert.equal(linkName(''), '');
 });

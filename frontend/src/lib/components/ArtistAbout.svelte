@@ -15,6 +15,8 @@
   import { tagSlug } from '../mixes.js';
   import { factLabels } from '../artistFacts.js';
   import { followersLabel } from '../format.js';
+  import { linkName } from '../links.js';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
 
   export let artistId;
 
@@ -44,7 +46,7 @@
       const b = await api.artistBio(id, l);
       bioCache.set(key, b);
       if (my !== seq) return;
-      bio = again ? { ...bio, facts: b.facts, facts_pending: b.facts_pending, tags: b.tags, tags_custom: b.tags_custom, followers: b.followers } : b;
+      bio = again ? { ...bio, facts: b.facts, facts_pending: b.facts_pending, tags: b.tags, tags_custom: b.tags_custom, followers: b.followers, links: b.links } : b;
       if (b.facts_pending && !again) retry = setTimeout(() => load(id, l, true), FACTS_RETRY_MS);
     } catch {
     }
@@ -145,7 +147,7 @@
         </div>
       </form>
     {:else}
-      {#if bio.text || bio.tags?.length || editingTags || facts.length}
+      {#if bio.text || bio.tags?.length || editingTags || facts.length || bio.links?.length}
         <div class="card">
           {#if bio.text}
             <p class="text" class:clamped={long && !expanded}>{bio.text}</p>
@@ -157,6 +159,13 @@
             <ul class="tags facts" class:alone={!bio.text} aria-label={$t('artist.facts')}>
               {#each facts as fact}
                 <li><span class="chip"><svelte:component this={factIcons[fact.icon]} size={13} aria-hidden="true" />{fact.text}</span></li>
+              {/each}
+            </ul>
+          {/if}
+          {#if bio.links?.length}
+            <ul class="tags links" class:alone={!bio.text && !facts.length} aria-label={$t('artist.links')}>
+              {#each bio.links as l}
+                <li><a class="chip" href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} aria-hidden="true" />{linkName(l.name)}</a></li>
               {/each}
             </ul>
           {/if}
@@ -248,8 +257,19 @@
   .tags.alone {
     margin-top: 0;
   }
-  .facts + .tags {
+  .facts + .tags,
+  .links + .tags {
     margin-top: 8px;
+  }
+  .links .chip {
+    gap: 5px;
+    padding-left: 8px;
+  }
+  @media (hover: hover) {
+    .links a.chip:hover {
+      background: var(--bg-hover);
+      color: var(--text);
+    }
   }
   .facts .chip {
     gap: 5px;
