@@ -8,17 +8,17 @@
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
   import { trackIdFrom, isShortDeezerLink } from '../../links.js';
-  import { AUDIO_ACCEPT, MAX_AUDIO_BYTES, createQueue, discsOf, rowFromCatalog, isLinked } from '../../uploads.js';
+  import { MAX_AUDIO_BYTES, createQueue, discsOf, rowFromCatalog, isLinked } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
   import AudioDrop from './AudioDrop.svelte';
   import LinkField from './LinkField.svelte';
+  import SoundBlock from '../SoundBlock.svelte';
   import AlignJustify from '@lucide/svelte/icons/align-justify';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import UsersRound from '@lucide/svelte/icons/users-round';
-  import FileAudio from '@lucide/svelte/icons/file-audio';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import X from '@lucide/svelte/icons/x';
@@ -41,8 +41,6 @@
   export let uploading = false;
 
   const dispatch = createEventDispatcher();
-  let replaceInput;
-  let replaceRow = null;
   let replacing = null;
   let swapLink = '';
   let swapError = '';
@@ -177,30 +175,32 @@
     dispatch('remove', row);
   }
 
-  async function withBusy(row, work) {
-    row.busy = true;
+  async function withBusy(row, as, work) {
+    row.busy = as;
     rows = rows;
     try {
       const res = await work();
       row.durationMs = res.duration_ms;
       toast($t('upload.replaced'));
       clearPageCaches();
+      return true;
     } catch (e) {
-      toast(e.message, 'error');
+      toast(e.status === 413 ? $t('edit.audioTooBig') : e.message, 'error');
+      return false;
     } finally {
-      row.busy = false;
+      row.busy = '';
+      row.soundPct = null;
       rows = rows;
     }
   }
 
   function replaceAudio(row, file) {
-    if (file.size > MAX_AUDIO_BYTES) return toast($t('upload.tooBig', { name: file.name }), 'error');
-    withBusy(row, () => api.replaceTrackAudio(row.id, file));
+    row.soundPct = 0;
+    withBusy(row, 'file', () => api.replaceTrackAudio(row.id, file, { onProgress: (p) => ((row.soundPct = p), (rows = rows)) }));
   }
 
-  function replaceFromYouTube(row) {
-    const link = row.youtube?.trim();
-    if (link) withBusy(row, () => api.replaceTrackYouTube(row.id, link));
+  async function replaceFromYouTube(row, link) {
+    if (await withBusy(row, 'video', () => api.replaceTrackYouTube(row.id, link))) row.youtube = '';
   }
 
   $: songCount = rows.filter((r) => !r.sep).length;
@@ -212,7 +212,6 @@
       items.push({ label: $t('edit.replaceTrack'), icon: Replace, onClick: () => startSwap(row) });
     } else if (row.id) {
       items.push({ label: $t('upload.trackDetails'), icon: UsersRound, onClick: () => toggleDetails(row) });
-      items.push({ label: $t('upload.replaceAudio'), icon: FileAudio, onClick: () => ((replaceRow = row), replaceInput.click()) });
     }
     if (!keepOne || songCount > 1 || !row.id) {
       items.push(
@@ -306,18 +305,6 @@
     move(i, i + dir);
   }
 </script>
-
-<input
-  bind:this={replaceInput}
-  type="file"
-  accept={AUDIO_ACCEPT}
-  hidden
-  on:change={(e) => {
-    const f = e.currentTarget.files[0];
-    e.currentTarget.value = '';
-    if (f && replaceRow) replaceAudio(replaceRow, f);
-  }}
-/>
 
 {#if rows.length}
   {#if hasDiscs}<div class="disc-head"><Disc3 size={16} /> {$t('tracks.disc', { n: 1 })}</div>{/if}
@@ -447,15 +434,16 @@
                 <textarea class="input" rows="6" maxlength="60000" bind:value={row.lyrics} on:input={() => dispatch('change')}></textarea>
               {/if}
             </label>
-            <div class="youtube">
-              <span>{$t('upload.replaceFromYouTube')}<small>{$t('upload.replaceFromYouTubeHint')}</small></span>
-              <div class="link-row">
-                <input class="input" type="url" inputmode="url" bind:value={row.youtube} placeholder={$t('upload.youtubeVideoPlaceholder')} aria-label={$t('upload.replaceFromYouTube')} />
-                <button type="button" class="pill outline lg" disabled={!row.youtube?.trim() || row.busy} on:click={() => replaceFromYouTube(row)}>
-                  {#if row.busy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.replaceShort')}
-                </button>
-              </div>
-            </div>
+            <SoundBlock
+              kind="own"
+              state="uploaded"
+              id="sound-{row.key}"
+              busy={row.busy || ''}
+              progress={row.soundPct ?? null}
+              bind:link={row.youtube}
+              on:file={(e) => replaceAudio(row, e.detail)}
+              on:video={(e) => replaceFromYouTube(row, e.detail)}
+            />
           </div>
         {/if}
       </div>
@@ -748,25 +736,11 @@
     font-size: 12px;
     margin-top: 2px;
   }
-  .lyrics,
-  .youtube {
+  .lyrics {
     display: flex;
     flex-direction: column;
     gap: 6px;
     font-size: 14px;
-  }
-  .youtube small {
-    display: block;
-    color: var(--text-dim);
-    font-size: 12px;
-  }
-  .youtube .link-row {
-    display: flex;
-    gap: 8px;
-  }
-  .youtube .link-row .input {
-    flex: 1;
-    min-width: 0;
   }
   @media (max-width: 560px) {
     .details,

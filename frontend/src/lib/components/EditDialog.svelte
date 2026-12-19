@@ -10,15 +10,13 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import ArtistPicker from './upload/ArtistPicker.svelte';
   import { createNewArtists } from '../uploads.js';
-  import Download from '@lucide/svelte/icons/download';
-  import FileMusic from '@lucide/svelte/icons/file-music';
   import MicVocal from '@lucide/svelte/icons/mic-vocal';
   import { sized } from '../imageproxy.js';
   import { toast } from '../stores/toast.js';
   import { forgetLyrics } from './LyricsView.svelte';
   import { clearPageCaches } from '../lru.js';
   import { trackIdFrom, isShortDeezerLink, isLocalId, spotifyArtistUrl } from '../links.js';
-  import { AUDIO_ACCEPT, MAX_AUDIO_BYTES } from '../uploads.js';
+  import SoundBlock from './SoundBlock.svelte';
   import { paths, link } from '../stores/nav.js';
   import Pencil from '@lucide/svelte/icons/pencil';
 
@@ -44,7 +42,6 @@
   let newImage = null;
   let newImageUrl = null;
   let imageSource;
-  let audioInput;
   let uploadPct = null;
   let swapLink = '';
   let ownArtists = false;
@@ -135,69 +132,41 @@
   $: editCredits = kind !== 'artist' && (own ? ownArtists : !!item?.artists?.length);
 
   let videoLink = '';
-  async function useVideo() {
-    toolBusy = 'video';
+  $: soundState = own ? 'uploaded' : item?.library_id ? 'stored' : item?.missing ? 'missing' : 'waiting';
+
+  async function soundAction(busyAs, work, done) {
+    toolBusy = busyAs;
     error = '';
     try {
-      await api.setTrackVideo(deezerId, videoLink);
-      videoLink = '';
-      toast($t('edit.videoQueued'));
+      await work();
+      toast($t(done));
+      return true;
     } catch (e) {
-      error = e.message;
-    } finally {
-      toolBusy = '';
-    }
-  }
-
-  async function redownload() {
-    toolBusy = 'audio';
-    error = '';
-    try {
-      await api.redownloadTrack(deezerId);
-      toast($t('edit.redownloadQueued'));
-    } catch (e) {
-      error = e.message;
-    } finally {
-      toolBusy = '';
-    }
-  }
-
-  let youtubeLink = '';
-  async function replaceFromYouTube() {
-    toolBusy = 'youtube';
-    error = '';
-    try {
-      await api.replaceTrackYouTube(deezerId, youtubeLink.trim());
-      youtubeLink = '';
-      toast($t('edit.audioReplaced'));
-    } catch (err) {
-      error = err.message;
-    } finally {
-      toolBusy = '';
-    }
-  }
-
-  async function uploadAudio(e) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    error = '';
-    if (file.size > MAX_AUDIO_BYTES) {
-      error = $t('edit.audioTooBig');
-      return;
-    }
-    toolBusy = 'upload';
-    uploadPct = 0;
-    try {
-      if (own) await api.replaceTrackAudio(deezerId, file, { onProgress: (p) => (uploadPct = p) });
-      else await api.uploadTrackAudio(deezerId, file, (p) => (uploadPct = p));
-      toast($t('edit.audioReplaced'));
-    } catch (err) {
-      error = err.status === 413 ? $t('edit.audioTooBig') : err.message;
+      error = e.status === 413 ? $t('edit.audioTooBig') : e.message;
+      return false;
     } finally {
       toolBusy = '';
       uploadPct = null;
     }
+  }
+
+  async function takeVideo(link) {
+    const ok = own
+      ? await soundAction('video', () => api.replaceTrackYouTube(deezerId, link), 'edit.audioReplaced')
+      : await soundAction('video', () => api.setTrackVideo(deezerId, link), 'edit.videoQueued');
+    if (ok) videoLink = '';
+  }
+
+  const redownload = () => soundAction('redownload', () => api.redownloadTrack(deezerId), 'edit.redownloadQueued');
+
+  async function uploadAudio(file) {
+    uploadPct = 0;
+    const ok = await soundAction(
+      'file',
+      () => (own ? api.replaceTrackAudio(deezerId, file, { onProgress: (p) => (uploadPct = p) }) : api.uploadTrackAudio(deezerId, file, (p) => (uploadPct = p))),
+      'edit.audioReplaced',
+    );
+    if (ok && !own) item = { ...item, library_id: item.library_id || deezerId, missing: false };
   }
 
   async function swapTrack() {
@@ -455,53 +424,26 @@
         <small class="hint">{$t('upload.lyricsHint')}</small>
       </label>
       <div class="tools">
-        <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={() => audioInput.click()}>
-          {#if toolBusy === 'upload'}<LoaderCircle class="spin" size={16} />{:else}<FileMusic size={16} />{/if}
-          {#if uploadPct === null}{$t('upload.replaceAudio')}
-          {:else if uploadPct < 1}{$t('edit.uploading', { pct: Math.floor(uploadPct * 100) })}
-          {:else}{$t('edit.preparing')}{/if}
-        </button>
-        <input bind:this={audioInput} type="file" accept={AUDIO_ACCEPT} hidden on:change={uploadAudio} />
         <a class="pill outline lg" href={paths.releaseEdit(item.album_id)} use:link on:click={() => dispatch('close')}><Pencil size={16} /> {$t('upload.editRelease')}</a>
       </div>
       <div class="credits">
-        <span class="caption">{$t('upload.replaceFromYouTube')}</span>
-        <div class="add-artist">
-          <input class="input" type="url" inputmode="url" bind:value={youtubeLink} placeholder={$t('upload.youtubeVideoPlaceholder')}
-            on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), replaceFromYouTube())} />
-          <button type="button" class="pill outline lg" disabled={!youtubeLink.trim() || !!toolBusy} on:click={replaceFromYouTube}>
-            {#if toolBusy === 'youtube'}<LoaderCircle class="spin" size={16} />{/if}
-            {$t('upload.replaceShort')}
-          </button>
-        </div>
-        <small class="hint">{$t('upload.replaceFromYouTubeHint')}</small>
+        <SoundBlock kind="own" state={soundState} busy={toolBusy} progress={uploadPct} bind:link={videoLink} on:file={(e) => uploadAudio(e.detail)} on:video={(e) => takeVideo(e.detail)} />
       </div>
     {:else if kind === 'track'}
       <div class="credits">
-        <span class="caption">{$t('edit.video')}</span>
-        <div class="add-artist">
-          <input class="input" type="url" inputmode="url" bind:value={videoLink} placeholder={$t('missing.videoPlaceholder')} on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), useVideo())} />
-          <button type="button" class="pill outline lg" disabled={!videoLink.trim() || !!toolBusy} on:click={useVideo}>
-            {#if toolBusy === 'video'}<LoaderCircle class="spin" size={16} />{/if}
-            {$t('missing.useVideo')}
-          </button>
-        </div>
-        <small class="hint">{$t('edit.videoHint')}</small>
+        <SoundBlock
+          kind="catalog"
+          state={soundState}
+          busy={toolBusy}
+          progress={uploadPct}
+          canRedownload={!!item.library_id}
+          bind:link={videoLink}
+          on:file={(e) => uploadAudio(e.detail)}
+          on:video={(e) => takeVideo(e.detail)}
+          on:redownload={redownload}
+        />
       </div>
       <div class="tools">
-        {#if item.library_id}
-          <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={redownload}>
-            {#if toolBusy === 'audio'}<LoaderCircle class="spin" size={16} />{:else}<Download size={16} />{/if}
-            {$t('edit.redownload')}
-          </button>
-        {/if}
-        <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={() => audioInput.click()}>
-          {#if toolBusy === 'upload'}<LoaderCircle class="spin" size={16} />{:else}<FileMusic size={16} />{/if}
-          {#if uploadPct === null}{$t('edit.uploadAudio')}
-          {:else if uploadPct < 1}{$t('edit.uploading', { pct: Math.floor(uploadPct * 100) })}
-          {:else}{$t('edit.preparing')}{/if}
-        </button>
-        <input bind:this={audioInput} type="file" accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg,.opus,.aac,.alac,.aiff" hidden on:change={uploadAudio} />
         <button type="button" class="pill outline lg" disabled={!!toolBusy} on:click={refreshLyrics}>
           {#if toolBusy === 'lyrics'}<LoaderCircle class="spin" size={16} />{:else}<MicVocal size={16} />{/if}
           {$t('edit.refreshLyrics')}

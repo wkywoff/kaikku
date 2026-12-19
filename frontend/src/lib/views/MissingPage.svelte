@@ -12,16 +12,13 @@
   import EmptyState from '../components/EmptyState.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import RotateCw from '@lucide/svelte/icons/rotate-cw';
-  import FileMusic from '@lucide/svelte/icons/file-music';
-  import Link from '@lucide/svelte/icons/link';
+  import SoundBlock from '../components/SoundBlock.svelte';
   import Disc3 from '@lucide/svelte/icons/disc-3';
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import Cookie from '@lucide/svelte/icons/cookie';
 
   pageTint().none();
 
-  const MAX_AUDIO = 200 * 1024 * 1024;
   const COOKIES_HELP = 'https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies';
 
   let tracks = null;
@@ -60,13 +57,9 @@
   const useVideo = (m) => run(m, 'video', () => api.setTrackVideo(m.deezer_id, links[m.job_id] || ''), 'queued');
   const retry = (m) => run(m, 'retry', () => api.retryMissing(m.job_id), 'queued');
 
-  function upload(m, e) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    if (file.size > MAX_AUDIO) return toast($t('edit.audioTooBig'), 'error');
+  function upload(m, file) {
     progress = { ...progress, [m.job_id]: 0 };
-    run(m, 'upload', () => api.uploadTrackAudio(m.deezer_id, file, (p) => (progress = { ...progress, [m.job_id]: p })), 'added');
+    run(m, 'file', () => api.uploadTrackAudio(m.deezer_id, file, (p) => (progress = { ...progress, [m.job_id]: p })), 'added');
   }
 
   const COOKIE_ERRORS = { json: 'missing.cookiesJson', format: 'missing.cookiesFormat', no_youtube: 'missing.cookiesNoYouTube' };
@@ -213,41 +206,18 @@
             <div class="status">{done[m.job_id] === 'added' ? $t('missing.added') : $t('missing.queued')}</div>
           {:else}
             <div class="actions">
-              <form class="video" on:submit|preventDefault={() => useVideo(m)}>
-                <input
-                  class="input"
-                  type="url"
-                  inputmode="url"
-                  placeholder={$t('missing.videoPlaceholder')}
-                  aria-label={$t('missing.video')}
-                  bind:value={links[m.job_id]}
-                />
-                <button class="pill lg" type="submit" disabled={!links[m.job_id]?.trim() || !!busy[m.job_id]}>
-                  {#if busy[m.job_id] === 'video'}<LoaderCircle class="spin" size={16} />{:else}<Link size={16} />{/if}
-                  {$t('missing.useVideo')}
-                </button>
-              </form>
-              <div class="buttons">
-                <label class="pill outline" class:disabled={!!busy[m.job_id]}>
-                  {#if busy[m.job_id] === 'upload'}
-                    <LoaderCircle class="spin" size={16} />
-                    {progress[m.job_id] < 1 ? $t('edit.uploading', { pct: Math.floor((progress[m.job_id] || 0) * 100) }) : $t('edit.preparing')}
-                  {:else}
-                    <FileMusic size={16} /> {$t('missing.upload')}
-                  {/if}
-                  <input
-                    type="file"
-                    accept="audio/*,.flac,.m4a,.mp3,.wav,.ogg,.opus,.aac,.alac,.aiff"
-                    hidden
-                    disabled={!!busy[m.job_id]}
-                    on:change={(e) => upload(m, e)}
-                  />
-                </label>
-                <button class="pill outline" disabled={!!busy[m.job_id]} on:click={() => retry(m)}>
-                  {#if busy[m.job_id] === 'retry'}<LoaderCircle class="spin" size={16} />{:else}<RotateCw size={16} />{/if}
-                  {$t('missing.retry')}
-                </button>
-              </div>
+              <SoundBlock
+                kind="missing"
+                state="missing"
+                id="sound-{m.job_id}"
+                busy={busy[m.job_id] || ''}
+                progress={progress[m.job_id] ?? null}
+                canRetry
+                bind:link={links[m.job_id]}
+                on:file={(e) => upload(m, e.detail)}
+                on:video={() => useVideo(m)}
+                on:retry={() => retry(m)}
+              />
             </div>
           {/if}
         </li>
@@ -443,15 +413,6 @@
   .actions {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-  .video {
-    display: flex;
-    gap: 8px;
-  }
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
     gap: 8px;
   }
   .status {
