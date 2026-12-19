@@ -124,7 +124,7 @@
       if (s.pending) continue;
       const data = {
         album: { ...album, label: s.label || album.label, copyright: s.copyright || [] },
-        rows: rows.map((r) => ({ ...r, plays: s.plays?.[r.deezerId] || 0 })),
+        rows: rows.map((r) => ({ ...r, plays: s.plays?.[r.deezerId] || r.plays || 0 })),
       };
       cache.set(id, data);
       album = data.album;

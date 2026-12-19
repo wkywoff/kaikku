@@ -7,7 +7,10 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
+
+	"github.com/lib/pq"
 
 	"kaikku/internal/deezer"
 	"kaikku/internal/spotify"
@@ -81,10 +84,62 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pe
 			tracks[i].Plays = row.plays[tracks[i].ID]
 		}
 	}
+	s.addBorrowedPlays(album.ID, tracks)
 	if row.stale(time.Now()) {
 		s.loadSpotifyAlbumSoon(album.ID)
 	}
 	return s.albumLoading(album.ID)
+}
+
+func borrowed(t deezer.Track, albumID string) bool {
+	return t.AlbumID != "" && t.AlbumID != albumID && validDeezerID(t.AlbumID)
+}
+
+func ownTracks(tracks []deezer.Track, albumID string) []deezer.Track {
+	out := make([]deezer.Track, 0, len(tracks))
+	for _, t := range tracks {
+		if !borrowed(t, albumID) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s *Server) addBorrowedPlays(albumID string, tracks []deezer.Track) {
+	var from []string
+	for _, t := range tracks {
+		if borrowed(t, albumID) && !slices.Contains(from, t.AlbumID) {
+			from = append(from, t.AlbumID)
+		}
+	}
+	if len(from) == 0 {
+		return
+	}
+	rows, err := s.DB.Query(`SELECT deezer_id, plays FROM spotify_albums WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL`, pq.Array(from))
+	if err != nil {
+		log.Printf("spotify album %s: borrowed plays: %v", albumID, err)
+		return
+	}
+	defer closeRows("spotify borrowed plays", rows)
+	plays := map[string]map[string]int64{}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		var p map[string]int64
+		if rows.Scan(&id, &raw) == nil && json.Unmarshal(raw, &p) == nil {
+			plays[id] = p
+		}
+	}
+	for i, t := range tracks {
+		if borrowed(t, albumID) {
+			tracks[i].Plays = plays[t.AlbumID][t.ID]
+		}
+	}
+	for _, id := range from {
+		if _, known := plays[id]; !known {
+			s.loadSpotifyAlbumSoon(id)
+		}
+	}
 }
 
 func (s *Server) albumLoading(id string) bool {
@@ -181,7 +236,7 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	paired, ids := pairTracks(tracks, a.Tracks)
+	paired, ids := pairTracks(ownTracks(tracks, id), a.Tracks)
 	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
 	if err != nil {
 		return err

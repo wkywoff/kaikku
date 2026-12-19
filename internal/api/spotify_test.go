@@ -860,9 +860,15 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	if _, err := f.db.Exec(`INSERT INTO albums (artist_id, title, deezer_id, tracklist, tracklist_from) VALUES ($1, 'Fixed', '330', '{332}', '{331}')`, artistID); err != nil {
 		t.Fatal(err)
 	}
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by, plays, stats_at) VALUES ('339', '9FirstFirstFirstFirst9', 'upc', '{"332": 555}', now())`)
 	f.albumPage(t, "330")
-	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:77]" {
-		t.Fatalf("plays = %v, want the replacement song paired by its place", plays)
+	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:555]" {
+		t.Fatalf("plays = %v, want the swapped-in song's plays from its own album", plays)
+	}
+	var ownPlays string
+	f.db.QueryRow(`SELECT plays::text FROM spotify_albums WHERE deezer_id = '330'`).Scan(&ownPlays)
+	if ownPlays != "{}" {
+		t.Errorf("the swapped-in song took a place on this album's Spotify tracklist: %s", ownPlays)
 	}
 }
 
