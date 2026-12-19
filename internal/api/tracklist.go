@@ -15,17 +15,61 @@ import (
 
 const maxTracklist = 300
 
-func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Track, arranged bool, err error) {
+func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Track, discs map[string]int, err error) {
 	tracks, err = s.Deezer.GetAlbumTracks(album, 200)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	var list, from []string
 	if s.DB.QueryRow(`SELECT tracklist, tracklist_from FROM albums WHERE deezer_id = $1 AND tracklist IS NOT NULL`, album.ID).
 		Scan(pq.Array(&list), pq.Array(&from)) != nil {
-		return tracks, false, nil
+		return tracks, nil, nil
 	}
-	return s.arrangeTracks(v, tracks, list, from), true, nil
+	return s.arrangeTracks(v, tracks, list, from), replacedDiscs(tracks, list, from), nil
+}
+
+func replacedDiscs(tracks []deezer.Track, list, from []string) map[string]int {
+	discOf := make(map[string]int, len(tracks))
+	for _, t := range tracks {
+		discOf[t.ID] = t.DiscNo
+	}
+	at := make(map[string]int, len(from))
+	for i, id := range from {
+		at[id] = i
+	}
+	out := map[string]int{}
+	last := -1
+	for i := 0; i < len(list); {
+		if k, ok := at[list[i]]; ok {
+			last = k
+			i++
+			continue
+		}
+		end := i
+		for end < len(list) {
+			if _, ok := at[list[end]]; ok {
+				break
+			}
+			end++
+		}
+		next := len(from)
+		if end < len(list) {
+			next = at[list[end]]
+		}
+		var gone []string
+		for k := last + 1; k < next && k < len(from); k++ {
+			if !slices.Contains(list, from[k]) {
+				gone = append(gone, from[k])
+			}
+		}
+		for j := i; j < end && j-i < len(gone); j++ {
+			if d := discOf[gone[j-i]]; d > 0 {
+				out[list[j]] = d
+			}
+		}
+		i = end
+	}
+	return out
 }
 
 func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []string) []deezer.Track {
@@ -64,12 +108,14 @@ func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []str
 	return out
 }
 
-func renumber(tracks []deezer.Track, albumID string) {
+func renumber(tracks []deezer.Track, albumID string, discs map[string]int) {
 	next := map[int]int{}
 	disc := 1
 	for i := range tracks {
 		t := &tracks[i]
-		if t.AlbumID == albumID && t.DiscNo > 0 && !isLocalID(t.ID) {
+		if d := discs[t.ID]; d > 0 {
+			disc = d
+		} else if t.AlbumID == albumID && t.DiscNo > 0 && !isLocalID(t.ID) {
 			disc = t.DiscNo
 		}
 		t.DiscNo = disc

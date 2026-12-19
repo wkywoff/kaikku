@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -98,6 +99,38 @@ func TestArrangeTracks_DeezerAddedTracksGoLast(t *testing.T) {
 	}
 	if ids != "502 501 503 " {
 		t.Errorf("got %s", ids)
+	}
+}
+
+func TestReplacedDiscs_SwappedSongTakesTheDiscOfTheOneItReplaced(t *testing.T) {
+	album := []deezer.Track{{ID: "1", DiscNo: 1}, {ID: "2", DiscNo: 1}, {ID: "3", DiscNo: 2}, {ID: "4", DiscNo: 2}}
+	from := []string{"1", "2", "3", "4"}
+	cases := []struct {
+		list []string
+		want string
+	}{
+		{[]string{"1", "2", "x", "4"}, "map[x:2]"},
+		{[]string{"1", "x", "y", "4"}, "map[x:1 y:2]"},
+		{[]string{"1", "2", "3", "4", "z"}, "map[]"},
+		{[]string{"x", "1", "2", "4"}, "map[]"},
+	}
+	for _, c := range cases {
+		if got := fmt.Sprint(replacedDiscs(album, c.list, from)); got != c.want {
+			t.Errorf("%v: %s, want %s", c.list, got, c.want)
+		}
+	}
+
+	tracks := []deezer.Track{
+		{ID: "1", AlbumID: "9", DiscNo: 1}, {ID: "2", AlbumID: "9", DiscNo: 1},
+		{ID: "x", AlbumID: "8", DiscNo: 1}, {ID: "4", AlbumID: "9", DiscNo: 2},
+	}
+	renumber(tracks, "9", map[string]int{"x": 2})
+	got := ""
+	for _, t := range tracks {
+		got += fmt.Sprintf("%s:%d.%d ", t.ID, t.DiscNo, t.TrackNo)
+	}
+	if got != "1:1.1 2:1.2 x:2.1 4:2.2 " {
+		t.Errorf("renumbered: %s", got)
 	}
 }
 

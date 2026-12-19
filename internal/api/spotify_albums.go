@@ -213,12 +213,12 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	tracks, arranged, err := s.albumTracks(viewer{adminMode: true}, album)
+	tracks, discs, err := s.albumTracks(viewer{adminMode: true}, album)
 	if err != nil {
 		return err
 	}
-	if arranged {
-		renumber(tracks, album.ID)
+	if discs != nil {
+		renumber(tracks, album.ID, discs)
 	}
 	spotifyID := ""
 	if row != nil {

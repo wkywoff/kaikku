@@ -229,7 +229,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	tracks, arranged, err := s.albumTracks(viewerOf(r), album)
+	tracks, discs, err := s.albumTracks(viewerOf(r), album)
 	if err != nil {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return
@@ -237,8 +237,8 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 	s.noteReleaseOutsideDiscography(album)
 	s.enrichAlbumTracks(r, album, tracks)
 	s.overlayFor(nil, []*deezer.Album{album}, tracks)
-	if arranged {
-		renumber(tracks, album.ID)
+	if discs != nil {
+		renumber(tracks, album.ID, discs)
 	}
 	for i := range tracks {
 		tracks[i].Album = album.Title
