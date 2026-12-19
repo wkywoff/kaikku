@@ -207,6 +207,7 @@ export const api = {
   uploadTrackAudio: (deezerId, file, onProgress) => sendFile('PUT', `/tracks/deezer/${enc(deezerId)}/audio`, file, { onProgress }),
   refreshLyrics: (deezerId) => request(`/lyrics/${enc(deezerId)}/refresh`, { method: 'POST' }),
   uploadArtistPicture: (id, blob) => request(`/artists/${enc(id)}/picture`, { method: 'PUT', body: blob }),
+  albumSpotify: (id) => request(`/discover/albums/${enc(id)}/spotify`),
   trackCredits: (id) => request(`/discover/tracks/${enc(id)}/credits`),
   uploadArtistHeader: (id, blob) => request(`/artists/${enc(id)}/header`, { method: 'PUT', body: blob }),
   removeArtistHeader: (id, hide) => request(`/artists/${enc(id)}/header${hide ? '?hide=1' : ''}`, { method: 'DELETE' }),

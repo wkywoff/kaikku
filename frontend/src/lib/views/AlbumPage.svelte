@@ -71,6 +71,7 @@
       if (my !== seq) return;
       cache.set(id, data);
       apply(data);
+      if (data.spotifyPending) watchSpotify(id, my);
     } catch (e) {
       if (my === seq) error = e.message;
     } finally {
@@ -79,7 +80,7 @@
   }
 
   async function loadDeezer(id) {
-    const { album: a, tracks, versions, draft, editable } = await api.discoverAlbum(id);
+    const { album: a, tracks, versions, draft, editable, spotify_pending } = await api.discoverAlbum(id);
     const contributors = a.contributors?.length ? a.contributors : [{ id: a.artist_id, name: a.artist_name }];
     return {
       album: {
@@ -102,7 +103,34 @@
         editable: !!editable,
       },
       rows: tracks.map((tr) => rowFromDeezerTrack(tr, a)),
+      spotifyPending: !!spotify_pending,
     };
+  }
+
+  const SPOTIFY_POLL_MS = 1500;
+  const SPOTIFY_POLLS = 20;
+
+  async function watchSpotify(id, my) {
+    for (let i = 0; i < SPOTIFY_POLLS; i++) {
+      await new Promise((resolve) => setTimeout(resolve, SPOTIFY_POLL_MS));
+      if (my !== seq) return;
+      let s;
+      try {
+        s = await api.albumSpotify(id);
+      } catch {
+        return;
+      }
+      if (my !== seq) return;
+      if (s.pending) continue;
+      const data = {
+        album: { ...album, label: s.label || album.label, copyright: s.copyright || [] },
+        rows: rows.map((r) => ({ ...r, plays: s.plays?.[r.deezerId] || 0 })),
+      };
+      cache.set(id, data);
+      album = data.album;
+      rows = data.rows;
+      return;
+    }
   }
 
   function apply(data) {

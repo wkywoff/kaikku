@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"time"
 
 	"kaikku/internal/deezer"
@@ -61,14 +62,14 @@ func (s *Server) spotifyAlbumOf(id string) (*spotifyAlbumRow, error) {
 	return &r, nil
 }
 
-func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) {
+func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pending bool) {
 	if s.Spotify == nil || !validDeezerID(album.ID) {
-		return
+		return false
 	}
 	row, err := s.spotifyAlbumOf(album.ID)
 	if err != nil {
 		log.Printf("spotify album %s: %v", album.ID, err)
-		return
+		return false
 	}
 	if row != nil && row.spotifyID != "" {
 		album.Copyright = row.copyright
@@ -82,6 +83,42 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) {
 	if row.stale(time.Now()) {
 		s.loadSpotifyAlbumSoon(album.ID)
 	}
+	return s.albumLoading(album.ID)
+}
+
+func (s *Server) albumLoading(id string) bool {
+	_, loading := s.spotifyLoading.Load(albumLoadingKey + id)
+	return loading
+}
+
+type albumSpotifyReply struct {
+	Pending   bool             `json:"pending"`
+	Label     string           `json:"label,omitempty"`
+	Copyright []string         `json:"copyright"`
+	Plays     map[string]int64 `json:"plays"`
+}
+
+func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !validDeezerID(id) {
+		writeError(w, http.StatusBadRequest, "invalid deezer id")
+		return
+	}
+	reply := albumSpotifyReply{Copyright: []string{}, Plays: map[string]int64{}}
+	if s.Spotify == nil {
+		writeJSON(w, http.StatusOK, reply)
+		return
+	}
+	reply.Pending = s.albumLoading(id)
+	row, err := s.spotifyAlbumOf(id)
+	if err != nil {
+		serverError(w, r, "query failed", err)
+		return
+	}
+	if row != nil && row.spotifyID != "" {
+		reply.Label, reply.Copyright, reply.Plays = row.label, row.copyright, row.plays
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (s *Server) loadSpotifyAlbumSoon(id string) {

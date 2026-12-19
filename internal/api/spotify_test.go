@@ -757,6 +757,18 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 		t.Fatalf("by UPC: plays %v, copyright %v, label %q", plays, album.Copyright, album.Label)
 	}
 
+	var live albumSpotifyReply
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/albums/300/spotify", f.token, "", http.StatusOK), &live)
+	if live.Pending || live.Label != "АГОНИЯ" || fmt.Sprint(live.Plays) != "map[301:500 302:900]" || fmt.Sprint(live.Copyright) != "[© 2021 Label]" {
+		t.Fatalf("live album data = %+v", live)
+	}
+	f.srv.spotifyLoading.Store(albumLoadingKey+"300", true)
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/albums/300/spotify", f.token, "", http.StatusOK), &live)
+	f.srv.spotifyLoading.Delete(albumLoadingKey + "300")
+	if !live.Pending {
+		t.Fatal("a load in progress is not reported")
+	}
+
 	f.albumPage(t, "310")
 	if _, plays := f.albumPage(t, "310"); fmt.Sprint(plays) != "map[311:42]" {
 		t.Fatalf("by ISRC: plays %v", plays)
