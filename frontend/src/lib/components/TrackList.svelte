@@ -395,10 +395,10 @@
   }
   @media not all and (max-width: 768px) {
     .tracklist.with-plays {
-      --cols: 40px minmax(0, 1fr) minmax(96px, auto) 32px 48px 32px;
+      --cols: 40px minmax(0, 4fr) minmax(96px, 2fr) 32px 48px 32px;
     }
     .tracklist.compact.with-plays {
-      --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, auto) 32px 48px 32px;
+      --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, 2fr) 32px 48px 32px;
     }
   }
   .c-plays {
