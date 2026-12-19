@@ -339,11 +339,13 @@
   .tracklist.compact.with-album {
     --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 32px 48px 32px;
   }
-  .tracklist.with-plays {
-    --cols: 40px minmax(0, 1fr) minmax(96px, auto) 32px 48px 32px;
-  }
-  .tracklist.compact.with-plays {
-    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, auto) 32px 48px 32px;
+  @media not all and (max-width: 768px) {
+    .tracklist.with-plays {
+      --cols: 40px minmax(0, 1fr) minmax(96px, auto) 32px 48px 32px;
+    }
+    .tracklist.compact.with-plays {
+      --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, auto) 32px 48px 32px;
+    }
   }
   .c-plays {
     text-align: right;
@@ -622,9 +624,7 @@
     .tracklist,
     .tracklist.with-album,
     .tracklist.compact,
-    .tracklist.compact.with-album,
-    .tracklist.with-plays,
-    .tracklist.compact.with-plays {
+    .tracklist.compact.with-album {
       --cols: minmax(0, 1fr) auto 32px;
     }
     .tracklist.album-numbers {
