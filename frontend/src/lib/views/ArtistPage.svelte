@@ -234,7 +234,7 @@
               rows={topExpanded ? top : top.slice(0, 5)}
               queue={top}
               showCover
-              showPlays={top.some((r) => r.plays)}
+              showPlays={!isLocalId(artist.id)}
               header={false}
               context={{ kind: 'artist', id: artist.id, title: artist.name }}
               on:changed={reload}

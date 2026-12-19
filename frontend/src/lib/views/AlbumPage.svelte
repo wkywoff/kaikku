@@ -265,7 +265,7 @@
       <TrackList
         {rows}
         {context}
-        showPlays={rows.some((r) => r.plays)}
+        showPlays={!album.own}
         highlight={$navStore.track || null}
         ownEditable={!!(album.own && album.editable)}
         on:changed={reload}
