@@ -213,6 +213,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 			writeCatalogError(w, "album lookup failed", err)
 			return
 		}
+		s.playsFromAlbums(tracks, func(t deezer.Track) bool { return t.AlbumID != id })
 		writeJSON(w, http.StatusOK, map[string]any{
 			"album": album, "tracks": tracks, "versions": s.albumVersions(r, album),
 			"draft": rel.draft, "editable": v.adminMode,

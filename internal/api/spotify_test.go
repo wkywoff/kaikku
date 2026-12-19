@@ -882,6 +882,18 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	}
 }
 
+func TestSpotify_OwnReleaseTakesPlaysFromCatalogAlbums(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	own := seedOwnRelease(t, f.db, "", false)
+	if _, err := f.db.Exec(`UPDATE albums SET tracklist = $1 WHERE deezer_id = $2`, "{332,"+own.tracks[0]+"}", own.album); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by, plays, stats_at) VALUES ('339', '9FirstFirstFirstFirst9', 'upc', '{"332": 555}', now())`)
+	if _, plays := f.albumPage(t, own.album); fmt.Sprint(plays) != "map[332:555]" {
+		t.Fatalf("plays = %v, want the catalog song's plays from its own album", plays)
+	}
+}
+
 func TestSpotify_AlbumLinkByHand(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	link := func(method, body string, want int) spotifyLink {
