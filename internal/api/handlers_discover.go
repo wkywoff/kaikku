@@ -171,6 +171,7 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	spotifyTop := s.spotifyTop(id)
 	s.overlayFor(nil, nil, spotifyTop)
 	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(played, spotifyTop, creditedTo(id, top))
+	withTopPlays(top, spotifyTop)
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
 	s.addListeners([]*deezer.Artist{&artist})
 	s.loadSpotifySoon(id)

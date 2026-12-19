@@ -713,6 +713,11 @@ func TestSpotify_TopTracks(t *testing.T) {
 	if got := f.topOnPage(t, "50"); got != "1 30 2 3" {
 		t.Fatalf("top = %s, want Spotify's tracks first and Deezer's after them", got)
 	}
+	var page struct{ Top []deezer.Track }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50", f.token, "", http.StatusOK), &page)
+	if page.Top[0].Plays != 1000 || page.Top[1].Plays != 999 || page.Top[2].Plays != 0 {
+		t.Fatalf("plays on the artist page: %d %d %d", page.Top[0].Plays, page.Top[1].Plays, page.Top[2].Plays)
+	}
 	var missing int
 	f.db.QueryRow(`SELECT count(*) FROM spotify_tracks WHERE deezer_id IS NULL`).Scan(&missing)
 	if missing != 2 {

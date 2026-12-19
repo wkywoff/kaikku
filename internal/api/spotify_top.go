@@ -23,7 +23,7 @@ func (s *Server) spotifyTop(id string) []deezer.Track {
 		return nil
 	}
 	rows, err := s.DB.Query(`
-		SELECT t.meta
+		SELECT t.meta, coalesce((e.item->>'plays')::bigint, 0)
 		  FROM spotify_artists s
 		 CROSS JOIN LATERAL jsonb_array_elements(s.top) WITH ORDINALITY AS e(item, n)
 		  JOIN spotify_tracks t ON t.spotify_id = e.item->>'id'
@@ -37,10 +37,12 @@ func (s *Server) spotifyTop(id string) []deezer.Track {
 	var out []deezer.Track
 	for rows.Next() {
 		var meta []byte
+		var plays int64
 		var t deezer.Track
-		if rows.Scan(&meta) != nil || json.Unmarshal(meta, &t) != nil || t.ID == "" {
+		if rows.Scan(&meta, &plays) != nil || json.Unmarshal(meta, &t) != nil || t.ID == "" {
 			continue
 		}
+		t.Plays = plays
 		if !slices.ContainsFunc(out, func(x deezer.Track) bool { return x.ID == t.ID }) {
 			out = append(out, t)
 		}
@@ -139,4 +141,16 @@ func (s *Server) resolveTopTrack(ctx context.Context, spotifyID, isrc string) er
 		        meta = EXCLUDED.meta, checked_at = now()`,
 		spotifyID, isrc, deezerID, meta)
 	return err
+}
+
+func withTopPlays(tracks, spotifyTop []deezer.Track) {
+	plays := make(map[string]int64, len(spotifyTop))
+	for _, t := range spotifyTop {
+		plays[t.ID] = t.Plays
+	}
+	for i := range tracks {
+		if n := plays[tracks[i].ID]; n > 0 {
+			tracks[i].Plays = n
+		}
+	}
 }

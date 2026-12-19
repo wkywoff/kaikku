@@ -230,7 +230,15 @@
                 <button class="text-btn" on:click={() => (topExpanded = !topExpanded)}>{topExpanded ? $t('disc.showLess') : $t('disc.showAll')}</button>
               {/if}
             </SectionHead>
-            <TrackList rows={topExpanded ? top : top.slice(0, 5)} queue={top} showCover header={false} context={{ kind: 'artist', id: artist.id, title: artist.name }} on:changed={reload} />
+            <TrackList
+              rows={topExpanded ? top : top.slice(0, 5)}
+              queue={top}
+              showCover
+              showPlays={top.some((r) => r.plays)}
+              header={false}
+              context={{ kind: 'artist', id: artist.id, title: artist.name }}
+              on:changed={reload}
+            />
           </section>
         {/if}
       </div>
