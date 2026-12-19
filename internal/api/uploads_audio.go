@@ -95,6 +95,10 @@ func (s *Server) reserveUpload(w http.ResponseWriter, r *http.Request) (release 
 	if r.ContentLength >= 0 {
 		size = uint64(r.ContentLength)
 	}
+	return s.reserveBytes(w, r, size)
+}
+
+func (s *Server) reserveBytes(w http.ResponseWriter, r *http.Request, size uint64) (release func(), ok bool) {
 	userID := currentUser(r)
 	quota := s.UploadQuotaBytes
 	if admin, _ := r.Context().Value(isAdminCtxKey).(bool); admin {
@@ -172,6 +176,11 @@ func (s *Server) receiveAudio(w http.ResponseWriter, r *http.Request) (a receive
 		writeError(w, http.StatusBadRequest, "upload interrupted")
 		return a, false
 	}
+	return s.prepareReceived(w, r, a)
+}
+
+func (s *Server) prepareReceived(w http.ResponseWriter, r *http.Request, a receivedAudio) (receivedAudio, bool) {
+	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(slotWait + audioUploadTimeout + 30*time.Second))
 	if !acquireAudioSlot(w, r) {
 		os.Remove(a.src)
@@ -185,6 +194,7 @@ func (s *Server) receiveAudio(w http.ResponseWriter, r *http.Request) (a receive
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), audioUploadTimeout)
 	defer cancel()
+	var err error
 	if a.info, err = probeUpload(ctx, a.src); err != nil {
 		log.Printf("upload %q: %v", r.URL.Query().Get("name"), err)
 		return fail(http.StatusBadRequest, "this is not an audio file we can read (FLAC, WAV, AIFF, MP3, M4A, OGG or Opus)")
@@ -315,6 +325,10 @@ func (s *Server) handleReplaceTrackAudio(w http.ResponseWriter, r *http.Request)
 	}
 	defer os.Remove(a.src)
 	defer releaseAudioSlot()
+	s.replaceOwnAudio(w, r, rel, trackID, a)
+}
+
+func (s *Server) replaceOwnAudio(w http.ResponseWriter, r *http.Request, rel releaseRow, trackID string, a receivedAudio) {
 	var old string
 	err := s.DB.QueryRow(
 		`UPDATE tracks t SET storage_key = $2, loudness_lufs = $3, gain_db = $4, duration_ms = $5

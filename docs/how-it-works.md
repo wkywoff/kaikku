@@ -25,7 +25,10 @@ Everything you browse (search, artists, albums, covers) comes from Deezer's
 public API, no key needed. Pages are built from Deezer's answers with the
 admin's edits on top (`internal/api/overlay.go`). Everything is keyed by
 Deezer ID, so namesakes never merge. Your own uploads get `k…` IDs and sit
-next to the catalog.
+next to the catalog. A release's songs can come from audio files or from a
+YouTube link: a video adds one song, a playlist adds each of its videos (up
+to 100), downloaded one at a time like files; a song's audio can be replaced
+from a YouTube video too.
 
 Deezer allows 50 requests per 5 s per IP, shared by the API and the worker;
 `internal/deezer` keeps to its share. Subsonic apps and imports get their

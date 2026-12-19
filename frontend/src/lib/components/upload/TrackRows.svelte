@@ -252,6 +252,15 @@
                 <textarea class="input" rows="6" maxlength="60000" bind:value={row.lyrics} on:input={() => dispatch('change')}></textarea>
               {/if}
             </label>
+            <div class="youtube">
+              <span>{$t('upload.replaceFromYouTube')}<small>{$t('upload.replaceFromYouTubeHint')}</small></span>
+              <div class="link-row">
+                <input class="input" type="url" inputmode="url" bind:value={row.youtube} placeholder={$t('upload.youtubeVideoPlaceholder')} aria-label={$t('upload.replaceFromYouTube')} />
+                <button type="button" class="pill outline lg" disabled={!row.youtube?.trim() || row.busy} on:click={() => dispatch('replaceYouTube', { row, link: row.youtube.trim() })}>
+                  {#if row.busy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.replaceShort')}
+                </button>
+              </div>
+            </div>
           </div>
         {/if}
       </div>
@@ -524,11 +533,25 @@
     font-size: 12px;
     margin-top: 2px;
   }
-  .lyrics {
+  .lyrics,
+  .youtube {
     display: flex;
     flex-direction: column;
     gap: 6px;
     font-size: 14px;
+  }
+  .youtube small {
+    display: block;
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+  .youtube .link-row {
+    display: flex;
+    gap: 8px;
+  }
+  .youtube .link-row .input {
+    flex: 1;
+    min-width: 0;
   }
   @media (max-width: 560px) {
     .details {

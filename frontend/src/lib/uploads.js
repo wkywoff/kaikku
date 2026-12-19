@@ -131,6 +131,11 @@ export function createQueue(run, onChange, { maxRetries = 5, wait = (ms) => new 
       onChange();
       next();
     },
+    addVideos(videos) {
+      for (const video of videos) items.push({ key: `y${items.length}-${video.id}`, video, state: 'queued', progress: 0, error: '', result: null });
+      onChange();
+      next();
+    },
     retry(item) {
       if (item.state !== 'error') return;
       item.state = 'queued';

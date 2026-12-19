@@ -24,6 +24,7 @@
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Link2 from '@lucide/svelte/icons/link-2';
+  import SquarePlay from '@lucide/svelte/icons/square-play';
 
   export let id;
 
@@ -53,6 +54,9 @@
   let trackLink = '';
   let trackLinkError = '';
   let trackLinkBusy = false;
+  let youtubeLink = '';
+  let youtubeError = '';
+  let youtubeBusy = false;
 
   const ref = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
 
@@ -128,7 +132,7 @@
   $: setRouteTitle(`releaseEdit:${id}`, title.trim() || $t('upload.untitled'));
 
   const queue = createQueue(
-    (item, onProgress, signal) => api.addReleaseAudio(id, item.file, { onProgress, signal }),
+    (item, onProgress, signal) => (item.video ? api.addReleaseYouTube(id, item.video, { signal }) : api.addReleaseAudio(id, item.file, { onProgress, signal })),
     () => syncQueue(),
   );
 
@@ -190,6 +194,54 @@
       })),
     ];
     syncQueue();
+  }
+
+  async function addYouTube() {
+    youtubeError = '';
+    youtubeBusy = true;
+    try {
+      const { videos } = await api.youtubeListing(youtubeLink.trim());
+      if (!videos.length) return (youtubeError = $t('upload.youtubeEmpty'));
+      const before = queue.items.length;
+      queue.addVideos(videos);
+      rows = [
+        ...rows,
+        ...queue.items.slice(before).map((item) => ({
+          key: item.key,
+          id: null,
+          title: item.video.title,
+          durationMs: item.video.duration_ms,
+          explicit: false,
+          artists: null,
+          state: item.state,
+          progress: 0,
+          error: '',
+          open: false,
+        })),
+      ];
+      syncQueue();
+      youtubeLink = '';
+    } catch (e) {
+      youtubeError = e.message;
+    } finally {
+      youtubeBusy = false;
+    }
+  }
+
+  async function replaceFromYouTube({ row, link }) {
+    row.busy = true;
+    rows = rows;
+    try {
+      const res = await api.replaceTrackYouTube(row.id, link);
+      row.durationMs = res.duration_ms;
+      toast($t('upload.replaced'));
+      clearPageCaches();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      row.busy = false;
+      rows = rows;
+    }
   }
 
   function retryRow(row) {
@@ -431,6 +483,7 @@
       on:retry={(e) => retryRow(e.detail)}
       on:remove={(e) => removeRow(e.detail)}
       on:replace={(e) => replaceAudio(e.detail)}
+      on:replaceYouTube={(e) => replaceFromYouTube(e.detail)}
     />
     <div class="field existing">
       <label class="label sub" for="existing-track"><Link2 size={16} /> {$t('upload.addExisting')}</label>
@@ -443,6 +496,18 @@
       </div>
       {#if trackLinkError}<p class="error-text">{trackLinkError}</p>{/if}
       <small>{$t('upload.addExistingHint')}</small>
+    </div>
+    <div class="field existing">
+      <label class="label sub" for="youtube-link"><SquarePlay size={16} /> {$t('upload.fromYouTube')}</label>
+      <div class="link-row">
+        <input class="input" id="youtube-link" type="url" inputmode="url" bind:value={youtubeLink} placeholder={$t('upload.youtubePlaceholder')}
+          on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), addYouTube())} />
+        <button type="button" class="pill outline lg" disabled={!youtubeLink.trim() || youtubeBusy} on:click={addYouTube}>
+          {#if youtubeBusy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.add')}
+        </button>
+      </div>
+      {#if youtubeError}<p class="error-text">{youtubeError}</p>{/if}
+      <small>{$t('upload.fromYouTubeHint')}</small>
     </div>
   </section>
 

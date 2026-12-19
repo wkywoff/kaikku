@@ -161,6 +161,21 @@
     }
   }
 
+  let youtubeLink = '';
+  async function replaceFromYouTube() {
+    toolBusy = 'youtube';
+    error = '';
+    try {
+      await api.replaceTrackYouTube(deezerId, youtubeLink.trim());
+      youtubeLink = '';
+      toast($t('edit.audioReplaced'));
+    } catch (err) {
+      error = err.message;
+    } finally {
+      toolBusy = '';
+    }
+  }
+
   async function uploadAudio(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
@@ -443,6 +458,18 @@
         </button>
         <input bind:this={audioInput} type="file" accept={AUDIO_ACCEPT} hidden on:change={uploadAudio} />
         <a class="pill outline lg" href={paths.releaseEdit(item.album_id)} use:link on:click={() => dispatch('close')}><Pencil size={16} /> {$t('upload.editRelease')}</a>
+      </div>
+      <div class="credits">
+        <span class="caption">{$t('upload.replaceFromYouTube')}</span>
+        <div class="add-artist">
+          <input class="input" type="url" inputmode="url" bind:value={youtubeLink} placeholder={$t('upload.youtubeVideoPlaceholder')}
+            on:keydown={(e) => e.key === 'Enter' && (e.preventDefault(), replaceFromYouTube())} />
+          <button type="button" class="pill outline lg" disabled={!youtubeLink.trim() || !!toolBusy} on:click={replaceFromYouTube}>
+            {#if toolBusy === 'youtube'}<LoaderCircle class="spin" size={16} />{/if}
+            {$t('upload.replaceShort')}
+          </button>
+        </div>
+        <small class="hint">{$t('upload.replaceFromYouTubeHint')}</small>
       </div>
     {:else if kind === 'track'}
       <div class="credits">

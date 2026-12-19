@@ -112,3 +112,20 @@ test('createNewArtists creates each new artist once, at save', async () => {
   assert.equal(asRelease, null);
   assert.ok(isNewArtist(newArtist('x')) && !isNewArtist(old));
 });
+
+test('the upload queue takes YouTube videos one at a time, like files', async () => {
+  const ran = [];
+  let done;
+  const finished = new Promise((r) => (done = r));
+  const q = createQueue(
+    async (item) => {
+      ran.push(item.video?.id || item.file.name);
+      return { track: { id: `k${ran.length}` } };
+    },
+    () => q && q.items.every((i) => i.state === 'done') && done(),
+  );
+  q.addVideos([{ id: 'aaaaaaaaaaa', title: 'One' }, { id: 'bbbbbbbbbbb', title: 'Two' }]);
+  await finished;
+  assert.deepEqual(ran, ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+  assert.ok(q.items.every((i) => i.key.startsWith('y') && i.result?.track));
+});
