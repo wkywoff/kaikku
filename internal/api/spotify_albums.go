@@ -92,7 +92,7 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pe
 }
 
 func borrowed(t deezer.Track, albumID string) bool {
-	return t.AlbumID != "" && t.AlbumID != albumID && validDeezerID(t.AlbumID)
+	return t.AlbumID != "" && t.AlbumID != "0" && t.AlbumID != albumID && validDeezerID(t.AlbumID)
 }
 
 func ownTracks(tracks []deezer.Track, albumID string) []deezer.Track {
@@ -106,9 +106,16 @@ func ownTracks(tracks []deezer.Track, albumID string) []deezer.Track {
 }
 
 func (s *Server) addBorrowedPlays(albumID string, tracks []deezer.Track) {
+	s.playsFromAlbums(tracks, func(t deezer.Track) bool { return borrowed(t, albumID) })
+}
+
+func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) bool) {
+	if s.Spotify == nil {
+		return
+	}
 	var from []string
 	for _, t := range tracks {
-		if borrowed(t, albumID) && !slices.Contains(from, t.AlbumID) {
+		if want(t) && t.AlbumID != "0" && validDeezerID(t.AlbumID) && !slices.Contains(from, t.AlbumID) {
 			from = append(from, t.AlbumID)
 		}
 	}
@@ -117,7 +124,7 @@ func (s *Server) addBorrowedPlays(albumID string, tracks []deezer.Track) {
 	}
 	rows, err := s.DB.Query(`SELECT deezer_id, plays FROM spotify_albums WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL`, pq.Array(from))
 	if err != nil {
-		log.Printf("spotify album %s: borrowed plays: %v", albumID, err)
+		log.Printf("spotify plays from albums: %v", err)
 		return
 	}
 	defer closeRows("spotify borrowed plays", rows)
@@ -131,7 +138,7 @@ func (s *Server) addBorrowedPlays(albumID string, tracks []deezer.Track) {
 		}
 	}
 	for i, t := range tracks {
-		if borrowed(t, albumID) {
+		if want(t) {
 			tracks[i].Plays = plays[t.AlbumID][t.ID]
 		}
 	}

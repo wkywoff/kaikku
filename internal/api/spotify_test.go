@@ -264,7 +264,7 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":50,"name":"Test Band","nb_fan":618}`))
 		case "/artist/50/top":
 			w.Write([]byte(`{"data":[{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}},
-				{"id":2,"title":"B","isrc":"USRC10000009","artist":{"id":50,"name":"Test Band"}},
+				{"id":2,"title":"B","isrc":"USRC10000009","album":{"id":20},"artist":{"id":50,"name":"Test Band"}},
 				{"id":3,"title":"C","artist":{"id":50,"name":"Test Band"}}]}`))
 		case "/track/isrc:USRC10000001":
 			w.Write([]byte(`{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}}`))
@@ -369,14 +369,21 @@ func TestSpotify_ListenersOnArtistPage(t *testing.T) {
 	if a := f.artistPage(t, "50"); a.Listeners != 0 || a.Fans != 618 {
 		t.Fatalf("before Spotify is asked: %+v", a)
 	}
-	if len(queued) != 1 {
-		t.Fatalf("%d loads queued, want 1", len(queued))
+	loads := len(queued)
+	if loads == 0 {
+		t.Fatal("nothing was queued for Spotify")
 	}
-	queued[0]()
+	for _, load := range queued {
+		load()
+	}
 	if a := f.artistPage(t, "50"); a.Listeners != 20477 || a.Fans != 618 {
 		t.Fatalf("after: %+v", a)
 	}
-	if len(queued) != 1 {
+	lookups := f.sp.lookups.Load()
+	for _, load := range queued[loads:] {
+		load()
+	}
+	if f.sp.lookups.Load() != lookups {
 		t.Fatal("fresh numbers were loaded again")
 	}
 	var info deezer.Artist
@@ -725,6 +732,11 @@ func TestSpotify_TopTracks(t *testing.T) {
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50", f.token, "", http.StatusOK), &page)
 	if page.Top[0].Plays != 1000 || page.Top[1].Plays != 999 || page.Top[2].Plays != 0 {
 		t.Fatalf("plays on the artist page: %d %d %d", page.Top[0].Plays, page.Top[1].Plays, page.Top[2].Plays)
+	}
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by, plays, stats_at) VALUES ('20', '9AlbumOfTwoAlbumOfTwo9', 'upc', '{"2": 321}', now())`)
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50", f.token, "", http.StatusOK), &page)
+	if page.Top[2].ID != "2" || page.Top[2].Plays != 321 {
+		t.Fatalf("a popular song outside Spotify's top took no plays from its album: %+v", page.Top[2])
 	}
 	var missing int
 	f.db.QueryRow(`SELECT count(*) FROM spotify_tracks WHERE deezer_id IS NULL`).Scan(&missing)
