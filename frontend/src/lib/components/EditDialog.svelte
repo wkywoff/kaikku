@@ -430,7 +430,7 @@
       </div>
     {/if}
 
-    {#if kind === 'track' && albumId && !own}
+    {#if kind === 'track' && albumId && !isLocalId(albumId) && !own}
       <div class="credits">
         <span class="caption">{$t('edit.swapTrack')}</span>
         <div class="add-artist">

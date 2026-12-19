@@ -9,10 +9,9 @@
   import { pageTint } from '../../stores/theme.js';
   import { clearPageCaches } from '../../lru.js';
   import { toSquareJpeg } from '../../image.js';
-  import { trackIdFrom, isShortDeezerLink } from '../../links.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { MAX_AUDIO_BYTES, recordTypeFor, missingForPublish, prefillFromTags, createQueue, discsOf, withSeparators, createNewArtists } from '../../uploads.js';
+  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, withSeparators, createNewArtists, rowFromCatalog } from '../../uploads.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -23,9 +22,6 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import Link2 from '@lucide/svelte/icons/link-2';
-  import SquarePlay from '@lucide/svelte/icons/square-play';
-  import LinkField from '../upload/LinkField.svelte';
 
   export let id;
 
@@ -52,12 +48,7 @@
   let coverBusy = false;
   let showMissing = false;
   let versionOf = null;
-  let trackLink = '';
-  let trackLinkError = '';
-  let trackLinkBusy = false;
-  let youtubeLink = '';
-  let youtubeError = '';
-  let youtubeBusy = false;
+  let editingTrack = null;
 
   const ref = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
 
@@ -132,23 +123,6 @@
   $: if (showMissing && !problems.length) showMissing = false;
   $: setRouteTitle(`releaseEdit:${id}`, title.trim() || $t('upload.untitled'));
 
-  const queue = createQueue(
-    (item, onProgress, signal) => (item.video ? api.addReleaseYouTube(id, item.video, { signal }) : api.addReleaseAudio(id, item.file, { onProgress, signal })),
-    () => syncQueue(),
-  );
-
-  function syncQueue() {
-    for (const item of queue.items) {
-      const row = rows.find((r) => r.key === item.key);
-      if (!row || row.id) continue;
-      row.state = item.state;
-      row.progress = item.progress;
-      row.error = item.error;
-      if (item.state === 'done' && item.result) uploaded(row, item.result);
-    }
-    rows = rows;
-  }
-
   function uploaded(row, { track, tags, cover_url }) {
     Object.assign(row, rowFrom(track, row));
     row.title = track.title;
@@ -167,101 +141,7 @@
     }
   }
 
-  function addFiles(files) {
-    const ok = [];
-    for (const file of files) {
-      if (file.size > MAX_AUDIO_BYTES) {
-        toast($t('upload.tooBig', { name: file.name }), 'error');
-        continue;
-      }
-      ok.push(file);
-    }
-    if (!ok.length) return;
-    const before = queue.items.length;
-    queue.add(ok);
-    rows = [
-      ...rows,
-      ...queue.items.slice(before).map((item) => ({
-        key: item.key,
-        id: null,
-        title: item.file.name,
-        durationMs: 0,
-        explicit: false,
-        artists: null,
-        state: item.state,
-        progress: 0,
-        error: '',
-        open: false,
-      })),
-    ];
-    syncQueue();
-  }
-
-  async function addYouTube() {
-    youtubeError = '';
-    youtubeBusy = true;
-    try {
-      const { videos } = await api.youtubeListing(youtubeLink.trim());
-      if (!videos.length) return (youtubeError = $t('upload.youtubeEmpty'));
-      const before = queue.items.length;
-      queue.addVideos(videos);
-      rows = [
-        ...rows,
-        ...queue.items.slice(before).map((item) => ({
-          key: item.key,
-          id: null,
-          title: item.video.title,
-          durationMs: item.video.duration_ms,
-          explicit: false,
-          artists: null,
-          state: item.state,
-          progress: 0,
-          error: '',
-          open: false,
-        })),
-      ];
-      syncQueue();
-      youtubeLink = '';
-    } catch (e) {
-      youtubeError = e.message;
-    } finally {
-      youtubeBusy = false;
-    }
-  }
-
-  async function replaceFromYouTube({ row, link }) {
-    row.busy = true;
-    rows = rows;
-    try {
-      const res = await api.replaceTrackYouTube(row.id, link);
-      row.durationMs = res.duration_ms;
-      toast($t('upload.replaced'));
-      clearPageCaches();
-    } catch (e) {
-      toast(e.message, 'error');
-    } finally {
-      row.busy = false;
-      rows = rows;
-    }
-  }
-
-  function retryRow(row) {
-    const item = queue.items.find((i) => i.key === row.key);
-    if (item) queue.retry(item);
-  }
-
   async function removeRow(row) {
-    if (row.other) {
-      rows = rows.filter((r) => r !== row);
-      return;
-    }
-    if (!row.id) {
-      const item = queue.items.find((i) => i.key === row.key);
-      if (item && item.state !== 'error' && item.state !== 'queued') return toast($t('upload.waitUpload'));
-      if (item) item.state = 'error';
-      rows = rows.filter((r) => r !== row);
-      return;
-    }
     const rest = trackRows.filter((r) => r !== row);
     if (!draft && rest.length && !server.tracks.some((tr) => tr.id !== row.id)) return toast($t('upload.saveFirst'));
     if (!confirm($t('upload.deleteTrackConfirm', { title: row.title }))) return;
@@ -276,39 +156,18 @@
     }
   }
 
-  async function replaceAudio({ row, file }) {
-    if (file.size > MAX_AUDIO_BYTES) return toast($t('upload.tooBig', { name: file.name }), 'error');
-    row.busy = true;
-    rows = rows;
-    try {
-      const res = await api.replaceTrackAudio(row.id, file);
-      row.durationMs = res.duration_ms;
-      toast($t('upload.replaced'));
-      clearPageCaches();
-    } catch (e) {
-      toast(e.message, 'error');
-    } finally {
-      row.busy = false;
-      rows = rows;
-    }
-  }
+  const uploadItem = (item, onProgress, signal) =>
+    item.video ? api.addReleaseYouTube(id, item.video, { signal }) : api.addReleaseAudio(id, item.file, { onProgress, signal });
 
-  async function addExisting() {
-    trackLinkError = '';
-    if (isShortDeezerLink(trackLink)) return (trackLinkError = $t('edit.shortLink'));
-    const tid = trackIdFrom(trackLink);
-    if (!tid) return (trackLinkError = $t('edit.badTrackLink'));
-    if (rows.some((r) => r.id === tid)) return (trackLinkError = $t('edit.trackExists'));
-    trackLinkBusy = true;
+  async function trackSaved(trackId) {
+    editingTrack = null;
+    clearPageCaches();
     try {
-      const tr = await api.discoverTrack(tid);
-      const artists = tr.contributors?.length ? tr.contributors : [{ id: tr.artist_id, name: tr.artist }];
-      rows = [...rows, rowFrom({ id: String(tr.id), title: tr.title, duration_ms: tr.duration_ms, explicit: tr.explicit, artists, other: true })];
-      trackLink = '';
-    } catch (e) {
-      trackLinkError = e.message;
-    } finally {
-      trackLinkBusy = false;
+      const tr = await api.discoverTrack(trackId);
+      const row = rows.find((r) => r.id === trackId);
+      if (row) Object.assign(row, rowFromCatalog(tr, id), { key: row.key });
+      rows = rows;
+    } catch {
     }
   }
 
@@ -389,7 +248,6 @@
     try {
       await api.deleteRelease(id);
       unguard();
-      queue.stop();
       clearPageCaches();
       toast($t('upload.deleted'));
       navigate(paths.uploads(), { replace: true });
@@ -420,10 +278,7 @@
       loading = false;
     }
   });
-  onDestroy(() => {
-    unguard();
-    queue.stop();
-  });
+  onDestroy(unguard);
 
   $: totalSec = trackRows.reduce((sum, r) => sum + (r.id ? r.durationMs || 0 : 0), 0) / 1000;
   $: kindLine = [recordTypeLabel(recordType, $lang), year(releaseDate)].filter(Boolean).join(' • ');
@@ -476,20 +331,15 @@
     <h2>{$t('upload.tracks')} <b class="req">*</b>{#if trackRows.length}<span class="count">{trackRows.length}</span>{/if}</h2>
     <TrackRows
       bind:rows
+      albumId={id}
+      upload={uploadItem}
       releaseArtists={artists}
       invalid={bad('tracks')}
       invalidTitles={bad('track_titles')}
-      on:files={(e) => addFiles(e.detail)}
-      on:rejected={() => toast($t('upload.notAudio'), 'error')}
-      on:retry={(e) => retryRow(e.detail)}
+      on:uploaded={(e) => uploaded(e.detail.row, e.detail.result)}
       on:remove={(e) => removeRow(e.detail)}
-      on:replace={(e) => replaceAudio(e.detail)}
-      on:replaceYouTube={(e) => replaceFromYouTube(e.detail)}
+      on:edit={(e) => (editingTrack = e.detail.id)}
     />
-    <LinkField id="existing-track" icon={Link2} label={$t('upload.addExisting')} hint={$t('upload.addExistingHint')} placeholder={$t('edit.trackLink')}
-      bind:value={trackLink} error={trackLinkError} busy={trackLinkBusy} on:submit={addExisting} />
-    <LinkField id="youtube-link" icon={SquarePlay} label={$t('upload.fromYouTube')} hint={$t('upload.fromYouTubeHint')} placeholder={$t('upload.youtubePlaceholder')} url
-      bind:value={youtubeLink} error={youtubeError} busy={youtubeBusy} on:submit={addYouTube} />
   </section>
 
   <VersionField bind:versionOf selfId={id} hint={$t('upload.versionHint')} />
@@ -517,3 +367,9 @@
     </div>
   </svelte:fragment>
 </EditShell>
+
+{#if editingTrack}
+  {#await import('../EditDialog.svelte') then m}
+    <svelte:component this={m.default} kind="track" deezerId={editingTrack} albumId={id} on:close={() => (editingTrack = null)} on:saved={() => trackSaved(editingTrack)} />
+  {/await}
+{/if}

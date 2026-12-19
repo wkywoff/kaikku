@@ -1,3 +1,5 @@
+import { isLocalId } from './links.js';
+
 export const RECORD_TYPES = ['single', 'ep', 'album', 'compile'];
 
 export const AUDIO_ACCEPT = 'audio/*,.flac,.wav,.aif,.aiff,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.opus,.mka,.webm';
@@ -151,6 +153,31 @@ export function createQueue(run, onChange, { maxRetries = 5, wait = (ms) => new 
     },
   };
 }
+
+export const artistRef = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
+
+export function rowFromCatalog(tr, albumId) {
+  const here = String(tr.album_id) === String(albumId);
+  const mine = here && isLocalId(tr.id);
+  const credited = tr.contributors?.length ? tr.contributors : [{ id: tr.artist_id, name: tr.artist }];
+  return {
+    key: String(tr.id),
+    id: String(tr.id),
+    title: tr.title,
+    durationMs: tr.duration_ms || 0,
+    explicit: !!tr.explicit,
+    artists: mine ? null : credited.filter((a) => a.name).map(artistRef),
+    other: !here,
+    catalog: here && !mine,
+    state: 'done',
+    progress: 1,
+    error: '',
+    open: false,
+    busy: false,
+  };
+}
+
+export const isLinked = (row) => !!(row.other || row.catalog);
 
 const NEW_ARTIST = 'new:';
 export const newArtist = (name) => ({ id: NEW_ARTIST + name, name, picture_url: null });

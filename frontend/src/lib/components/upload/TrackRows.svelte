@@ -1,13 +1,17 @@
 <script>
-  import { createEventDispatcher, tick } from 'svelte';
+  import { createEventDispatcher, onDestroy, tick } from 'svelte';
   import { dropRest, nextPaint, rowStep } from '../../dragDrop.js';
   import { api } from '../../api.js';
   import { t } from '../../i18n.js';
+  import { toast } from '../../stores/toast.js';
+  import { clearPageCaches } from '../../lru.js';
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
-  import { AUDIO_ACCEPT, discsOf } from '../../uploads.js';
+  import { trackIdFrom, isShortDeezerLink } from '../../links.js';
+  import { AUDIO_ACCEPT, MAX_AUDIO_BYTES, createQueue, discsOf, rowFromCatalog, isLinked } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
   import AudioDrop from './AudioDrop.svelte';
+  import LinkField from './LinkField.svelte';
   import AlignJustify from '@lucide/svelte/icons/align-justify';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -19,28 +23,205 @@
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import X from '@lucide/svelte/icons/x';
   import Link2 from '@lucide/svelte/icons/link-2';
+  import SquarePlay from '@lucide/svelte/icons/square-play';
+  import Pencil from '@lucide/svelte/icons/pencil';
+  import Replace from '@lucide/svelte/icons/replace';
   import Disc3 from '@lucide/svelte/icons/disc-3';
   import Plus from '@lucide/svelte/icons/plus';
 
   export let rows = [];
+  export let albumId;
+  export let upload;
   export let releaseArtists = [];
   export let invalidTitles = false;
   export let invalid = false;
+  export let discs = true;
+  export let keepOne = false;
+  export let dropHint = '';
+  export let uploading = false;
 
   const dispatch = createEventDispatcher();
   let replaceInput;
   let replaceRow = null;
+  let replacing = null;
+  let swapLink = '';
+  let swapError = '';
+  let swapBusy = false;
+  let trackLink = '';
+  let trackLinkError = '';
+  let trackLinkBusy = false;
+  let youtubeLink = '';
+  let youtubeError = '';
+  let youtubeBusy = false;
 
+  const changed = () => ((rows = rows), dispatch('change'));
+
+  const queue = createQueue((item, onProgress, signal) => upload(item, onProgress, signal), syncQueue);
+  onDestroy(() => queue.stop());
+
+  function syncQueue() {
+    for (const item of queue.items) {
+      const row = rows.find((r) => r.key === item.key);
+      if (!row || row.id) continue;
+      row.state = item.state;
+      row.progress = item.progress;
+      row.error = item.error;
+      if (item.state === 'done' && item.result) dispatch('uploaded', { row, result: item.result });
+    }
+    rows = rows;
+  }
+  $: uploading = rows.some((r) => !r.sep && !r.id && r.state !== 'error');
+
+  const pendingRow = (item, title, durationMs) => ({
+    key: item.key,
+    id: null,
+    title,
+    durationMs,
+    explicit: false,
+    artists: null,
+    state: item.state,
+    progress: 0,
+    error: '',
+    open: false,
+  });
+
+  function queued(add, rowOf) {
+    const before = queue.items.length;
+    add();
+    rows = [...rows, ...queue.items.slice(before).map(rowOf)];
+    syncQueue();
+  }
+
+  function addFiles(files) {
+    const ok = files.filter((file) => file.size <= MAX_AUDIO_BYTES || (toast($t('upload.tooBig', { name: file.name }), 'error'), false));
+    if (ok.length) queued(() => queue.add(ok), (item) => pendingRow(item, item.file.name, 0));
+  }
+
+  async function addYouTube() {
+    youtubeError = '';
+    youtubeBusy = true;
+    try {
+      const { videos } = await api.youtubeListing(youtubeLink.trim());
+      if (!videos.length) return (youtubeError = $t('upload.youtubeEmpty'));
+      queued(() => queue.addVideos(videos), (item) => pendingRow(item, item.video.title, item.video.duration_ms));
+      youtubeLink = '';
+    } catch (e) {
+      youtubeError = e.message;
+    } finally {
+      youtubeBusy = false;
+    }
+  }
+
+  async function trackByLink(text) {
+    if (isShortDeezerLink(text)) throw new Error($t('edit.shortLink'));
+    const id = trackIdFrom(text);
+    if (!id) throw new Error($t('edit.badTrackLink'));
+    if (rows.some((r) => r.id === id)) throw new Error($t('edit.trackExists'));
+    return rowFromCatalog(await api.discoverTrack(id), albumId);
+  }
+
+  async function addExisting() {
+    trackLinkError = '';
+    trackLinkBusy = true;
+    try {
+      rows = [...rows, await trackByLink(trackLink)];
+      trackLink = '';
+      dispatch('change');
+    } catch (e) {
+      trackLinkError = e.message;
+    } finally {
+      trackLinkBusy = false;
+    }
+  }
+
+  function startSwap(row) {
+    replacing = row.key;
+    swapLink = '';
+    swapError = '';
+  }
+
+  async function swap(row) {
+    swapError = '';
+    swapBusy = true;
+    try {
+      const next = await trackByLink(swapLink);
+      rows = rows.map((r) => (r === row ? next : r));
+      replacing = null;
+      dispatch('change');
+    } catch (e) {
+      swapError = e.message;
+    } finally {
+      swapBusy = false;
+    }
+  }
+
+  function retry(row) {
+    const item = queue.items.find((i) => i.key === row.key);
+    if (item) queue.retry(item);
+  }
+
+  function remove(row) {
+    if (!row.id) {
+      const item = queue.items.find((i) => i.key === row.key);
+      if (item && item.state !== 'error' && item.state !== 'queued') return toast($t('upload.waitUpload'));
+      if (item) item.state = 'error';
+      rows = rows.filter((r) => r !== row);
+      return;
+    }
+    if (isLinked(row)) {
+      rows = rows.filter((r) => r !== row);
+      if (replacing === row.key) replacing = null;
+      dispatch('change');
+      return;
+    }
+    dispatch('remove', row);
+  }
+
+  async function withBusy(row, work) {
+    row.busy = true;
+    rows = rows;
+    try {
+      const res = await work();
+      row.durationMs = res.duration_ms;
+      toast($t('upload.replaced'));
+      clearPageCaches();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      row.busy = false;
+      rows = rows;
+    }
+  }
+
+  function replaceAudio(row, file) {
+    if (file.size > MAX_AUDIO_BYTES) return toast($t('upload.tooBig', { name: file.name }), 'error');
+    withBusy(row, () => api.replaceTrackAudio(row.id, file));
+  }
+
+  function replaceFromYouTube(row) {
+    const link = row.youtube?.trim();
+    if (link) withBusy(row, () => api.replaceTrackYouTube(row.id, link));
+  }
+
+  $: songCount = rows.filter((r) => !r.sep).length;
 
   function menu(e, row) {
-    if (row.other) return openMenu(e, [{ label: $t('upload.removeFromRelease'), icon: X, onClick: () => dispatch('remove', row) }]);
-    openMenu(e, [
-      ...(row.id ? [{ label: $t('upload.trackDetails'), icon: UsersRound, onClick: () => toggleDetails(row) }] : []),
-      ...(row.id
-        ? [{ label: $t('upload.replaceAudio'), icon: FileAudio, onClick: () => ((replaceRow = row), replaceInput.click()) }]
-        : []),
-      { label: $t('upload.removeTrack'), icon: Trash2, danger: true, onClick: () => dispatch('remove', row) },
-    ]);
+    const items = [];
+    if (row.id && isLinked(row)) {
+      items.push({ label: $t('edit.trackTitle'), icon: Pencil, onClick: () => dispatch('edit', row) });
+      items.push({ label: $t('edit.replaceTrack'), icon: Replace, onClick: () => startSwap(row) });
+    } else if (row.id) {
+      items.push({ label: $t('upload.trackDetails'), icon: UsersRound, onClick: () => toggleDetails(row) });
+      items.push({ label: $t('upload.replaceAudio'), icon: FileAudio, onClick: () => ((replaceRow = row), replaceInput.click()) });
+    }
+    if (!keepOne || songCount > 1 || !row.id) {
+      items.push(
+        row.id && isLinked(row)
+          ? { label: $t('upload.removeFromRelease'), icon: X, onClick: () => remove(row) }
+          : { label: $t('upload.removeTrack'), icon: Trash2, danger: true, onClick: () => remove(row) },
+      );
+    }
+    openMenu(e, items);
   }
 
   async function toggleDetails(row) {
@@ -61,8 +242,6 @@
     row.artists = on ? releaseArtists.map((a) => ({ ...a })) : null;
     changed();
   }
-
-  const changed = () => ((rows = rows), dispatch('change'));
 
   $: numbers = new Map(discsOf(rows).map(({ row, disc, n }) => [row.key, { disc, n }]));
   $: lastDisc = Math.max(1, ...[...numbers.values()].map((x) => x.disc));
@@ -136,7 +315,7 @@
   on:change={(e) => {
     const f = e.currentTarget.files[0];
     e.currentTarget.value = '';
-    if (f && replaceRow) dispatch('replace', { row: replaceRow, file: f });
+    if (f && replaceRow) replaceAudio(replaceRow, f);
   }}
 />
 
@@ -147,7 +326,7 @@
       <div
         class="slot"
         class:lifted={drag?.i === i || settling?.key === row.key}
-        class:open={row.open}
+        class:open={row.open || replacing === row.key}
         class:sep={row.sep}
         style:transform={drag ? `translateY(${shift(i, drag, target)}px)` : settling?.key === row.key ? `translateY(${settling.dy}px)` : null}
       >
@@ -172,9 +351,9 @@
           {:else}
           <span class="n num">{numbers.get(row.key)?.n ?? i + 1}</span>
           <div class="main">
-            {#if row.other}
+            {#if row.id && isLinked(row)}
               <span class="title fixed">{row.title}</span>
-              <span class="who">{artistNames(row)}{' • '}<em>{$t('edit.otherRelease')}</em></span>
+              <span class="who">{artistNames(row)}{#if row.other}{' • '}<em>{$t('edit.otherRelease')}</em>{/if}</span>
             {:else}
               <input
                 class="title"
@@ -206,10 +385,12 @@
               {/if}
             {/if}
           </div>
-          {#if row.other}
+          {#if row.id && isLinked(row)}
             <span class="e on" class:ghost={!row.explicit} title={row.explicit ? $t('upload.explicitHint') : null}>E</span>
             <span class="dur num">{formatTime((row.durationMs || 0) / 1000)}</span>
-            <span class="ok linked" title={$t('edit.otherRelease')}><Link2 size={16} /></span>
+            <button type="button" class="icon-btn pencil" title={$t('edit.trackTitle')} aria-label={$t('edit.trackTitle')} on:click={() => dispatch('edit', row)}>
+              <Pencil size={18} />
+            </button>
           {:else if row.id}
             <button
               type="button"
@@ -226,7 +407,7 @@
               <span class="ok" title={$t('upload.ready')}><CircleCheck size={16} /></span>
             {/if}
           {:else if row.state === 'error'}
-            <button type="button" class="icon-btn" title={$t('upload.retry')} aria-label={$t('upload.retry')} on:click={() => dispatch('retry', row)}>
+            <button type="button" class="icon-btn" title={$t('upload.retry')} aria-label={$t('upload.retry')} on:click={() => retry(row)}>
               <RotateCw size={18} />
             </button>
           {/if}
@@ -235,7 +416,21 @@
           </button>
           {/if}
         </div>
-        {#if row.open && row.id && !row.other && !row.sep}
+        {#if replacing === row.key}
+          <div class="swap field">
+            <div class="link-row">
+              <!-- svelte-ignore a11y_autofocus -->
+              <input class="input" type="text" bind:value={swapLink} placeholder={$t('edit.trackLink')} aria-label={$t('edit.replaceTrack')} autofocus
+                on:keydown={(e) => (e.key === 'Enter' && (e.preventDefault(), swap(row))) || (e.key === 'Escape' && (replacing = null))} />
+              <button type="button" class="pill outline lg" disabled={!swapLink.trim() || swapBusy} on:click={() => swap(row)}>
+                {#if swapBusy}<LoaderCircle class="spin" size={16} />{/if}{$t('edit.replace')}
+              </button>
+              <button type="button" class="icon-btn" title={$t('album.close')} aria-label={$t('album.close')} on:click={() => (replacing = null)}><X size={18} /></button>
+            </div>
+            {#if swapError}<p class="error-text">{swapError}</p>{:else}<small>{$t('edit.swapHint')}</small>{/if}
+          </div>
+        {/if}
+        {#if row.open && row.id && !isLinked(row) && !row.sep}
           <div class="details">
             <label class="check">
               <input type="checkbox" checked={!!row.artists} on:change={(e) => ownArtists(row, e.currentTarget.checked)} />
@@ -256,7 +451,7 @@
               <span>{$t('upload.replaceFromYouTube')}<small>{$t('upload.replaceFromYouTubeHint')}</small></span>
               <div class="link-row">
                 <input class="input" type="url" inputmode="url" bind:value={row.youtube} placeholder={$t('upload.youtubeVideoPlaceholder')} aria-label={$t('upload.replaceFromYouTube')} />
-                <button type="button" class="pill outline lg" disabled={!row.youtube?.trim() || row.busy} on:click={() => dispatch('replaceYouTube', { row, link: row.youtube.trim() })}>
+                <button type="button" class="pill outline lg" disabled={!row.youtube?.trim() || row.busy} on:click={() => replaceFromYouTube(row)}>
                   {#if row.busy}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.replaceShort')}
                 </button>
               </div>
@@ -266,7 +461,7 @@
       </div>
     {/each}
   </div>
-  {#if rows.some((r) => !r.sep) && !rows[rows.length - 1].sep}
+  {#if discs && rows.some((r) => !r.sep) && !rows[rows.length - 1].sep}
     <button type="button" class="add-disc" title={$t('upload.addDiscHint')} on:click={addDisc}>
       <Plus size={16} /> {$t('upload.addDisc', { n: lastDisc + 1 })}
     </button>
@@ -274,7 +469,14 @@
 {/if}
 
 <div class="upload" class:alone={!rows.length}>
-  <AudioDrop invalid={invalid && !rows.length} on:files on:rejected />
+  <AudioDrop hint={dropHint} invalid={invalid && !rows.length} on:files={(e) => addFiles(e.detail)} on:rejected={() => toast($t('upload.notAudio'), 'error')} />
+</div>
+
+<div class="links">
+  <LinkField id="existing-track" icon={Link2} label={$t('upload.addExisting')} hint={$t('upload.addExistingHint')} placeholder={$t('edit.trackLink')}
+    bind:value={trackLink} error={trackLinkError} busy={trackLinkBusy} on:submit={addExisting} />
+  <LinkField id="youtube-link" icon={SquarePlay} label={$t('upload.fromYouTube')} hint={$t('upload.fromYouTubeHint')} placeholder={$t('upload.youtubePlaceholder')} url
+    bind:value={youtubeLink} error={youtubeError} busy={youtubeBusy} on:submit={addYouTube} />
 </div>
 
 <style>
@@ -288,6 +490,20 @@
   }
   .upload.alone {
     margin-top: 0;
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .swap {
+    padding: 10px 8px 12px 68px;
+  }
+  .swap small {
+    margin-top: 0;
+  }
+  .error-text {
+    margin: 0;
   }
   .slot {
     position: relative;
@@ -504,8 +720,7 @@
     color: var(--ok);
     flex-shrink: 0;
   }
-  .ok.busy,
-  .ok.linked {
+  .ok.busy {
     color: var(--text-dim);
   }
   .e.ghost {
@@ -554,8 +769,12 @@
     min-width: 0;
   }
   @media (max-width: 560px) {
-    .details {
+    .details,
+    .swap {
       padding-left: 12px;
+    }
+    .pencil {
+      display: none;
     }
     .dur {
       display: none;

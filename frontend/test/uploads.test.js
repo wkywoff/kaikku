@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -128,4 +128,21 @@ test('the upload queue takes YouTube videos one at a time, like files', async ()
   await finished;
   assert.deepEqual(ran, ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
   assert.ok(q.items.every((i) => i.key.startsWith('y') && i.result?.track));
+});
+
+test('rowFromCatalog tells this release\'s own songs from linked ones', () => {
+  const deezer = rowFromCatalog({ id: 501, title: 'A', album_id: 77, duration_ms: 1000, artist_id: 5, artist: 'Band' }, '77');
+  assert.equal(deezer.catalog, true);
+  assert.equal(deezer.other, false);
+  assert.deepEqual(deezer.artists, [{ id: '5', name: 'Band', picture_url: null }]);
+  assert.equal(isLinked(deezer), true);
+
+  const bonus = rowFromCatalog({ id: 'k12', title: 'Bonus', album_id: '77', contributors: [{ id: 5, name: 'Band' }] }, 77);
+  assert.equal(isLinked(bonus), false);
+  assert.equal(bonus.artists, null);
+
+  const borrowed = rowFromCatalog({ id: 'k3', title: 'Other', album_id: 'k2', contributors: [{ id: 'k1', name: 'Someone' }] }, '77');
+  assert.equal(borrowed.other, true);
+  assert.equal(borrowed.catalog, false);
+  assert.equal(isLinked(borrowed), true);
 });
