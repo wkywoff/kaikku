@@ -95,10 +95,15 @@ func borrowed(t deezer.Track, albumID string) bool {
 	return t.AlbumID != "" && t.AlbumID != "0" && t.AlbumID != albumID && validDeezerID(t.AlbumID)
 }
 
-func ownTracks(tracks []deezer.Track, albumID string) []deezer.Track {
+func ownFirst(tracks []deezer.Track, albumID string) []deezer.Track {
 	out := make([]deezer.Track, 0, len(tracks))
 	for _, t := range tracks {
 		if !borrowed(t, albumID) {
+			out = append(out, t)
+		}
+	}
+	for _, t := range tracks {
+		if borrowed(t, albumID) {
 			out = append(out, t)
 		}
 	}
@@ -138,8 +143,8 @@ func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) 
 		}
 	}
 	for i, t := range tracks {
-		if want(t) {
-			tracks[i].Plays = plays[t.AlbumID][t.ID]
+		if n := plays[t.AlbumID][t.ID]; want(t) && n > 0 {
+			tracks[i].Plays = n
 		}
 	}
 	for _, id := range from {
@@ -243,7 +248,7 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	paired, ids := pairTracks(ownTracks(tracks, id), a.Tracks)
+	paired, ids := pairTracks(ownFirst(tracks, id), a.Tracks, func(t deezer.Track) bool { return !borrowed(t, id) })
 	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
 	if err != nil {
 		return err
@@ -308,7 +313,7 @@ func closeEnough(a, b int64) bool {
 	return d <= albumTrackSlackMs && d >= -albumTrackSlackMs
 }
 
-func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack) (map[string]int64, map[string]string) {
+func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack, byPlace func(deezer.Track) bool) (map[string]int64, map[string]string) {
 	plays := map[string]int64{}
 	ids := map[string]string{}
 	used := make([]bool, len(theirs))
@@ -329,7 +334,7 @@ func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack) (map[string]
 	}
 	for _, t := range tracks {
 		disc := max(t.DiscNo, 1)
-		if take(t, func(x spotify.AlbumTrack) bool { return max(x.Disc, 1) == disc && x.Number == t.TrackNo }) {
+		if byPlace(t) && take(t, func(x spotify.AlbumTrack) bool { return max(x.Disc, 1) == disc && x.Number == t.TrackNo }) {
 			continue
 		}
 		key := matchKey(t.Title)
