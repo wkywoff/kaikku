@@ -275,6 +275,7 @@
 <div
   class="tracklist"
   class:compact
+  class:dense={viewCompact}
   class:with-album={albumCol}
   class:with-added={addedCol}
   class:with-plays={playsCol}
@@ -344,7 +345,7 @@
       </span>
 
       <span class="c-title">
-        {#if showCover && !compact}
+        {#if showCover && !viewCompact}
           {#if row.coverUrl}<img class="cover" src={sized(row.coverUrl, 64)} alt="" loading={restored ? 'eager' : 'lazy'} draggable="false" />{:else}<span class="cover"></span>{/if}
         {/if}
         <span class="text">
@@ -484,7 +485,7 @@
       visibility: visible;
     }
   }
-  .compact .artists {
+  .dense .artists {
     display: none;
   }
   .tracklist.no-dur {
@@ -585,7 +586,7 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
-  .compact .row {
+  .dense .row {
     min-height: 32px;
   }
   .row.with-adder {
@@ -829,10 +830,10 @@
       width: 100%;
     }
 
-    .compact .artists {
+    .dense .artists {
       display: block;
     }
-    .compact .row {
+    .dense .row {
       min-height: 48px;
     }
   }
