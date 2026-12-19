@@ -11,7 +11,9 @@
   import { openMenu } from '../stores/contextMenu.js';
   import { trackMenuItems, trackMenuHeader } from '../trackMenu.js';
   import { fullNumber, shortDate } from '../format.js';
-  import { layoutKey, loadWidths, moveBorder, saveWidths, shownColumns, userCols } from '../trackColumns.js';
+  import { layoutKey, loadHidden, loadWidths, moveBorder, saveHidden, saveWidths, shownColumns, toggleHidden, userCols } from '../trackColumns.js';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ArtistLinks from './ArtistLinks.svelte';
   import { createEventDispatcher, tick, onDestroy } from 'svelte';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -29,8 +31,48 @@
   export let showAdded = false;
   export let showPlays = false;
 
-  $: layout = { compact, album: showAlbum, added: showAdded, plays: showPlays };
-  $: columnsKey = layoutKey(layout);
+  $: baseKey = layoutKey({ compact: viewCompact, album: showAlbum, added: showAdded, plays: showPlays });
+  let hidden = [];
+  let hiddenFor = '';
+  $: if (baseKey !== hiddenFor) {
+    hiddenFor = baseKey;
+    hidden = loadHidden(baseKey);
+  }
+  $: albumCol = showAlbum && !hidden.includes('album');
+  $: addedCol = showAdded && !hidden.includes('added');
+  $: playsCol = showPlays && !hidden.includes('plays');
+  $: durCol = !hidden.includes('duration');
+  $: layout = { compact, album: albumCol, added: addedCol, plays: playsCol };
+  $: columnsKey = layoutKey(layout) + (durCol ? '' : '+nodur');
+
+  const COLUMN_LABELS = { artist: 'tracks.artist', album: 'tracks.album', added: 'tracks.added', plays: 'tracks.plays', duration: 'tracks.duration' };
+
+  function columnItems() {
+    const options = [viewCompact && 'artist', showAlbum && 'album', showAdded && 'added', showPlays && 'plays', 'duration'].filter(Boolean);
+    return [
+      { heading: $t('tracks.columns') },
+      ...options.map((c) => ({
+        label: $t(COLUMN_LABELS[c]),
+        checked: !hidden.includes(c),
+        keepOpen: true,
+        onClick: () => {
+          hidden = toggleHidden(hidden, c);
+          saveHidden(baseKey, hidden);
+          return columnItems();
+        },
+      })),
+      { separator: true },
+      { label: $t('tracks.columnsReset'), icon: RotateCcw, onClick: resetLayout },
+    ];
+  }
+
+  function resetLayout() {
+    saveWidths(columnsKey, null);
+    saveWidths(baseKey, null);
+    saveHidden(baseKey, null);
+    hidden = [];
+    widths = loadWidths(baseKey);
+  }
   $: resizable = header ? shownColumns(layout) : [];
   let widths = null;
   let widthsFor = '';
@@ -81,7 +123,8 @@
   export let queue = null;
 
   $: mode = view || $settings.trackView;
-  $: compact = mode === 'compact';
+  $: viewCompact = mode === 'compact';
+  $: compact = viewCompact && !hidden.includes('artist');
 
   $: multiDisc = new Set(rows.map((r) => r.discNo || 1)).size > 1;
 
@@ -232,9 +275,10 @@
 <div
   class="tracklist"
   class:compact
-  class:with-album={showAlbum}
-  class:with-added={showAdded}
-  class:with-plays={showPlays}
+  class:with-album={albumCol}
+  class:with-added={addedCol}
+  class:with-plays={playsCol}
+  class:no-dur={!durCol}
   class:custom-cols={!!customCols}
   class:resizing={!!resizing}
   class:reorderable
@@ -248,12 +292,16 @@
       <span class="c-num">{numbered ? '#' : ''}</span>
       <span data-col="title">{$t('tracks.title')}</span>
       {#if compact}<span class="c-artist" data-col="artist">{#if resizable.includes('artist')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'artist')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.artist')}</span>{/if}
-      {#if showAlbum}<span class="c-album" data-col="album">{#if resizable.includes('album')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'album')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.album')}</span>{/if}
-      {#if showAdded}<span class="c-added" data-col="added">{#if resizable.includes('added')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'added')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.added')}</span>{/if}
-      {#if showPlays}<span class="c-plays" data-col="plays">{#if resizable.includes('plays')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'plays')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.plays')}</span>{/if}
+      {#if albumCol}<span class="c-album" data-col="album">{#if resizable.includes('album')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'album')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.album')}</span>{/if}
+      {#if addedCol}<span class="c-added" data-col="added">{#if resizable.includes('added')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'added')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.added')}</span>{/if}
+      {#if playsCol}<span class="c-plays" data-col="plays">{#if resizable.includes('plays')}<span class="col-resize" role="separator" aria-orientation="vertical" aria-label={$t('tracks.resizeColumn')} on:pointerdown={(e) => startResize(e, 'plays')} on:pointermove={moveResize} on:pointerup={endResize} on:pointercancel={endResize} on:dblclick={resetColumns}></span>{/if}{$t('tracks.plays')}</span>{/if}
       <span></span>
       <span class="c-dur" title={$t('tracks.duration')}><Clock3 size={16} /></span>
-      <span></span>
+      <span class="c-cols">
+        <button type="button" class="icon-btn small cols-btn" title={$t('tracks.columns')} aria-label={$t('tracks.columns')} on:click={(e) => openMenu(e, columnItems())}>
+          <ChevronDown size={18} />
+        </button>
+      </span>
     </div>
   {/if}
 
@@ -314,17 +362,17 @@
         <span class="c-artist"><ArtistLinks artists={row.artists} /></span>
       {/if}
 
-      {#if showAlbum}
+      {#if albumCol}
         <span class="c-album">
           {#if row.album?.href}<a href={row.album.href} use:link>{row.album.title}</a>{:else}{row.album?.title ?? ''}{/if}
         </span>
       {/if}
 
-      {#if showAdded}
+      {#if addedCol}
         <span class="c-added">{shortDate(row.addedAt, $lang)}</span>
       {/if}
 
-      {#if showPlays}
+      {#if playsCol}
         <span class="c-plays num">{fullNumber(row.plays, $lang)}</span>
       {/if}
 
@@ -382,23 +430,23 @@
     }
   }
   .tracklist {
-    --cols: 40px minmax(0, 1fr) 32px 48px 32px;
+    --cols: 40px minmax(0, 1fr) 32px var(--dur-col, 48px) 32px;
   }
   .tracklist.with-album {
-    --cols: 40px minmax(0, 4fr) minmax(0, 3fr) 32px 48px 32px;
+    --cols: 40px minmax(0, 4fr) minmax(0, 3fr) 32px var(--dur-col, 48px) 32px;
   }
   .tracklist.compact {
-    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) 32px 48px 32px;
+    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
   }
   .tracklist.compact.with-album {
-    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 32px 48px 32px;
+    --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
   }
   @media not all and (max-width: 768px) {
     .tracklist.with-plays {
-      --cols: 40px minmax(0, 4fr) minmax(96px, 2fr) 32px 48px 32px;
+      --cols: 40px minmax(0, 4fr) minmax(96px, 2fr) 32px var(--dur-col, 48px) 32px;
     }
     .tracklist.compact.with-plays {
-      --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, 2fr) 32px 48px 32px;
+      --cols: 40px minmax(0, 3fr) minmax(0, 2fr) minmax(96px, 2fr) 32px var(--dur-col, 48px) 32px;
     }
   }
   .c-plays {
@@ -422,11 +470,11 @@
     }
     .with-added .head,
     .with-added .row {
-      --cols: 40px minmax(0, 4fr) minmax(0, 3fr) minmax(0, 2fr) 32px 48px 32px;
+      --cols: 40px minmax(0, 4fr) minmax(0, 3fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
     }
     .with-added.compact .head,
     .with-added.compact .row {
-      --cols: 40px minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 2fr) 32px 48px 32px;
+      --cols: 40px minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
     }
     .tracklist.with-added.custom-cols.custom-cols .head,
     .tracklist.with-added.custom-cols.custom-cols .row {
@@ -438,6 +486,25 @@
   }
   .compact .artists {
     display: none;
+  }
+  .tracklist.no-dur {
+    --dur-col: 0px;
+  }
+  .no-dur .c-dur {
+    visibility: hidden;
+    overflow: hidden;
+  }
+  .c-cols {
+    display: flex;
+    justify-content: center;
+  }
+  .cols-btn {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .head:hover .cols-btn,
+  .cols-btn:focus-visible {
+    opacity: 1;
   }
   .head,
   .row {

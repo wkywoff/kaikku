@@ -45,6 +45,11 @@
   }
 
   function run(item) {
+    if (item.keepOpen) {
+      const next = item.onClick?.();
+      if (Array.isArray(next)) contextMenu.update((m) => (m ? { ...m, items: next } : m));
+      return;
+    }
     closeMenu();
     if (item.href) navigateAfterPaint(item.href);
     else item.onClick?.();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutKey, shownColumns, userCols, moveBorder, loadWidths, saveWidths } from '../src/lib/trackColumns.js';
+import { layoutKey, shownColumns, userCols, moveBorder, loadWidths, saveWidths, loadHidden, saveHidden, toggleHidden } from '../src/lib/trackColumns.js';
 
 const memory = () => {
   const data = new Map();
@@ -12,7 +12,7 @@ test('each tracklist layout has its own resizable columns', () => {
   assert.equal(layoutKey(playlist), 'compact+album+added');
   assert.deepEqual(shownColumns(playlist), ['title', 'artist', 'album', 'added']);
   assert.deepEqual(shownColumns({ compact: false, album: false, added: false, plays: true }), ['title', 'plays']);
-  assert.equal(userCols(['title', 'plays'], { title: 0.75, plays: 0.25 }), '40px minmax(0, 0.75fr) minmax(0, 0.25fr) 32px 48px 32px');
+  assert.equal(userCols(['title', 'plays'], { title: 0.75, plays: 0.25 }), '40px minmax(0, 0.75fr) minmax(0, 0.25fr) 32px var(--dur-col, 48px) 32px');
   assert.equal(userCols(['title', 'plays'], { title: 1 }), '');
 });
 
@@ -34,4 +34,18 @@ test('widths are kept per layout and can be reset', () => {
   saveWidths('list+plays', null, storage);
   assert.equal(loadWidths('list+plays', storage), null);
   assert.deepEqual(loadWidths('compact+album', storage), { title: 0.5, artist: 0.25, album: 0.25 });
+});
+
+test('hidden columns are kept per layout and only known ones count', () => {
+  const storage = memory();
+  let hidden = toggleHidden([], 'plays');
+  hidden = toggleHidden(hidden, 'duration');
+  assert.deepEqual(hidden, ['plays', 'duration']);
+  saveHidden('list+plays', hidden, storage);
+  assert.deepEqual(loadHidden('list+plays', storage), ['plays', 'duration']);
+  assert.deepEqual(toggleHidden(hidden, 'plays'), ['duration']);
+  storage.setItem('kaikku_tracklist_hidden', JSON.stringify({ x: ['title', 'album'] }));
+  assert.deepEqual(loadHidden('x', storage), ['album']);
+  saveHidden('x', [], storage);
+  assert.deepEqual(loadHidden('x', storage), []);
 });
