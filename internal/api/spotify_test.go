@@ -167,7 +167,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 					{"track":{"uri":"spotify:track:9","name":"Right Song","playcount":"77","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":150000}}}]}}}}`))
 			case "spotify:album:" + spAlbum2:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Second Album","tracksV2":{"totalCount":1,"items":[
-					{"track":{"uri":"spotify:track:4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))
+					{"track":{"uri":"spotify:track:4OnlyOnlyOnlyOnlyOnly4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))
 			default:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"NotFound"}}}`))
 			}
@@ -293,7 +293,7 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 		case "/album/320":
 			w.Write([]byte(`{"id":320,"title":"Nowhere","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320/tracks":
-			w.Write([]byte(`{"data":[{"id":321,"title":"Lost","duration":100,"track_position":1,"disk_number":1,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+			w.Write([]byte(`{"data":[{"id":321,"title":"Only","duration":120,"track_position":1,"disk_number":1,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -850,5 +850,51 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	f.albumPage(t, "330")
 	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:77]" {
 		t.Fatalf("plays = %v, want the replacement song paired by its place", plays)
+	}
+}
+
+func TestSpotify_AlbumLinkByHand(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	link := func(method, body string, want int) spotifyLink {
+		t.Helper()
+		var out spotifyLink
+		json.Unmarshal(call(t, f.router, method, "/api/discover/albums/320/spotify-link", f.token, body, want), &out)
+		return out
+	}
+	f.albumPage(t, "320")
+	if l := link("GET", "", http.StatusOK); l.SpotifyID != "" || !l.Checked {
+		t.Fatalf("before: %+v", l)
+	}
+	link("PUT", `{"link":"https://open.spotify.com/artist/`+spBand+`"}`, http.StatusBadRequest)
+	link("PUT", `{"link":"https://open.spotify.com/album/0000000000000000000000"}`, http.StatusBadRequest)
+
+	l := link("PUT", `{"link":"https://open.spotify.com/intl-de/album/`+spAlbum2+`?si=x"}`, http.StatusOK)
+	if l.SpotifyID != spAlbum2 || l.MatchedBy != spotifyByHand {
+		t.Fatalf("linked: %+v", l)
+	}
+	if _, plays := f.albumPage(t, "320"); fmt.Sprint(plays) != "map[321:42]" {
+		t.Fatalf("plays from the linked album = %v", plays)
+	}
+	if id, err := f.srv.spotifyTrackOf(context.Background(), "321"); err != nil || id != "4OnlyOnlyOnlyOnlyOnly4" {
+		t.Fatalf("song on Spotify through the linked album = %q, %v", id, err)
+	}
+
+	f.db.Exec(`UPDATE spotify_albums SET stats_at = now() - interval '2 days'`)
+	searches := f.sp.albumSearches.Load()
+	f.srv.refreshSpotifyAlbum(context.Background(), "320")
+	if l := link("GET", "", http.StatusOK); l.SpotifyID != spAlbum2 || f.sp.albumSearches.Load() != searches {
+		t.Fatalf("the daily refresh searched again or dropped the link: %+v", l)
+	}
+
+	if l := link("PUT", `{"link":""}`, http.StatusOK); l.SpotifyID != "" || l.MatchedBy != spotifyByHand {
+		t.Fatalf("unlinked: %+v", l)
+	}
+	lookups := f.sp.albumLookups.Load()
+	if _, plays := f.albumPage(t, "320"); len(plays) != 0 || f.sp.albumLookups.Load() != lookups {
+		t.Fatalf("an album unlinked by hand: plays %v, looked up again: %v", plays, f.sp.albumLookups.Load() != lookups)
+	}
+
+	if l := link("DELETE", "", http.StatusOK); l.MatchedBy == spotifyByHand {
+		t.Fatalf("after reset: %+v", l)
 	}
 }

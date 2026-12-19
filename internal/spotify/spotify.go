@@ -114,6 +114,19 @@ func ArtistIDFrom(link string) (string, bool) {
 	return "", false
 }
 
+var albumLinkPattern = regexp.MustCompile(`(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?album/|spotify:album:)([0-9A-Za-z]{22})(?:[/?#]|$)`)
+
+func AlbumIDFrom(link string) (string, bool) {
+	link = strings.TrimSpace(link)
+	if ValidID(link) {
+		return link, true
+	}
+	if m := albumLinkPattern.FindStringSubmatch(link); m != nil {
+		return m[1], true
+	}
+	return "", false
+}
+
 type Artist struct {
 	ID               string
 	Name             string

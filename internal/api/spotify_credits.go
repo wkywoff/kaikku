@@ -106,6 +106,13 @@ func (s *Server) spotifyTrackOf(ctx context.Context, id string) (string, error) 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+	err = s.DB.QueryRow(`SELECT tracks->>$1 FROM spotify_albums WHERE tracks ? $1 AND spotify_id IS NOT NULL LIMIT 1`, id).Scan(&known)
+	if err == nil && spotify.ValidID(known) {
+		return known, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	t, err := s.Deezer.GetTrack(id)
 	if err != nil {
 		return "", err

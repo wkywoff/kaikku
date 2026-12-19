@@ -13,6 +13,7 @@
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
   import { createNewArtists } from '../../uploads.js';
   import EditShell from './EditShell.svelte';
+  import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
   import ReleaseDetails from './ReleaseDetails.svelte';
   import VersionField from './VersionField.svelte';
@@ -291,6 +292,8 @@
   </section>
 
   <VersionField bind:versionOf selfId={id} hint={$t('edit.versionHint')} />
+
+  <SpotifyAlbumField albumId={id} />
 
   <svelte:fragment slot="bar">
     <p class="status">{$t(dirty ? 'upload.unsaved' : 'edit.allSaved')}</p>

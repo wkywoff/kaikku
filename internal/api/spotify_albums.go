@@ -24,6 +24,7 @@ const (
 
 type spotifyAlbumRow struct {
 	spotifyID string
+	matchedBy string
 	matchedAt time.Time
 	statsAt   sql.NullTime
 	label     string
@@ -36,7 +37,7 @@ func (r *spotifyAlbumRow) stale(now time.Time) bool {
 		return true
 	}
 	if r.spotifyID == "" {
-		return now.Sub(r.matchedAt) > spotifyRetryMatch
+		return r.matchedBy != spotifyByHand && now.Sub(r.matchedAt) > spotifyRetryMatch
 	}
 	return !r.statsAt.Valid || now.Sub(r.statsAt.Time) > spotifyStatsTTL
 }
@@ -45,8 +46,8 @@ func (s *Server) spotifyAlbumOf(id string) (*spotifyAlbumRow, error) {
 	var r spotifyAlbumRow
 	var copyright, plays []byte
 	err := s.DB.QueryRow(
-		`SELECT coalesce(spotify_id, ''), matched_at, stats_at, label, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
-	).Scan(&r.spotifyID, &r.matchedAt, &r.statsAt, &r.label, &copyright, &plays)
+		`SELECT coalesce(spotify_id, ''), matched_by, matched_at, stats_at, label, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
+	).Scan(&r.spotifyID, &r.matchedBy, &r.matchedAt, &r.statsAt, &r.label, &copyright, &plays)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -171,22 +172,31 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	}
 	a, err := s.Spotify.Album(ctx, spotifyID)
 	if errors.Is(err, spotify.ErrNotFound) {
+		if row != nil && row.matchedBy == spotifyByHand {
+			_, err = s.DB.Exec(`UPDATE spotify_albums SET stats_at = now() WHERE deezer_id = $1`, id)
+			return err
+		}
 		return s.saveSpotifyAlbum(id, spotifyMatch{})
 	}
 	if err != nil {
 		return err
 	}
+	paired, ids := pairTracks(tracks, a.Tracks)
 	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
 	if err != nil {
 		return err
 	}
-	plays, err := json.Marshal(playsByTrack(tracks, a.Tracks))
+	plays, err := json.Marshal(paired)
+	if err != nil {
+		return err
+	}
+	trackIDs, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
 	_, err = s.DB.Exec(
-		`UPDATE spotify_albums SET label = $5, copyright = $2, plays = $3, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
-		id, copyright, plays, spotifyID, a.Label)
+		`UPDATE spotify_albums SET label = $5, copyright = $2, plays = $3, tracks = $6, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
+		id, copyright, plays, spotifyID, a.Label, trackIDs)
 	return err
 }
 
@@ -194,7 +204,8 @@ func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
-		        label = '', copyright = '[]', plays = '{}', matched_at = now(), stats_at = NULL`, id, m.id, m.by)
+		        label = '', copyright = '[]', plays = '{}', tracks = '{}', matched_at = now(), stats_at = NULL
+		  WHERE spotify_albums.matched_by <> $4`, id, m.id, m.by, spotifyByHand)
 	return err
 }
 
@@ -235,14 +246,20 @@ func closeEnough(a, b int64) bool {
 	return d <= albumTrackSlackMs && d >= -albumTrackSlackMs
 }
 
-func playsByTrack(tracks []deezer.Track, theirs []spotify.AlbumTrack) map[string]int64 {
-	out := map[string]int64{}
+func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack) (map[string]int64, map[string]string) {
+	plays := map[string]int64{}
+	ids := map[string]string{}
 	used := make([]bool, len(theirs))
 	take := func(t deezer.Track, same func(spotify.AlbumTrack) bool) bool {
 		for i, x := range theirs {
-			if !used[i] && x.Plays > 0 && closeEnough(int64(t.DurationMs), x.Duration) && same(x) {
+			if !used[i] && closeEnough(int64(t.DurationMs), x.Duration) && same(x) {
 				used[i] = true
-				out[t.ID] = x.Plays
+				if x.Plays > 0 {
+					plays[t.ID] = x.Plays
+				}
+				if spotify.ValidID(x.ID) {
+					ids[t.ID] = x.ID
+				}
 				return true
 			}
 		}
@@ -256,7 +273,7 @@ func playsByTrack(tracks []deezer.Track, theirs []spotify.AlbumTrack) map[string
 		key := matchKey(t.Title)
 		take(t, func(x spotify.AlbumTrack) bool { return matchKey(x.Name) == key })
 	}
-	return out
+	return plays, ids
 }
 
 func (s *Server) spotifyForListenedAlbums(ctx context.Context) {
@@ -274,10 +291,11 @@ func (s *Server) spotifyAlbumBatch(ctx context.Context) bool {
 			 WHERE played_at > now() - $2 * interval '1 second' AND meta->>'album_id' ~ '^[1-9][0-9]*$') p
 		  LEFT JOIN spotify_albums a ON a.deezer_id = p.id
 		 WHERE a.deezer_id IS NULL
-		    OR CASE WHEN a.spotify_id IS NULL THEN a.matched_at < now() - $3 * interval '1 second'
+		    OR CASE WHEN a.spotify_id IS NULL THEN a.matched_by <> $5 AND a.matched_at < now() - $3 * interval '1 second'
 		            ELSE a.stats_at IS NULL OR a.stats_at < now() - $4 * interval '1 second' END
 		 ORDER BY random()
-		 LIMIT $1`, albumBatch, int(spotifyRecentPlays.Seconds()), int(spotifyRetryMatch.Seconds()), int(spotifyStatsTTL.Seconds()))
+		 LIMIT $1`, albumBatch, int(spotifyRecentPlays.Seconds()), int(spotifyRetryMatch.Seconds()), int(spotifyStatsTTL.Seconds()),
+		spotifyByHand)
 	if err != nil {
 		log.Printf("spotify albums: %v", err)
 		return false
