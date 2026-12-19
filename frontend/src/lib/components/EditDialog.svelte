@@ -63,6 +63,7 @@
   $: shownHeader = { upload: newHeaderUrl, hide: '', spotify: item?.spotify_header_url || '' }[headerAction] ?? savedHeader;
   $: headerAuto = headerAction ? headerAction !== 'spotify' : !!(item?.header_custom || item?.header_hidden);
 
+  $: fromElsewhere = kind === 'track' && !own && !!albumId && !!item?.album_id && String(item.album_id) !== String(albumId);
   $: imageUrl = newImageUrl || (kind === 'track' ? null : sized(item?.image_url, 300));
   $: customImage = kind === 'artist' ? item?.picture_custom : item?.cover_custom;
   $: canReset = !own && (byDeezer || !!item?.deezer_id) && !isLocalId(item?.deezer_id) && (item?.edited || customImage);
@@ -355,16 +356,20 @@
             <span>{$t('edit.explicit')}</span>
           </label>
         {:else if kind === 'track'}
-          <div class="row2">
-            <label>
-              <span>{$t('edit.trackNo')}</span>
-              <input class="input" type="number" min="1" max="999" bind:value={trackNo} />
-            </label>
-            <label>
-              <span>{$t('edit.discNo')}</span>
-              <input class="input" type="number" min="1" max="99" bind:value={discNo} />
-            </label>
-          </div>
+          {#if fromElsewhere}
+            <small class="hint">{$t('edit.fromOtherRelease', { album: item.album })}</small>
+          {:else}
+            <div class="row2">
+              <label>
+                <span>{$t('edit.trackNo')}</span>
+                <input class="input" type="number" min="1" max="999" bind:value={trackNo} />
+              </label>
+              <label>
+                <span>{$t('edit.discNo')}</span>
+                <input class="input" type="number" min="1" max="99" bind:value={discNo} />
+              </label>
+            </div>
+          {/if}
           <label class="check">
             <input type="checkbox" bind:checked={explicit} />
             <span>{$t('edit.explicit')}</span>

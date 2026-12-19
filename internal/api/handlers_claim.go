@@ -71,6 +71,8 @@ type deezerTrackEdit struct {
 	DiscNo    *int   `json:"disc_no"`
 	Edited    bool   `json:"edited"`
 	Missing   bool   `json:"missing,omitempty"`
+	AlbumID   string `json:"album_id,omitempty"`
+	Album     string `json:"album,omitempty"`
 	trackCreditsState
 }
 
@@ -106,7 +108,7 @@ func (s *Server) handleGetDeezerTrackEdit(w http.ResponseWriter, r *http.Request
 			writeDeezerError(w, "deezer track lookup failed", derr)
 			return
 		}
-		resp.Title = t.Title
+		resp.Title, resp.AlbumID, resp.Album = t.Title, t.AlbumID, t.Album
 		resp.Missing = s.trackMissing(dz)
 		trackNo = sql.NullInt64{Int64: int64(t.TrackNo), Valid: t.TrackNo > 0}
 		discNo = sql.NullInt64{Int64: int64(t.DiscNo), Valid: t.DiscNo > 0}
@@ -124,6 +126,11 @@ func (s *Server) handleGetDeezerTrackEdit(w http.ResponseWriter, r *http.Request
 	} else if err != nil {
 		serverError(w, r, "query failed", err)
 		return
+	}
+	if resp.AlbumID == "" {
+		if t, err := s.Deezer.GetTrack(dz); err == nil {
+			resp.AlbumID, resp.Album = t.AlbumID, t.Album
+		}
 	}
 	if trackNo.Valid {
 		n := int(trackNo.Int64)
