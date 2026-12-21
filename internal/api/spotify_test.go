@@ -660,6 +660,23 @@ func TestSpotify_AvatarAndBio(t *testing.T) {
 	}
 }
 
+func TestSpotify_HiddenBioStaysHidden(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`TRUNCATE artist_bios`)
+	t.Cleanup(func() { f.db.Exec(`TRUNCATE artist_bios`) })
+	f.artistPage(t, "50")
+	path := "/api/discover/artists/50/bio"
+	var bio struct{ Text, Source string }
+	json.Unmarshal(call(t, f.router, "PUT", path, f.token, `{"text":""}`, http.StatusOK), &bio)
+	if bio.Text != "" || bio.Source != "custom" {
+		t.Fatalf("a bio the admin hid came back from Spotify: %+v", bio)
+	}
+	json.Unmarshal(call(t, f.router, "DELETE", path, f.token, "", http.StatusOK), &bio)
+	if bio.Source != "spotify" {
+		t.Fatalf("back to automatic: %+v", bio)
+	}
+}
+
 func TestSpotify_RelatedArtists(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	ctx := context.Background()

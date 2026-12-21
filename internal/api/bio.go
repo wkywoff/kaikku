@@ -75,7 +75,7 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) artistBio(ctx context.Context, id, lang string) artistBio {
 	b := s.ownOrDeezerBio(ctx, id, lang)
-	if b.Text == "" {
+	if b.Text == "" && b.Source != "custom" {
 		if fromSpotify, ok := s.spotifyBio(id); ok {
 			return fromSpotify
 		}
