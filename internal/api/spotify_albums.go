@@ -81,11 +81,8 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pe
 		if row.label != "" {
 			album.Label = row.label
 		}
-		for i := range tracks {
-			tracks[i].Plays = row.plays[tracks[i].ID]
-		}
 	}
-	s.addBorrowedPlays(album.ID, tracks)
+	s.addAlbumPlays(album.ID, row, tracks)
 	if row.stale(time.Now()) {
 		s.loadSpotifyAlbumSoon(album.ID)
 	}
@@ -111,7 +108,12 @@ func ownFirst(tracks []deezer.Track, albumID string) []deezer.Track {
 	return out
 }
 
-func (s *Server) addBorrowedPlays(albumID string, tracks []deezer.Track) {
+func (s *Server) addAlbumPlays(albumID string, row *spotifyAlbumRow, tracks []deezer.Track) {
+	if row != nil && row.spotifyID != "" {
+		for i := range tracks {
+			tracks[i].Plays = row.plays[tracks[i].ID]
+		}
+	}
 	s.playsFromAlbums(tracks, func(t deezer.Track) bool { return borrowed(t, albumID) })
 }
 
@@ -178,14 +180,34 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, reply)
 		return
 	}
-	reply.Pending = s.albumLoading(id)
+	if s.albumLoading(id) {
+		reply.Pending = true
+		writeJSON(w, http.StatusOK, reply)
+		return
+	}
 	row, err := s.spotifyAlbumOf(id)
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return
 	}
 	if row != nil && row.spotifyID != "" {
-		reply.Label, reply.Copyright, reply.Plays = row.label, row.copyright, row.plays
+		reply.Label, reply.Copyright = row.label, row.copyright
+	}
+	album, err := s.Deezer.GetAlbum(id)
+	if err != nil {
+		writeDeezerError(w, "deezer album lookup failed", err)
+		return
+	}
+	tracks, _, err := s.albumTracks(viewerOf(r), album)
+	if err != nil {
+		writeDeezerError(w, "deezer album tracks lookup failed", err)
+		return
+	}
+	s.addAlbumPlays(id, row, tracks)
+	for _, t := range tracks {
+		if t.Plays > 0 {
+			reply.Plays[t.ID] = t.Plays
+		}
 	}
 	writeJSON(w, http.StatusOK, reply)
 }

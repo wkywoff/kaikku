@@ -1084,6 +1084,11 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:555]" {
 		t.Fatalf("plays = %v, want the swapped-in song's plays from its own album", plays)
 	}
+	var live albumSpotifyReply
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/albums/330/spotify", f.token, "", http.StatusOK), &live)
+	if live.Pending || fmt.Sprint(live.Plays) != "map[332:555]" {
+		t.Fatalf("plays = %v once the album has loaded, want the same as on the page", live.Plays)
+	}
 }
 
 func TestSpotify_RemovedSongDoesNotShiftTheRest(t *testing.T) {
