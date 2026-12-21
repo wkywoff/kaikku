@@ -17,11 +17,7 @@ func (s *Server) writeAlbumSpotifyLink(w http.ResponseWriter, r *http.Request, i
 		serverError(w, r, "spotify lookup failed", err)
 		return
 	}
-	out := spotifyLink{Checked: row != nil}
-	if row != nil {
-		out.SpotifyID, out.MatchedBy = row.spotifyID, row.matchedBy
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, spotifyLink{SpotifyID: row.spotifyID, MatchedBy: row.matchedBy, Checked: row.known()})
 }
 
 func (s *Server) handleAlbumSpotifyLink(w http.ResponseWriter, r *http.Request) {

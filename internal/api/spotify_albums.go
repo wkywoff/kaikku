@@ -27,44 +27,31 @@ const (
 )
 
 type spotifyAlbumRow struct {
-	spotifyID string
-	matchedBy string
-	matchedAt time.Time
-	statsAt   sql.NullTime
+	spotifyState
 	label     string
 	copyright []string
 	plays     map[string]int64
 }
 
-func (r *spotifyAlbumRow) stale(now time.Time) bool {
-	if r == nil {
-		return true
-	}
-	if r.spotifyID == "" {
-		return r.matchedBy != spotifyByHand && now.Sub(r.matchedAt) > spotifyRetryMatch
-	}
-	return !r.statsAt.Valid || now.Sub(r.statsAt.Time) > spotifyStatsTTL
-}
-
-func (s *Server) spotifyAlbumOf(id string) (*spotifyAlbumRow, error) {
+func (s *Server) spotifyAlbumOf(id string) (spotifyAlbumRow, error) {
 	var r spotifyAlbumRow
 	var copyright, plays []byte
 	err := s.DB.QueryRow(
 		`SELECT coalesce(spotify_id, ''), matched_by, matched_at, stats_at, label, copyright, plays FROM spotify_albums WHERE deezer_id = $1`, id,
 	).Scan(&r.spotifyID, &r.matchedBy, &r.matchedAt, &r.statsAt, &r.label, &copyright, &plays)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return spotifyAlbumRow{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return spotifyAlbumRow{}, err
 	}
 	if err := json.Unmarshal(copyright, &r.copyright); err != nil {
-		return nil, err
+		return spotifyAlbumRow{}, err
 	}
 	if err := json.Unmarshal(plays, &r.plays); err != nil {
-		return nil, err
+		return spotifyAlbumRow{}, err
 	}
-	return &r, nil
+	return r, nil
 }
 
 func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pending bool) {
@@ -76,7 +63,7 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pe
 		log.Printf("spotify album %s: %v", album.ID, err)
 		return false
 	}
-	if row != nil && row.spotifyID != "" {
+	if row.spotifyID != "" {
 		album.Copyright = row.copyright
 		if row.label != "" {
 			album.Label = row.label
@@ -108,8 +95,8 @@ func ownFirst(tracks []deezer.Track, albumID string) []deezer.Track {
 	return out
 }
 
-func (s *Server) addAlbumPlays(albumID string, row *spotifyAlbumRow, tracks []deezer.Track) {
-	if row != nil && row.spotifyID != "" {
+func (s *Server) addAlbumPlays(albumID string, row spotifyAlbumRow, tracks []deezer.Track) {
+	if row.spotifyID != "" {
 		for i := range tracks {
 			tracks[i].Plays = row.plays[tracks[i].ID]
 		}
@@ -190,7 +177,7 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "query failed", err)
 		return
 	}
-	if row != nil && row.spotifyID != "" {
+	if row.spotifyID != "" {
 		reply.Label, reply.Copyright = row.label, row.copyright
 	}
 	album, err := s.Deezer.GetAlbum(id)
@@ -245,26 +232,20 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if discs != nil {
 		renumber(tracks, album.ID, discs)
 	}
-	spotifyID := ""
-	if row != nil {
-		spotifyID = row.spotifyID
-	}
+	spotifyID := row.spotifyID
 	if spotifyID == "" {
 		m, err := s.matchSpotifyAlbum(ctx, album, tracks)
 		if err != nil {
 			return err
 		}
-		if m.id == "" {
-			return s.saveSpotifyAlbum(id, m)
-		}
-		spotifyID = m.id
-		if err := s.saveSpotifyAlbum(id, m); err != nil {
+		if err := s.saveSpotifyAlbum(id, m); err != nil || m.id == "" {
 			return err
 		}
+		spotifyID = m.id
 	}
 	a, err := s.Spotify.Album(ctx, spotifyID)
 	if errors.Is(err, spotify.ErrNotFound) {
-		if row != nil && row.matchedBy == spotifyByHand {
+		if row.matchedBy == spotifyByHand {
 			_, err = s.DB.Exec(`UPDATE spotify_albums SET stats_at = now() WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID)
 			return err
 		}

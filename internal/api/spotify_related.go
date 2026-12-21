@@ -168,7 +168,7 @@ func (s *Server) resolveSpotifyArtist(ctx context.Context, r spotify.Related) (d
 		if err != nil {
 			return deezer.Artist{}, err
 		}
-		if row == nil || row.matchedBy != spotifyByHand {
+		if row.matchedBy != spotifyByHand {
 			named = append(named, a)
 		}
 	}

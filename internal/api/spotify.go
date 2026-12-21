@@ -35,37 +35,31 @@ const (
 	isrcAlbums         = 10
 )
 
-type spotifyRow struct {
+type spotifyState struct {
 	spotifyID string
 	matchedBy string
 	matchedAt time.Time
 	statsAt   sql.NullTime
 }
 
-func (r *spotifyRow) stale(now time.Time) bool {
-	if r == nil {
-		return true
+func (st spotifyState) known() bool { return !st.matchedAt.IsZero() }
+
+func (st spotifyState) stale(now time.Time) bool {
+	if st.spotifyID == "" {
+		return st.matchedBy != spotifyByHand && now.Sub(st.matchedAt) > spotifyRetryMatch
 	}
-	if r.spotifyID == "" {
-		return r.matchedBy != spotifyByHand && now.Sub(r.matchedAt) > spotifyRetryMatch
-	}
-	return !r.statsAt.Valid || now.Sub(r.statsAt.Time) > spotifyStatsTTL
+	return !st.statsAt.Valid || now.Sub(st.statsAt.Time) > spotifyStatsTTL
 }
 
-func (s *Server) spotifyRowOf(id string) (*spotifyRow, error) {
-	var r spotifyRow
-	var spotifyID sql.NullString
+func (s *Server) spotifyRowOf(id string) (spotifyState, error) {
+	var st spotifyState
 	err := s.DB.QueryRow(
-		`SELECT spotify_id, matched_by, matched_at, stats_at FROM spotify_artists WHERE deezer_id = $1`, id,
-	).Scan(&spotifyID, &r.matchedBy, &r.matchedAt, &r.statsAt)
+		`SELECT coalesce(spotify_id, ''), matched_by, matched_at, stats_at FROM spotify_artists WHERE deezer_id = $1`, id,
+	).Scan(&st.spotifyID, &st.matchedBy, &st.matchedAt, &st.statsAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return spotifyState{}, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	r.spotifyID = spotifyID.String
-	return &r, nil
+	return st, err
 }
 
 type spotifyStats struct {
@@ -153,14 +147,10 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	if !row.stale(now) {
+	if !row.stale(time.Now()) {
 		return nil
 	}
-	spotifyID := ""
-	if row != nil {
-		spotifyID = row.spotifyID
-	}
+	spotifyID := row.spotifyID
 	if spotifyID == "" {
 		m, err := s.matchSpotify(ctx, id, name)
 		if err != nil {
@@ -496,11 +486,7 @@ func (s *Server) writeSpotifyLink(w http.ResponseWriter, r *http.Request, id str
 		serverError(w, r, "spotify lookup failed", err)
 		return
 	}
-	out := spotifyLink{Checked: row != nil}
-	if row != nil {
-		out.SpotifyID, out.MatchedBy = row.spotifyID, row.matchedBy
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, spotifyLink{SpotifyID: row.spotifyID, MatchedBy: row.matchedBy, Checked: row.known()})
 }
 
 func (s *Server) handleArtistSpotify(w http.ResponseWriter, r *http.Request) {
