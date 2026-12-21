@@ -55,6 +55,13 @@ type StatusError struct{ Code int }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("spotify: HTTP %d", e.Code) }
 
+func hasStatus(err error, code int) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.Code == code
+}
+
+func RateLimited(err error) bool { return hasStatus(err, http.StatusTooManyRequests) }
+
 type Client struct {
 	site     string
 	query    string
@@ -258,12 +265,10 @@ func (c *Client) get(ctx context.Context, target, agent string, limit int64) ([]
 	req.Header.Set("User-Agent", agent)
 	req.Header.Set("Accept-Language", "en")
 	code, body, err := c.do(ctx, req, limit)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, err
-	case code == http.StatusNotFound:
-		return nil, ErrNotFound
-	case code != http.StatusOK:
+	}
+	if code != http.StatusOK {
 		return nil, &StatusError{Code: code}
 	}
 	return body, nil
@@ -368,7 +373,7 @@ func (c *Client) loadHashes(ctx context.Context) (map[string]string, error) {
 func (c *Client) chunkWith(ctx context.Context, base string, main []byte, chunk, op string) ([]byte, error) {
 	for _, name := range chunkNames(main, chunk) {
 		js, err := c.get(ctx, base+name, browserAgent, maxBundle)
-		if errors.Is(err, ErrNotFound) {
+		if hasStatus(err, http.StatusNotFound) {
 			continue
 		}
 		if err != nil {
@@ -422,6 +427,9 @@ func (c *Client) run(ctx context.Context, op string, vars any, out any) error {
 		}
 		switch {
 		case code == http.StatusOK:
+			if err := checkReply(op, body); err != nil {
+				return err
+			}
 			return json.Unmarshal(body, out)
 		case code == http.StatusUnauthorized && attempt == 0:
 			c.forgetToken()
@@ -431,6 +439,33 @@ func (c *Client) run(ctx context.Context, op string, vars any, out any) error {
 			return &StatusError{Code: code}
 		}
 	}
+}
+
+var rootOf = map[string]string{
+	opArtist: "artistUnion", opAlbum: "albumUnion", opCredits: "trackUnion",
+	opTracks: "searchV2", opArtists: "searchV2", opAlbums: "searchV2",
+}
+
+func checkReply(op string, body []byte) error {
+	var r struct {
+		Data   map[string]json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+			Path    []any  `json:"path"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return err
+	}
+	for _, e := range r.Errors {
+		if len(e.Path) == 0 || e.Path[0] == rootOf[op] {
+			return fmt.Errorf("spotify %s: %s", op, e.Message)
+		}
+	}
+	if root := r.Data[rootOf[op]]; len(root) == 0 || string(root) == "null" {
+		return fmt.Errorf("spotify %s: empty reply", op)
+	}
+	return nil
 }
 
 func (c *Client) post(ctx context.Context, op, hash, token string, vars any) (int, []byte, error) {
@@ -625,11 +660,6 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 	return a, nil
 }
 
-func RateLimited(err error) bool {
-	var se *StatusError
-	return errors.As(err, &se) && se.Code == http.StatusTooManyRequests
-}
-
 func (c *Client) artistOverview(ctx context.Context, id string) (*Artist, error) {
 	var r struct {
 		Data struct {
@@ -814,7 +844,7 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 	for page := range albumPages {
 		var r struct {
 			Data struct {
-				AlbumUnion *struct {
+				AlbumUnion struct {
 					Typename  string `json:"__typename"`
 					Name      string `json:"name"`
 					Label     string `json:"label"`
@@ -847,8 +877,11 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 			return nil, err
 		}
 		u := r.Data.AlbumUnion
-		if u == nil || u.Typename == "NotFound" || u.Name == "" {
+		if u.Typename == "NotFound" {
 			return nil, ErrNotFound
+		}
+		if u.Name == "" {
+			return nil, errors.New("spotify: album without a name")
 		}
 		if page == 0 {
 			a.Name, a.Label = u.Name, strings.TrimSpace(u.Label)
@@ -996,7 +1029,7 @@ func (c *Client) Credits(ctx context.Context, trackID string) (*Credits, error) 
 	}
 	var r struct {
 		Data struct {
-			TrackUnion *struct {
+			TrackUnion struct {
 				Typename     string `json:"__typename"`
 				CreditsTrait struct {
 					Contributors struct {
@@ -1023,7 +1056,7 @@ func (c *Client) Credits(ctx context.Context, trackID string) (*Credits, error) 
 		return nil, err
 	}
 	u := r.Data.TrackUnion
-	if u == nil || u.Typename == "NotFound" {
+	if u.Typename == "NotFound" {
 		return nil, ErrNotFound
 	}
 	out := &Credits{Sources: []string{}, People: []Credit{}}

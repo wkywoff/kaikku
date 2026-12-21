@@ -32,6 +32,7 @@ type fakeSpotify struct {
 	expired     atomic.Int32
 	overview    atomic.Int32
 	metadata    atomic.Int32
+	noEmbed     atomic.Bool
 	reply       func(op string, vars map[string]any) string
 }
 
@@ -41,6 +42,10 @@ func newFake(t *testing.T) *fakeSpotify {
 	f.overview.Store(http.StatusOK)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/embed/artist/"+knownArtist, func(w http.ResponseWriter, r *http.Request) {
+		if f.noEmbed.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		n := f.tokens.Add(1)
 		until := time.Now().Add(time.Hour).UnixMilli()
 		fmt.Fprintf(w, `<script id="__NEXT_DATA__">{"accessToken":"tok%d","accessTokenExpirationTimestampMs":%d,"isAnonymous":true}</script>`, n, until)
@@ -391,6 +396,48 @@ func TestCredits(t *testing.T) {
 	if _, err := c.Credits(ctx, "0000000000000000000000"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing track: %v", err)
 	}
+}
+
+func TestFailuresAreNotMisses(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	ctx := context.Background()
+	ask := map[string]func() error{
+		"album":         func() error { _, err := c.Album(ctx, "25J1dMgvMYX3hdxo5YSAey"); return err },
+		"credits":       func() error { _, err := c.Credits(ctx, "4iXXkaKSvO0A6gu9pC5I2O"); return err },
+		"album search":  func() error { _, err := c.AlbumsOfUPC(ctx, "5057827808383"); return err },
+		"track search":  func() error { _, err := c.ArtistsOfISRC(ctx, "RUA1D2134078"); return err },
+		"artist search": func() error { _, err := c.SearchArtists(ctx, "dekma", 5); return err },
+	}
+	check := func(what string) {
+		t.Helper()
+		for name, try := range ask {
+			if err := try(); err == nil || errors.Is(err, ErrNotFound) {
+				t.Errorf("%s, %s: %v", what, name, err)
+			}
+		}
+	}
+	answer := f.reply
+	f.reply = func(op string, _ map[string]any) string {
+		return fmt.Sprintf(`{"data":null,"errors":[{"message":"Exception while fetching data (/%s) : timed out","path":[%q]}]}`, rootOf[op], rootOf[op])
+	}
+	check("failed query")
+	f.reply = func(op string, _ map[string]any) string { return fmt.Sprintf(`{"data":{%q:null}}`, rootOf[op]) }
+	check("empty reply")
+
+	f.reply = func(op string, vars map[string]any) string {
+		return strings.Replace(answer(op, vars), `{"data":{`, `{"errors":[{"message":"no session","path":["meV2"]}],"data":{"meV2":null,`, 1)
+	}
+	for name, try := range ask {
+		if err := try(); err != nil {
+			t.Errorf("an error about something else failed the %s: %v", name, err)
+		}
+	}
+
+	f.reply = answer
+	f.noEmbed.Store(true)
+	c.forgetToken()
+	check("token page gone")
 }
 
 func TestInteractiveRequestsSkipTheQueue(t *testing.T) {

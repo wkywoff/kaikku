@@ -60,6 +60,7 @@ type fakeSpotify struct {
 	lookups       atomic.Int32
 	metadata      atomic.Int32
 	down          atomic.Bool
+	failing       atomic.Bool
 }
 
 func newFakeSpotify(t *testing.T) *fakeSpotify {
@@ -129,6 +130,10 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		if f.down.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if f.failing.Load() {
+			w.Write([]byte(`{"data":null,"errors":[{"message":"timed out","path":[]}]}`))
 			return
 		}
 		var req struct {
@@ -954,6 +959,26 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f.srv.Spotify = nil
 	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil || album.Label != "AGONIYa" {
 		t.Fatalf("Spotify off: %v %v %q", plays, album.Copyright, album.Label)
+	}
+}
+
+func TestSpotify_FailedQueryForgetsNothing(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.albumPage(t, "300")
+	f.db.Exec(`UPDATE spotify_albums SET stats_at = now() - interval '2 days'`)
+	f.sp.failing.Store(true)
+	if err := f.srv.refreshSpotifyAlbum(context.Background(), "300"); err == nil {
+		t.Error("a failed refresh reported no error")
+	}
+	if album, plays := f.albumPage(t, "300"); fmt.Sprint(plays) != "map[301:500 302:900]" || album.Label != "АГОНИЯ" {
+		t.Errorf("a failed query cost the album its data: %v %q", plays, album.Label)
+	}
+	f.albumPage(t, "310")
+	call(t, f.router, "GET", "/api/discover/tracks/1/credits", f.token, "", http.StatusBadGateway)
+	var saved int
+	f.db.QueryRow(`SELECT (SELECT count(*) FROM spotify_albums WHERE deezer_id = '310') + (SELECT count(*) FROM spotify_credits)`).Scan(&saved)
+	if saved != 0 {
+		t.Errorf("%d failures were saved as misses", saved)
 	}
 }
 
