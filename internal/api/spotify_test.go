@@ -305,7 +305,7 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":1,"title":"A","isrc":"USRC10000001","artist":{"id":50,"name":"Test Band"}}`))
 		case "/track/isrc:USRC10000020", "/track/isrc:USRC10000021":
 			w.Write([]byte(`{"id":30,"title":"Hit","isrc":"USRC10000020","artist":{"id":51,"name":"Feature Host"},"contributors":[{"id":51,"name":"Feature Host"},{"id":50,"name":"Test Band"}]}`))
-		case "/track/isrc:USRC10000022":
+		case "/track/isrc:USRC10000022", "/track/351", "/album/88/tracks":
 			w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
 		case "/album/300":
 			w.Write([]byte(`{"id":300,"title":"Cold Room","upc":"5057827808383","label":"AGONIYa","artist":{"id":50,"name":"Test Band"}}`))
@@ -356,6 +356,10 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"data":[{"id":82,"title":"One","isrc":"USRC10000004","artist":{"id":80,"name":"Small Artist"}}],"total":1}`))
 		case "/album/83/tracks":
 			w.Write([]byte(`{"data":[{"id":84,"title":"Two","isrc":"USRC10000005","artist":{"id":80,"name":"Small Artist"}}],"total":1}`))
+		case "/artist/85/top":
+			w.Write([]byte(`{"data":[{"id":351,"title":"Deleted","artist":{"id":85,"name":"Small Artist"}}]}`))
+		case "/artist/85/albums":
+			w.Write([]byte(`{"data":[{"id":88,"title":"Deleted","artist":{"id":85,"name":"Small Artist"}},{"id":81,"title":"First","artist":{"id":85,"name":"Small Artist"}},{"id":83,"title":"Second","artist":{"id":85,"name":"Small Artist"}}],"total":3}`))
 		case "/artist/90/top":
 			w.Write([]byte(`{"data":[{"id":91,"title":"E","isrc":"USRC10000006"},{"id":92,"title":"F","isrc":"USRC10000007"}]}`))
 		case "/artist/91/top":
@@ -702,6 +706,14 @@ func TestSpotify_MatchFromAlbumsWhenDeezerHasNoTop(t *testing.T) {
 	got, err := f.srv.matchSpotify(context.Background(), "80", "Small Artist")
 	if err != nil || got != (spotifyMatch{spSmall, spotifyByISRC}) {
 		t.Fatalf("match = %+v, %v", got, err)
+	}
+}
+
+func TestSpotify_MatchSkipsWhatDeezerDeleted(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	got, err := f.srv.matchSpotify(context.Background(), "85", "Small Artist")
+	if err != nil || got != (spotifyMatch{spSmall, spotifyByISRC}) {
+		t.Fatalf("match next to a deleted song and a deleted release = %+v, %v", got, err)
 	}
 }
 

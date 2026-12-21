@@ -294,6 +294,9 @@ func (s *Server) trackISRC(t deezer.Track) (string, error) {
 		return t.ISRC, nil
 	}
 	full, err := s.Deezer.GetTrack(t.ID)
+	if goneFromDeezer(err) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}

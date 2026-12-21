@@ -310,7 +310,7 @@ func (s *Server) eachArtistISRC(id string, yield func(isrc string) (stop bool, e
 		}
 		album := albums[i]
 		tracks, err := s.Deezer.GetAlbumTracks(&album, 1)
-		if err != nil {
+		if err != nil && !goneFromDeezer(err) {
 			return err
 		}
 		if len(tracks) == 0 {

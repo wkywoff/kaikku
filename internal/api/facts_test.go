@@ -260,11 +260,14 @@ func TestMatchByISRC(t *testing.T) {
 	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/artist/50/top":
-			w.Write([]byte(`{"data":[{"id":1,"title":"A","isrc":"ISRC0000001","artist":{"id":50,"name":"Test Band"}},
+			w.Write([]byte(`{"data":[{"id":4,"title":"Deleted","artist":{"id":50,"name":"Test Band"}},
+				{"id":1,"title":"A","isrc":"ISRC0000001","artist":{"id":50,"name":"Test Band"}},
 				{"id":2,"title":"B","isrc":"ISRC0000009","artist":{"id":50,"name":"Test Band"}},
 				{"id":3,"title":"C","isrc":"ISRC0000002","artist":{"id":50,"name":"Test Band"}}]}`))
 		case "/artist/50":
 			w.Write([]byte(`{"id":50,"name":"Test Band"}`))
+		case "/track/4":
+			w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
