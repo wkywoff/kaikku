@@ -51,62 +51,84 @@ func (st spotifyState) stale(now time.Time) bool {
 	return !st.statsAt.Valid || now.Sub(st.statsAt.Time) > spotifyStatsTTL
 }
 
-func (s *Server) spotifyRowOf(id string) (spotifyState, error) {
-	var st spotifyState
+type spotifyRow struct {
+	spotifyState
+	followers int64
+	header    string
+	biography string
+	links     []spotify.Link
+}
+
+func (s *Server) spotifyRowOf(id string) (spotifyRow, error) {
+	var r spotifyRow
+	var links []byte
 	err := s.DB.QueryRow(
-		`SELECT coalesce(spotify_id, ''), matched_by, matched_at, stats_at FROM spotify_artists WHERE deezer_id = $1`, id,
-	).Scan(&st.spotifyID, &st.matchedBy, &st.matchedAt, &st.statsAt)
+		`SELECT coalesce(spotify_id, ''), matched_by, matched_at, stats_at, coalesce(followers, 0), header_url, biography, links
+		   FROM spotify_artists WHERE deezer_id = $1`, id,
+	).Scan(&r.spotifyID, &r.matchedBy, &r.matchedAt, &r.statsAt, &r.followers, &r.header, &r.biography, &links)
 	if errors.Is(err, sql.ErrNoRows) {
-		return spotifyState{}, nil
+		return spotifyRow{}, nil
 	}
-	return st, err
+	if err != nil {
+		return spotifyRow{}, err
+	}
+	if err := json.Unmarshal(links, &r.links); err != nil {
+		return spotifyRow{}, err
+	}
+	return r, nil
 }
 
-type spotifyStats struct {
-	followers, listeners int64
+func (s *Server) spotifyProfile(id string) spotifyRow {
+	if s.Spotify == nil || !validDeezerID(id) {
+		return spotifyRow{}
+	}
+	row, err := s.spotifyRowOf(id)
+	if err != nil {
+		log.Printf("spotify of %s: %v", id, err)
+	}
+	if row.spotifyID == "" {
+		return spotifyRow{}
+	}
+	return row
 }
 
-func (s *Server) spotifyStatsOf(ids []string) map[string]spotifyStats {
-	out := map[string]spotifyStats{}
+type spotifyCard struct {
+	avatar, header string
+	listeners      int64
+}
+
+func (s *Server) spotifyCards(ids []string) map[string]spotifyCard {
+	out := map[string]spotifyCard{}
 	if s.Spotify == nil || len(ids) == 0 {
 		return out
 	}
 	rows, err := s.DB.Query(
-		`SELECT deezer_id, coalesce(followers, 0), coalesce(monthly_listeners, 0) FROM spotify_artists
-		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND monthly_listeners IS NOT NULL`, pq.Array(ids))
+		`SELECT deezer_id, avatar_url, header_url, coalesce(monthly_listeners, 0) FROM spotify_artists
+		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL`, pq.Array(ids))
 	if err != nil {
-		log.Printf("spotify stats: %v", err)
+		log.Printf("spotify cards: %v", err)
 		return out
 	}
-	defer closeRows("spotify stats", rows)
+	defer closeRows("spotify cards", rows)
 	for rows.Next() {
 		var id string
-		var st spotifyStats
-		if rows.Scan(&id, &st.followers, &st.listeners) == nil {
-			out[id] = st
+		var c spotifyCard
+		if rows.Scan(&id, &c.avatar, &c.header, &c.listeners) == nil {
+			out[id] = c
 		}
 	}
 	return out
 }
 
 func (s *Server) addListeners(artists []*deezer.Artist) {
-	ids := make([]string, 0, len(artists))
+	ids := make([]string, len(artists))
+	for i, a := range artists {
+		ids[i] = a.ID
+	}
+	cards := s.spotifyCards(ids)
 	for _, a := range artists {
-		if validDeezerID(a.ID) {
-			ids = append(ids, a.ID)
-		}
+		a.Listeners = cards[a.ID].listeners
 	}
-	stats := s.spotifyStatsOf(ids)
-	for _, a := range artists {
-		a.Listeners = stats[a.ID].listeners
-	}
-}
-
-func (s *Server) spotifyFollowers(id string) int64 {
-	if !validDeezerID(id) {
-		return 0
-	}
-	return s.spotifyStatsOf([]string{id})[id].followers
 }
 
 func (s *Server) loadSpotifySoon(id string) { s.loadSpotify(context.Background(), id) }
@@ -595,26 +617,6 @@ func linksJSON(a *spotify.Artist) string {
 		return "[]"
 	}
 	return string(b)
-}
-
-func (s *Server) spotifyLinks(id string) []spotify.Link {
-	out := []spotify.Link{}
-	if s.Spotify == nil || !validDeezerID(id) {
-		return out
-	}
-	var raw []byte
-	err := s.DB.QueryRow(`SELECT links FROM spotify_artists WHERE deezer_id = $1 AND spotify_id IS NOT NULL`, id).Scan(&raw)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			log.Printf("spotify links of %s: %v", id, err)
-		}
-		return out
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		log.Printf("spotify links of %s: %v", id, err)
-		return []spotify.Link{}
-	}
-	return out
 }
 
 func relatedJSON(a *spotify.Artist) string {

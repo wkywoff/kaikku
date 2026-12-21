@@ -33,6 +33,6 @@ func (s *Server) handleGetArtist(w http.ResponseWriter, r *http.Request) {
 	if header.Valid {
 		a.HeaderURL, a.HeaderCustom = "/media/"+header.String, true
 	}
-	a.SpotifyHeader = s.spotifyHeaderOf(a.DeezerID)
+	a.SpotifyHeader = s.spotifyProfile(a.DeezerID).header
 	writeJSON(w, http.StatusOK, a)
 }

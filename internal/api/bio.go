@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"kaikku/internal/spotify"
 )
 
 const (
@@ -60,7 +62,13 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 		facts, known = s.storedFacts(id, lang)
 	}
 	tags, tagsCustom := s.artistTags(id)
-	bio := s.artistBio(r.Context(), id, lang)
+	bio := s.ownOrDeezerBio(r.Context(), id, lang)
+	profile := s.spotifyProfile(id)
+	if bio.Text == "" && bio.Source != "custom" {
+		if fromSpotify, ok := profile.bio(); ok {
+			bio = fromSpotify
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"text": bio.Text, "source": bio.Source, "url": bio.URL,
 		"editable":      v.editable(owner),
@@ -68,39 +76,17 @@ func (s *Server) handleArtistBio(w http.ResponseWriter, r *http.Request) {
 		"tags_custom":   tagsCustom,
 		"facts":         facts,
 		"facts_pending": !known && s.MusicBrainz != nil && validDeezerID(id),
-		"followers":     s.spotifyFollowers(id),
-		"links":         s.spotifyLinks(id),
+		"followers":     profile.followers,
+		"links":         append([]spotify.Link{}, profile.links...),
 	})
 }
 
-func (s *Server) artistBio(ctx context.Context, id, lang string) artistBio {
-	b := s.ownOrDeezerBio(ctx, id, lang)
-	if b.Text == "" && b.Source != "custom" {
-		if fromSpotify, ok := s.spotifyBio(id); ok {
-			return fromSpotify
-		}
-	}
-	return b
-}
-
-func (s *Server) spotifyBio(id string) (artistBio, bool) {
-	if s.Spotify == nil || !validDeezerID(id) {
+func (r spotifyRow) bio() (artistBio, bool) {
+	text := bioText(r.biography)
+	if text == "" {
 		return artistBio{}, false
 	}
-	var spotifyID, text string
-	err := s.DB.QueryRow(
-		`SELECT spotify_id, biography FROM spotify_artists WHERE deezer_id = $1 AND spotify_id IS NOT NULL AND biography <> ''`, id,
-	).Scan(&spotifyID, &text)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			log.Printf("bio of %s: spotify: %v", id, err)
-		}
-		return artistBio{}, false
-	}
-	if text = bioText(text); text == "" {
-		return artistBio{}, false
-	}
-	return artistBio{Text: text, Source: "spotify", URL: "https://open.spotify.com/artist/" + spotifyID}, true
+	return artistBio{Text: text, Source: "spotify", URL: "https://open.spotify.com/artist/" + r.spotifyID}, true
 }
 
 func (s *Server) ownOrDeezerBio(ctx context.Context, id, lang string) artistBio {

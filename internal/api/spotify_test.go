@@ -822,6 +822,28 @@ func TestSpotify_AvatarAndBio(t *testing.T) {
 	}
 }
 
+func TestSpotify_PictureOfAnArtistAddedByHand(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.artistPage(t, "50")
+	var other string
+	f.db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Other', '2') RETURNING id`).Scan(&other)
+	if _, err := f.db.Exec(`INSERT INTO albums (artist_id, title, deezer_id, artist_ids) VALUES ($1, 'Split', '900', '{2,50}')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO track_overrides (deezer_id, artist_ids) VALUES ('901', '{2,50}')`); err != nil {
+		t.Fatal(err)
+	}
+	release := deezer.Album{ID: "900", ArtistID: "2", ArtistName: "Other"}
+	f.srv.overlayFor(nil, []*deezer.Album{&release}, nil)
+	song := []deezer.Track{{ID: "901", ArtistID: "2", Artist: "Other"}}
+	f.srv.overlayFor(nil, nil, song)
+	for what, refs := range map[string][]deezer.ArtistRef{"release": release.Contributors, "song": song[0].Contributors} {
+		if len(refs) != 2 || refs[1].ID != "50" || refs[1].PictureURL != spBandAvatar {
+			t.Errorf("%s: %+v, want Test Band with its Spotify picture", what, refs)
+		}
+	}
+}
+
 func TestSpotify_HiddenBioStaysHidden(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	f.db.Exec(`TRUNCATE artist_bios`)

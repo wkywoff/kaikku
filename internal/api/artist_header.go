@@ -3,25 +3,12 @@ package api
 import (
 	"database/sql"
 	"errors"
-	"log"
 	"net/http"
 )
 
 var headerRules = imageRules{
 	dir: "headers", maxBytes: 2 << 20, minWidth: 640, minHeight: 200, maxWidth: 2660, maxHeight: maxImageSide,
 	tooLarge: "header must be at most 2 MB", badSize: "header must be a JPEG from 640×200 to 2660×2048",
-}
-
-func (s *Server) spotifyHeaderOf(deezerID string) string {
-	if s.Spotify == nil || !validDeezerID(deezerID) {
-		return ""
-	}
-	var header string
-	err := s.DB.QueryRow(`SELECT header_url FROM spotify_artists WHERE deezer_id = $1 AND spotify_id IS NOT NULL`, deezerID).Scan(&header)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		log.Printf("spotify header of %s: %v", deezerID, err)
-	}
-	return header
 }
 
 func (s *Server) handleUploadArtistHeader(w http.ResponseWriter, r *http.Request) {

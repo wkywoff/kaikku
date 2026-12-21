@@ -51,8 +51,7 @@ type overlay struct {
 	tracks  map[string]trackOverride
 	credits map[string]trackCredits
 	home    map[string]string
-	avatars map[string]string
-	headers map[string]string
+	spotify map[string]spotifyCard
 }
 
 func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
@@ -62,8 +61,6 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 		tracks:  map[string]trackOverride{},
 		credits: map[string]trackCredits{},
 		home:    map[string]string{},
-		avatars: map[string]string{},
-		headers: map[string]string{},
 	}
 
 	var local []string
@@ -182,41 +179,16 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 	} else {
 		log.Printf("overlay: artists: %v", err)
 	}
-	s.loadSpotifyAvatars(o, artistIDs)
+	o.spotify = s.spotifyCards(artistIDs)
 	return o
 }
 
-func (s *Server) loadSpotifyAvatars(o *overlay, artistIDs []string) {
-	if s.Spotify == nil || len(artistIDs) == 0 {
-		return
-	}
-	rows, err := s.DB.Query(
-		`SELECT deezer_id, avatar_url, header_url FROM spotify_artists
-		  WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND (avatar_url <> '' OR header_url <> '')`,
-		pq.Array(artistIDs))
-	if err != nil {
-		log.Printf("overlay: spotify avatars: %v", err)
-		return
-	}
-	defer closeRows("overlay: spotify avatars", rows)
-	for rows.Next() {
-		var dz, avatar, header string
-		if rows.Scan(&dz, &avatar, &header) == nil {
-			if avatar != "" {
-				o.avatars[dz] = avatar
-			}
-			if header != "" {
-				o.headers[dz] = header
-			}
-		}
-	}
-}
-
 func (o *overlay) artist(a *deezer.Artist) {
-	if avatar := o.avatars[a.ID]; avatar != "" {
-		a.PictureURL = avatar
+	card := o.spotify[a.ID]
+	if card.avatar != "" {
+		a.PictureURL = card.avatar
 	}
-	a.HeaderURL = o.headers[a.ID]
+	a.HeaderURL = card.header
 	ov, ok := o.artists[a.ID]
 	if !ok {
 		return
@@ -238,7 +210,7 @@ func (o *overlay) artist(a *deezer.Artist) {
 
 func (o *overlay) refs(refs []deezer.ArtistRef) {
 	for i := range refs {
-		if avatar := o.avatars[refs[i].ID]; avatar != "" {
+		if avatar := o.spotify[refs[i].ID].avatar; avatar != "" {
 			refs[i].PictureURL = avatar
 		}
 		if ov, ok := o.artists[refs[i].ID]; ok {
@@ -259,7 +231,7 @@ func (o *overlay) creditRefs(ids []string, known []deezer.ArtistRef) []deezer.Ar
 		if i := slices.IndexFunc(known, func(k deezer.ArtistRef) bool { return k.ID == id }); i >= 0 {
 			ref = known[i]
 		}
-		if avatar := o.avatars[id]; avatar != "" {
+		if avatar := o.spotify[id].avatar; avatar != "" {
 			ref.PictureURL = avatar
 		}
 		if ov, ok := o.artists[id]; ok {
