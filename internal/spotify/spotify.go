@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -31,6 +32,7 @@ const (
 	tokenMargin  = time.Minute
 	tokenDefault = 30 * time.Minute
 	busyPause    = 30 * time.Second
+	playerStale  = time.Hour
 	maxPage      = 8 << 20
 	maxBundle    = 16 << 20
 	maxReply     = 4 << 20
@@ -78,8 +80,8 @@ type Client struct {
 	token      string
 	tokenUntil time.Time
 
-	hashMu sync.Mutex
-	hashes map[string]string
+	playerMu sync.Mutex
+	player   *webPlayer
 }
 
 func New() *Client {
@@ -313,30 +315,66 @@ var (
 	operationPattern = regexp.MustCompile(`"(\w+)","(?:query|mutation)","([0-9a-f]{64})"`)
 )
 
+type webPlayer struct {
+	hashes map[string]string
+	base   string
+	chunks map[string][]string
+	loaded time.Time
+}
+
+var chunkOf = map[string]string{opTracks: searchChunk, opArtists: searchChunk, opAlbums: searchChunk, opCredits: trackChunk}
+
+var errNoQuery = errors.New("no such query")
+
 func (c *Client) operationHash(ctx context.Context, op string) (string, error) {
-	c.hashMu.Lock()
-	defer c.hashMu.Unlock()
-	if c.hashes == nil {
-		hashes, err := c.loadHashes(ctx)
+	c.playerMu.Lock()
+	defer c.playerMu.Unlock()
+	hash, err := c.findHash(ctx, op)
+	if errors.Is(err, errNoQuery) && time.Since(c.player.loaded) > playerStale {
+		c.player = nil
+		hash, err = c.findHash(ctx, op)
+	}
+	if err != nil {
+		return "", fmt.Errorf("spotify web player: %s: %w", op, err)
+	}
+	return hash, nil
+}
+
+func (c *Client) findHash(ctx context.Context, op string) (string, error) {
+	if c.player == nil {
+		p, err := c.loadPlayer(ctx)
 		if err != nil {
-			return "", fmt.Errorf("spotify web player: %w", err)
+			return "", err
 		}
-		c.hashes = hashes
+		c.player = p
 	}
-	h, ok := c.hashes[op]
-	if !ok {
-		return "", fmt.Errorf("spotify web player: no %s query", op)
+	if hash, ok := c.player.hashes[op]; ok {
+		return hash, nil
 	}
-	return h, nil
+	for _, name := range c.player.chunks[chunkOf[op]] {
+		js, err := c.get(ctx, c.player.base+name, browserAgent, maxBundle)
+		if hasStatus(err, http.StatusNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		found := operations(js)
+		if hash, ok := found[op]; ok {
+			maps.Copy(c.player.hashes, found)
+			return hash, nil
+		}
+	}
+	return "", errNoQuery
 }
 
-func (c *Client) forgetHashes() {
-	c.hashMu.Lock()
-	c.hashes = nil
-	c.hashMu.Unlock()
+func (c *Client) forgetPlayer() {
+	c.playerMu.Lock()
+	c.player = nil
+	c.playerMu.Unlock()
 }
 
-func (c *Client) loadHashes(ctx context.Context) (map[string]string, error) {
+func (c *Client) loadPlayer(ctx context.Context) (*webPlayer, error) {
 	page, err := c.get(ctx, c.site+"/artist/"+knownArtist, browserAgent, maxPage)
 	if err != nil {
 		return nil, err
@@ -350,40 +388,12 @@ func (c *Client) loadHashes(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	hashes := operations(bundle)
-	base := main[:strings.LastIndex(main, "/")+1]
-	for _, lazy := range []struct {
-		chunk, op string
-		needed    bool
-	}{{searchChunk, opTracks, true}, {trackChunk, opCredits, false}} {
-		if _, ok := hashes[lazy.op]; ok {
-			continue
-		}
-		js, err := c.chunkWith(ctx, base, bundle, lazy.chunk, lazy.op)
-		if err != nil && lazy.needed {
-			return nil, err
-		}
-		for op, h := range operations(js) {
-			hashes[op] = h
-		}
-	}
-	return hashes, nil
-}
-
-func (c *Client) chunkWith(ctx context.Context, base string, main []byte, chunk, op string) ([]byte, error) {
-	for _, name := range chunkNames(main, chunk) {
-		js, err := c.get(ctx, base+name, browserAgent, maxBundle)
-		if hasStatus(err, http.StatusNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if bytes.Contains(js, []byte(`"`+op+`"`)) {
-			return js, nil
-		}
-	}
-	return nil, fmt.Errorf("no %s chunk", chunk)
+	return &webPlayer{
+		hashes: operations(bundle),
+		base:   main[:strings.LastIndex(main, "/")+1],
+		chunks: map[string][]string{searchChunk: chunkNames(bundle, searchChunk), trackChunk: chunkNames(bundle, trackChunk)},
+		loaded: time.Now(),
+	}, nil
 }
 
 func chunkNames(main []byte, chunk string) []string {
@@ -434,7 +444,7 @@ func (c *Client) run(ctx context.Context, op string, vars any, out any) error {
 		case code == http.StatusUnauthorized && attempt == 0:
 			c.forgetToken()
 		case code == http.StatusPreconditionFailed && attempt == 0:
-			c.forgetHashes()
+			c.forgetPlayer()
 		default:
 			return &StatusError{Code: code}
 		}

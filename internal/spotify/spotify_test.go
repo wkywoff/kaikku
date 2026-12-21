@@ -33,6 +33,7 @@ type fakeSpotify struct {
 	overview    atomic.Int32
 	metadata    atomic.Int32
 	noEmbed     atomic.Bool
+	noTrackPart atomic.Int32
 	reply       func(op string, vars map[string]any) string
 }
 
@@ -74,6 +75,10 @@ func newFake(t *testing.T) *fakeSpotify {
 			tracksHash, strings.Repeat("3", 64), strings.Repeat("4", 64))
 	})
 	mux.HandleFunc("/cdn/xpui-routes-track-v2.77777777.js", func(w http.ResponseWriter, r *http.Request) {
+		if code := f.noTrackPart.Swap(0); code != 0 {
+			w.WriteHeader(int(code))
+			return
+		}
 		fmt.Fprintf(w, `let l=new i.l("queryTrackCreditsGroupedModal","query","%s",null);`, strings.Repeat("6", 64))
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
@@ -395,6 +400,39 @@ func TestCredits(t *testing.T) {
 	}
 	if _, err := c.Credits(ctx, "0000000000000000000000"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing track: %v", err)
+	}
+}
+
+func TestCredits_WorkAgainAfterAFailedLoad(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	ctx := context.Background()
+	song := "4iXXkaKSvO0A6gu9pC5I2O"
+	f.noTrackPart.Store(http.StatusServiceUnavailable)
+	if _, err := c.Credits(ctx, song); !hasStatus(err, http.StatusServiceUnavailable) {
+		t.Fatalf("while the player's script is down: %v", err)
+	}
+	if _, err := c.Credits(ctx, song); err != nil || f.playerPages.Load() != 1 {
+		t.Fatalf("once it is back: %v, the player was read %d times", err, f.playerPages.Load())
+	}
+}
+
+func TestCredits_OldPlayerIsReadAgain(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	ctx := context.Background()
+	song := "4iXXkaKSvO0A6gu9pC5I2O"
+	if _, err := c.Artist(ctx, dekma); err != nil {
+		t.Fatal(err)
+	}
+	f.noTrackPart.Store(http.StatusNotFound)
+	if _, err := c.Credits(ctx, song); !errors.Is(err, errNoQuery) || f.playerPages.Load() != 1 {
+		t.Fatalf("a player read just now: %v, read %d times", err, f.playerPages.Load())
+	}
+	c.player.loaded = time.Now().Add(-2 * playerStale)
+	f.noTrackPart.Store(http.StatusNotFound)
+	if _, err := c.Credits(ctx, song); err != nil || f.playerPages.Load() != 2 {
+		t.Fatalf("a player from hours ago: %v, read %d times, want a second one", err, f.playerPages.Load())
 	}
 }
 
