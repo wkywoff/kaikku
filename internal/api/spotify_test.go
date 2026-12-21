@@ -326,7 +326,7 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 		case "/track/332":
 			w.Write([]byte(`{"id":332,"title":"Right Song","duration":150,"track_position":4,"disk_number":1,"album":{"id":339},"artist":{"id":50,"name":"Test Band"}}`))
 		case "/track/311":
-			w.Write([]byte(`{"id":311,"title":"Only","duration":121,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}`))
+			w.Write([]byte(`{"id":311,"title":"Only","duration":121,"isrc":"USRC10000030","album":{"id":310},"artist":{"id":50,"name":"Test Band"}}`))
 		case "/track/321":
 			w.Write([]byte(`{"id":321,"title":"Only","duration":120,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320":
@@ -1172,6 +1172,20 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/albums/330/spotify", f.token, "", http.StatusOK), &live)
 	if live.Pending || fmt.Sprint(live.Plays) != "map[332:555]" {
 		t.Fatalf("plays = %v once the album has loaded, want the same as on the page", live.Plays)
+	}
+}
+
+func TestSpotify_BorrowedPlaysAreRetriedAfterABrokenLoad(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	var artistID string
+	f.db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Test Band', '50') RETURNING id`).Scan(&artistID)
+	if _, err := f.db.Exec(`INSERT INTO albums (artist_id, title, deezer_id, tracklist, tracklist_from) VALUES ($1, 'Fixed', '330', '{311}', '{331}')`, artistID); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ('310', $1, 'isrc')`, spAlbum2)
+	f.albumPage(t, "330")
+	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[311:42]" {
+		t.Fatalf("plays = %v, want the song's album loaded again after its first load broke off", plays)
 	}
 }
 

@@ -130,7 +130,7 @@ func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) 
 	if len(from) == 0 {
 		return
 	}
-	rows, err := s.DB.Query(`SELECT deezer_id, plays FROM spotify_albums WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL`, pq.Array(from))
+	rows, err := s.DB.Query(`SELECT deezer_id, plays FROM spotify_albums WHERE deezer_id = ANY($1) AND spotify_id IS NOT NULL AND stats_at IS NOT NULL`, pq.Array(from))
 	if err != nil {
 		log.Printf("spotify plays from albums: %v", err)
 		return
