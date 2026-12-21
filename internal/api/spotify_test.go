@@ -949,6 +949,50 @@ func TestSpotify_TopTracks(t *testing.T) {
 	}
 }
 
+func TestSpotify_TopTracksShowARecordingOnce(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	if err := f.srv.refreshSpotify(ctx, "50", "Test Band"); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.topTracksBatch(ctx, "")
+	if _, err := f.db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+		SELECT id, '41', '{"id":"41","title":"A (Album Version)","isrc":"USRC10000001","artist_id":"50","artist":"Test Band"}', 'album', '9' FROM users LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.topOnPage(t, "50"); got != "41 30 2 3" {
+		t.Fatalf("top = %s, want the played copy of the first song and not Spotify's or Deezer's", got)
+	}
+	var page struct{ Top []deezer.Track }
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50", f.token, "", http.StatusOK), &page)
+	if page.Top[0].Plays != 1000 {
+		t.Errorf("the played copy shows %d plays, want the recording's 1000", page.Top[0].Plays)
+	}
+}
+
+func TestPopularTracks_OneRowPerRecording(t *testing.T) {
+	song := deezer.Track{ID: "1", Title: "Song", DurationMs: 200000, ISRC: "USRC10000001"}
+	for _, c := range []struct {
+		name  string
+		other deezer.Track
+		rows  int
+	}{
+		{"same ID", deezer.Track{ID: "1"}, 1},
+		{"same ISRC", deezer.Track{ID: "2", Title: "Song (Album Version)", ISRC: "USRC10000001"}, 1},
+		{"same title and length", deezer.Track{ID: "2", Title: "SONG", DurationMs: 201000}, 1},
+		{"another length", deezer.Track{ID: "2", Title: "Song", DurationMs: 260000}, 2},
+		{"another version", deezer.Track{ID: "2", Title: "Song (Live)", DurationMs: 200000}, 2},
+		{"unknown length", deezer.Track{ID: "2", Title: "Song"}, 2},
+	} {
+		if got := popularTracks([]deezer.Track{song}, []deezer.Track{c.other}); len(got) != c.rows || got[0].ID != "1" {
+			t.Errorf("%s: %+v, want %d rows", c.name, got, c.rows)
+		}
+	}
+	if got := popularTracks([]deezer.Track{song, {ID: "2", Title: "Song", DurationMs: 200000}}); len(got) != 1 {
+		t.Errorf("both copies played: %+v", got)
+	}
+}
+
 func TestSpotify_FailingItemsDoNotHoldUpTheRest(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	ctx := context.Background()

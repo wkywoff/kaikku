@@ -156,6 +156,23 @@ func TestHiddenRelease(t *testing.T) {
 	}
 }
 
+func TestPopular_AHiddenCopyDoesNotHideTheOther(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	put(t, router, "/api/albums/deezer/9/hidden", token, `{"hidden":true}`, http.StatusOK)
+	for _, p := range []struct{ id, album string }{{"12345", "9"}, {"12345", "9"}, {"4242", "77"}} {
+		meta := `{"id":"` + p.id + `","title":"Test Song","duration_ms":200000,"artist_id":"1","artist":"Test Artist","album_id":"` + p.album + `"}`
+		if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+			SELECT id, $1, $2, 'album', '9' FROM users LIMIT 1`, p.id, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var page struct{ Top []pageTrack }
+	getJSON(t, router, "/api/discover/artists/1", token, false, &page)
+	if len(page.Top) != 1 || page.Top[0].ID != "4242" {
+		t.Errorf("popular = %+v, want the copy on the release that is not hidden", page.Top)
+	}
+}
+
 func TestRedownloadTrack(t *testing.T) {
 	db, router, token := newTestRouter(t)
 	post := func(want int) {

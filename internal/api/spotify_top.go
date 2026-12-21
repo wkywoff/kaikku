@@ -141,13 +141,12 @@ func (s *Server) resolveTopTrack(ctx context.Context, spotifyID, isrc string) er
 }
 
 func withTopPlays(tracks, spotifyTop []deezer.Track) {
-	plays := make(map[string]int64, len(spotifyTop))
-	for _, t := range spotifyTop {
-		plays[t.ID] = t.Plays
-	}
 	for i := range tracks {
-		if n := plays[tracks[i].ID]; n > 0 {
-			tracks[i].Plays = n
+		for _, t := range spotifyTop {
+			if t.Plays > 0 && sameRecording(t, tracks[i]) {
+				tracks[i].Plays = t.Plays
+				break
+			}
 		}
 	}
 }

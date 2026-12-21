@@ -469,7 +469,7 @@ func (s *Server) localArtistPage(w http.ResponseWriter, r *http.Request, id stri
 		serverError(w, r, "artist tracks lookup failed", err)
 		return
 	}
-	top := popularTracks(played, own)
+	top := popularTracks(visibleTracks(r, played), own)
 	s.overlayFor(nil, albumPtrs(albums), top)
 	if albums == nil {
 		albums = []deezer.Album{}

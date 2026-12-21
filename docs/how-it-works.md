@@ -98,7 +98,8 @@ played most on kaikku in the last 30 days, then Spotify's top 10 for that
 artist, then Deezer's top. Each Spotify track is found on Deezer by its ISRC,
 which the web player's track metadata gives, in the background and right after
 an artist's numbers are refreshed (`spotify_tracks`); tracks are checked again
-after 30 days.
+after 30 days. Deezer often has one recording under several IDs (a single and
+its album); the list shows it once: same ISRC, or same title and length (±3 s).
 
 Album pages show how many times each song was played on Spotify, the album's
 © and ℗ lines, and Spotify's label name instead of Deezer's, which is often

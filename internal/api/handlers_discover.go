@@ -112,13 +112,21 @@ func isCredited(artistID string, t deezer.Track) bool {
 	return t.ArtistID == artistID || slices.ContainsFunc(t.Contributors, func(c deezer.ArtistRef) bool { return c.ID == artistID })
 }
 
-func popularTracks(played []deezer.Track, charts ...[]deezer.Track) []deezer.Track {
-	out := played
-	for _, t := range slices.Concat(charts...) {
-		if len(out) >= topLimit {
+func sameRecording(a, b deezer.Track) bool {
+	if a.ID == b.ID || a.ISRC != "" && a.ISRC == b.ISRC {
+		return true
+	}
+	title := matchKey(a.Title)
+	return title != "" && title == matchKey(b.Title) && a.DurationMs > 0 && closeEnough(int64(a.DurationMs), int64(b.DurationMs))
+}
+
+func popularTracks(lists ...[]deezer.Track) []deezer.Track {
+	out := make([]deezer.Track, 0, topLimit)
+	for _, t := range slices.Concat(lists...) {
+		if len(out) == topLimit {
 			break
 		}
-		if !slices.ContainsFunc(out, func(x deezer.Track) bool { return x.ID == t.ID }) {
+		if !slices.ContainsFunc(out, func(x deezer.Track) bool { return sameRecording(x, t) }) {
 			out = append(out, t)
 		}
 	}
@@ -170,14 +178,15 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	s.overlayFor(nil, nil, top)
 	spotifyTop := s.spotifyTop(id)
 	s.overlayFor(nil, nil, spotifyTop)
-	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(played, spotifyTop, creditedTo(id, top))
+	spotifyTop = visibleTracks(r, spotifyTop)
+	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(visibleTracks(r, played), spotifyTop, visibleTracks(r, creditedTo(id, top)))
 	withTopPlays(top, spotifyTop)
 	s.playsFromAlbums(top, func(t deezer.Track) bool { return t.Plays == 0 })
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
 	s.addListeners([]*deezer.Artist{&artist})
 	s.loadSpotifySoon(id)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"artist": artist, "albums": visibleAlbums(r, albums), "top": visibleTracks(r, top),
+		"artist": artist, "albums": visibleAlbums(r, albums), "top": top,
 		"liked": s.likedOf(currentUser(r), id),
 	})
 }
