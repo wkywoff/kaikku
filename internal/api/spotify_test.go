@@ -32,6 +32,7 @@ const (
 	spLeftToo  = "6LeftTooLeftTooLeftTo6"
 	spAlbum    = "7AlbumAlbumAlbumAlbumA"
 	spAlbum2   = "8SecondSecondSecondSec"
+	spFour     = "9FourSongsFourSongsFou"
 )
 
 type fakeSpotifyArtist struct {
@@ -170,6 +171,12 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			case "spotify:album:" + spAlbum2:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Second Album","tracksV2":{"totalCount":1,"items":[
 					{"track":{"uri":"spotify:track:4OnlyOnlyOnlyOnlyOnly4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))
+			case "spotify:album:" + spFour:
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Four Songs","tracksV2":{"totalCount":4,"items":[
+					{"track":{"uri":"spotify:track:1OneOneOneOneOneOneOne","name":"One","playcount":"1000","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":180000}}},
+					{"track":{"uri":"spotify:track:2TwoTwoTwoTwoTwoTwoTwo","name":"Two","playcount":"2000","discNumber":1,"trackNumber":2,"duration":{"totalMilliseconds":200000}}},
+					{"track":{"uri":"spotify:track:3ThreeThreeThreeThreeT","name":"Three","playcount":"3000","discNumber":1,"trackNumber":3,"duration":{"totalMilliseconds":201000}}},
+					{"track":{"uri":"spotify:track:4FourFourFourFourFourF","name":"Four","playcount":"4000","discNumber":1,"trackNumber":4,"duration":{"totalMilliseconds":240000}}}]}}}}`))
 			default:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"NotFound"}}}`))
 			}
@@ -296,6 +303,13 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":320,"title":"Nowhere","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320/tracks":
 			w.Write([]byte(`{"data":[{"id":321,"title":"Only","duration":120,"track_position":1,"disk_number":1,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
+		case "/album/340":
+			w.Write([]byte(`{"id":340,"title":"Four Songs","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/340/tracks":
+			w.Write([]byte(`{"data":[{"id":341,"title":"One","duration":180,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":342,"title":"Two","duration":200,"track_position":2,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":343,"title":"Three","duration":201,"track_position":3,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":344,"title":"Four","duration":240,"track_position":4,"disk_number":1,"artist":{"id":50,"name":"Test Band"}}],"total":4}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -896,6 +910,30 @@ func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by, plays, stats_at) VALUES ('339', '9FirstFirstFirstFirst9', 'upc', '{"332": 555}', now())`)
 	if _, plays := f.albumPage(t, "330"); fmt.Sprint(plays) != "map[332:555]" {
 		t.Fatalf("plays = %v, want the swapped-in song's plays from its own album", plays)
+	}
+}
+
+func TestSpotify_RemovedSongDoesNotShiftTheRest(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ('340', $1, 'upc')`, spFour)
+	f.albumPage(t, "340")
+	if _, plays := f.albumPage(t, "340"); fmt.Sprint(plays) != "map[341:1000 342:2000 343:3000 344:4000]" {
+		t.Fatalf("untouched tracklist: %v", plays)
+	}
+	var artistID string
+	f.db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Test Band', '50') RETURNING id`).Scan(&artistID)
+	if _, err := f.db.Exec(`INSERT INTO albums (artist_id, title, deezer_id, tracklist, tracklist_from) VALUES ($1, 'Four Songs', '340', '{341,343,344}', '{341,342,343,344}')`, artistID); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Exec(`UPDATE spotify_albums SET stats_at = now() - interval '2 days'`)
+	f.albumPage(t, "340")
+	if _, plays := f.albumPage(t, "340"); fmt.Sprint(plays) != "map[341:1000 343:3000 344:4000]" {
+		t.Fatalf("plays = %v, want every song to keep its own after the second one was removed", plays)
+	}
+	var onSpotify string
+	f.db.QueryRow(`SELECT tracks->>'343' FROM spotify_albums WHERE deezer_id = '340'`).Scan(&onSpotify)
+	if onSpotify != "3ThreeThreeThreeThreeT" {
+		t.Fatalf("credits of the third song would come from %q", onSpotify)
 	}
 }
 

@@ -98,16 +98,17 @@ which the web player's track metadata gives, in the background and right after
 an artist's numbers are refreshed (`spotify_tracks`); tracks are checked again
 after 30 days.
 
-Album pages show how many times each song was played on Spotify, the
-album's © and ℗ lines, and Spotify's label name instead of Deezer's, which is
-often transliterated (АГОНИЯ shows as AGONIYa). A Deezer album is found on Spotify by its UPC, or,
-when the stores were given different UPCs, by the ISRC of one of its first
-two songs plus the same album title (`spotify_albums`); songs are paired by
-position and length (±3 s), then by title. An album is looked up when its
-page is opened, and albums played in the last 30 days get fresh numbers once
-a day. In the release editor an admin can paste the right Spotify album
-link or clear it; that stays, and the album's songs then take their credits
-from it too.
+Album pages show how many times each song was played on Spotify, the album's
+© and ℗ lines, and Spotify's label name instead of Deezer's, which is often
+transliterated (АГОНИЯ shows as AGONIYa). A Deezer album is found on Spotify
+by its UPC, or, when the stores were given different UPCs, by the ISRC of one
+of its first two songs plus the same album title (`spotify_albums`); songs
+are paired by position and length (±3 s), then by title and length. In a
+tracklist an admin edited, the title goes first, since its positions no
+longer match Spotify's. An album is looked up when its page is opened, and
+albums played in the last 30 days get fresh numbers once a day. In the
+release editor an admin can paste the right Spotify album link or clear it;
+that stays, and the album's songs then take their credits from it too.
 
 "Credits" in a song's menu shows who made it, by role, and its source (label
 or distributor), from the query Spotify's own credits dialog uses. The song is

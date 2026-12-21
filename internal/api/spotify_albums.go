@@ -248,7 +248,12 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	paired, ids := pairTracks(ownFirst(tracks, id), a.Tracks, func(t deezer.Track) bool { return !borrowed(t, id) })
+	ownPlace := func(t deezer.Track, x spotify.AlbumTrack) bool { return !borrowed(t, id) && samePlace(t, x) }
+	rules := []sameSong{ownPlace, sameTitle}
+	if discs != nil {
+		rules = []sameSong{sameTitle, ownPlace}
+	}
+	paired, ids := pairTracks(ownFirst(tracks, id), a.Tracks, rules...)
 	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
 	if err != nil {
 		return err
@@ -313,32 +318,41 @@ func closeEnough(a, b int64) bool {
 	return d <= albumTrackSlackMs && d >= -albumTrackSlackMs
 }
 
-func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack, byPlace func(deezer.Track) bool) (map[string]int64, map[string]string) {
+type sameSong func(deezer.Track, spotify.AlbumTrack) bool
+
+func samePlace(t deezer.Track, x spotify.AlbumTrack) bool {
+	return max(x.Disc, 1) == max(t.DiscNo, 1) && x.Number == t.TrackNo
+}
+
+func sameTitle(t deezer.Track, x spotify.AlbumTrack) bool {
+	key := matchKey(t.Title)
+	return key != "" && matchKey(x.Name) == key
+}
+
+func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack, rules ...sameSong) (map[string]int64, map[string]string) {
 	plays := map[string]int64{}
 	ids := map[string]string{}
+	paired := make([]bool, len(tracks))
 	used := make([]bool, len(theirs))
-	take := func(t deezer.Track, same func(spotify.AlbumTrack) bool) bool {
-		for i, x := range theirs {
-			if !used[i] && closeEnough(int64(t.DurationMs), x.Duration) && same(x) {
-				used[i] = true
+	for _, same := range rules {
+		for i, t := range tracks {
+			if paired[i] {
+				continue
+			}
+			for j, x := range theirs {
+				if used[j] || !closeEnough(int64(t.DurationMs), x.Duration) || !same(t, x) {
+					continue
+				}
+				paired[i], used[j] = true, true
 				if x.Plays > 0 {
 					plays[t.ID] = x.Plays
 				}
 				if spotify.ValidID(x.ID) {
 					ids[t.ID] = x.ID
 				}
-				return true
+				break
 			}
 		}
-		return false
-	}
-	for _, t := range tracks {
-		disc := max(t.DiscNo, 1)
-		if byPlace(t) && take(t, func(x spotify.AlbumTrack) bool { return max(x.Disc, 1) == disc && x.Number == t.TrackNo }) {
-			continue
-		}
-		key := matchKey(t.Title)
-		take(t, func(x spotify.AlbumTrack) bool { return matchKey(x.Name) == key })
 	}
 	return plays, ids
 }
