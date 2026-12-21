@@ -297,18 +297,10 @@ func (s *Server) matchSpotifyAlbum(ctx context.Context, album *deezer.Album, tra
 	}
 	want := matchKey(album.Title)
 	searches := 0
-	for _, t := range tracks {
-		if searches == albumISRCSearches {
-			break
-		}
-		isrc, err := s.trackISRC(t)
+	for isrc, err := range s.isrcsOf(tracks) {
 		if err != nil {
 			return spotifyMatch{}, err
 		}
-		if isrc == "" {
-			continue
-		}
-		searches++
 		refs, err := s.Spotify.AlbumsOfISRC(ctx, isrc)
 		if err != nil {
 			return spotifyMatch{}, err
@@ -317,6 +309,9 @@ func (s *Server) matchSpotifyAlbum(ctx context.Context, album *deezer.Album, tra
 			if matchKey(r.Name) == want {
 				return spotifyMatch{r.ID, spotifyByISRC}, nil
 			}
+		}
+		if searches++; searches == albumISRCSearches {
+			break
 		}
 	}
 	return spotifyMatch{}, nil

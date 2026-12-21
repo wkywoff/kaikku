@@ -255,29 +255,23 @@ func (s *Server) matchByISRC(ctx context.Context, id, want string) (string, erro
 		return "", err
 	}
 	votes := map[string]int{}
-	for _, t := range top[:min(len(top), isrcTracks)] {
-		isrc, err := s.trackISRC(t)
+	for isrc, err := range s.isrcsOf(top[:min(len(top), isrcTracks)]) {
 		if err != nil {
 			return "", err
-		}
-		if isrc == "" {
-			continue
 		}
 		recordings, err := s.MusicBrainz.ISRCCredits(ctx, isrc)
 		if err != nil {
 			return "", err
 		}
 		seen := map[string]bool{}
-		for _, credits := range recordings {
-			for _, c := range credits {
-				if !seen[c.ID] && matchKey(c.Name) == want {
-					seen[c.ID] = true
-					votes[c.ID]++
-				}
+		for _, c := range slices.Concat(recordings...) {
+			if !seen[c.ID] && matchKey(c.Name) == want {
+				seen[c.ID] = true
+				votes[c.ID]++
 			}
 		}
-		if best, n := leader(votes); n >= isrcVotes {
-			return best, nil
+		if _, n := leader(votes); n >= isrcVotes {
+			break
 		}
 	}
 	best, _ := leader(votes)
@@ -289,44 +283,14 @@ func (s *Server) matchByName(ctx context.Context, id, name, want string) (string
 	if err != nil {
 		return "", err
 	}
+	same := func(n string) bool { return matchKey(n) == want }
 	var named []string
 	for _, c := range candidates {
-		if len(named) == nameCandidates {
-			break
-		}
-		if c.Score >= nameMinScore && (matchKey(c.Name) == want || slices.ContainsFunc(c.Aliases, func(a string) bool { return matchKey(a) == want })) {
+		if len(named) < nameCandidates && c.Score >= nameMinScore && (same(c.Name) || slices.ContainsFunc(c.Aliases, same)) {
 			named = append(named, c.ID)
 		}
 	}
-	if len(named) == 0 {
-		return "", nil
-	}
-	albums, err := s.artistDiscography(id)
-	if err != nil {
-		return "", err
-	}
-	titles := map[string]bool{}
-	for _, a := range albums {
-		for _, k := range titleKeys(a.Title) {
-			titles[k] = true
-		}
-	}
-	var hits []string
-	for _, mbid := range named {
-		groups, err := s.MusicBrainz.ReleaseGroupTitles(ctx, mbid)
-		if err != nil {
-			return "", err
-		}
-		if slices.ContainsFunc(groups, func(t string) bool {
-			return slices.ContainsFunc(titleKeys(t), func(k string) bool { return titles[k] })
-		}) {
-			hits = append(hits, mbid)
-		}
-	}
-	if len(hits) == 1 {
-		return hits[0], nil
-	}
-	return "", nil
+	return s.pickByReleases(id, named, func(mbid string) ([]string, error) { return s.MusicBrainz.ReleaseGroupTitles(ctx, mbid) })
 }
 
 func (s *Server) StartArtistFacts(ctx context.Context) {

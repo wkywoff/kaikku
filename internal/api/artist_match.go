@@ -1,6 +1,7 @@
 package api
 
 import (
+	"iter"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,52 +32,58 @@ func (s *Server) trackISRC(t deezer.Track) (string, error) {
 	return full.ISRC, nil
 }
 
-func (s *Server) eachArtistISRC(id string, yield func(isrc string) (stop bool, err error)) error {
-	seen := map[string]bool{}
-	try := func(t deezer.Track) (bool, error) {
-		isrc, err := s.trackISRC(t)
-		if err != nil || isrc == "" || seen[isrc] {
-			return false, err
-		}
-		seen[isrc] = true
-		return yield(isrc)
-	}
-	top, err := s.artistTop(id)
-	if err != nil {
-		return err
-	}
-	for _, t := range top {
-		if len(seen) == isrcTracks {
-			return nil
-		}
-		if stop, err := try(t); stop || err != nil {
-			return err
+func (s *Server) isrcsOf(tracks []deezer.Track) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for _, t := range tracks {
+			isrc, err := s.trackISRC(t)
+			if (isrc != "" || err != nil) && !yield(isrc, err) {
+				return
+			}
 		}
 	}
-	if len(seen) >= isrcVotes {
-		return nil
+}
+
+func (s *Server) artistISRCs(id string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		seen := map[string]bool{}
+		offer := func(tracks []deezer.Track) (more bool) {
+			for isrc, err := range s.isrcsOf(tracks) {
+				if seen[isrc] {
+					continue
+				}
+				if !yield(isrc, err) || err != nil {
+					return false
+				}
+				if seen[isrc] = true; len(seen) == isrcTracks {
+					return false
+				}
+			}
+			return true
+		}
+		top, err := s.artistTop(id)
+		if err != nil {
+			yield("", err)
+			return
+		}
+		if !offer(top) || len(seen) >= isrcVotes {
+			return
+		}
+		albums, err := s.artistDiscography(id)
+		if err != nil {
+			yield("", err)
+			return
+		}
+		for _, album := range albums[:min(len(albums), isrcAlbums)] {
+			tracks, err := s.Deezer.GetAlbumTracks(&album, 1)
+			if err != nil && !goneFromDeezer(err) {
+				yield("", err)
+				return
+			}
+			if !offer(tracks[:min(len(tracks), 1)]) {
+				return
+			}
+		}
 	}
-	albums, err := s.artistDiscography(id)
-	if err != nil {
-		return err
-	}
-	for i := range albums[:min(len(albums), isrcAlbums)] {
-		if len(seen) == isrcTracks {
-			return nil
-		}
-		album := albums[i]
-		tracks, err := s.Deezer.GetAlbumTracks(&album, 1)
-		if err != nil && !goneFromDeezer(err) {
-			return err
-		}
-		if len(tracks) == 0 {
-			continue
-		}
-		if stop, err := try(tracks[0]); stop || err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func leader(votes map[string]int) (string, int) {
@@ -93,6 +100,39 @@ func leader(votes map[string]int) (string, int) {
 		return "", 0
 	}
 	return best, most
+}
+
+func (s *Server) pickByReleases(id string, candidates []string, releasesOf func(candidate string) ([]string, error)) (string, error) {
+	if len(candidates) == 0 {
+		return "", nil
+	}
+	albums, err := s.artistDiscography(id)
+	if err != nil {
+		return "", err
+	}
+	released := map[string]bool{}
+	for _, a := range albums {
+		for _, k := range titleKeys(a.Title) {
+			released[k] = true
+		}
+	}
+	shared := func(title string) bool {
+		return slices.ContainsFunc(titleKeys(title), func(k string) bool { return released[k] })
+	}
+	var hits []string
+	for _, candidate := range candidates {
+		titles, err := releasesOf(candidate)
+		if err != nil {
+			return "", err
+		}
+		if slices.ContainsFunc(titles, shared) {
+			hits = append(hits, candidate)
+		}
+	}
+	if len(hits) != 1 {
+		return "", nil
+	}
+	return hits[0], nil
 }
 
 var plainLetters = map[rune]string{

@@ -195,22 +195,25 @@ func (s *Server) resolveSpotifyArtist(ctx context.Context, r spotify.Related) (d
 
 func (s *Server) ownsOnSpotify(ctx context.Context, deezerID, spotifyID, want string) (ownership, error) {
 	owner, searches := ownershipUnknown, 0
-	err := s.eachArtistISRC(deezerID, func(isrc string) (bool, error) {
+	for isrc, err := range s.artistISRCs(deezerID) {
+		if err != nil {
+			return owner, err
+		}
 		refs, err := s.Spotify.ArtistsOfISRC(ctx, isrc)
 		if err != nil {
-			return false, err
+			return owner, err
 		}
-		searches++
 		for _, r := range refs {
 			if r.ID == spotifyID {
-				owner = ownershipConfirmed
-				return true, nil
+				return ownershipConfirmed, nil
 			}
 			if matchKey(r.Name) == want {
 				owner = ownershipNamesake
 			}
 		}
-		return searches == relatedISRCSearches, nil
-	})
-	return owner, err
+		if searches++; searches == relatedISRCSearches {
+			break
+		}
+	}
+	return owner, nil
 }

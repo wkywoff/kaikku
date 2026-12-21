@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"kaikku/internal/spotify"
 )
@@ -24,13 +23,18 @@ func (s *Server) matchSpotify(ctx context.Context, id, name string) (spotifyMatc
 	if want == "" {
 		return spotifyMatch{}, nil
 	}
-	named := map[string]int{}
-	onTrack := map[string]int{}
+	named, onTrack := map[string]int{}, map[string]int{}
 	found := 0
-	err := s.eachArtistISRC(id, func(isrc string) (bool, error) {
+	for isrc, err := range s.artistISRCs(id) {
+		if err != nil {
+			return spotifyMatch{}, err
+		}
 		refs, err := s.Spotify.ArtistsOfISRC(ctx, isrc)
-		if err != nil || len(refs) == 0 {
-			return false, err
+		if err != nil {
+			return spotifyMatch{}, err
+		}
+		if len(refs) == 0 {
+			continue
 		}
 		found++
 		for _, r := range refs {
@@ -39,11 +43,9 @@ func (s *Server) matchSpotify(ctx context.Context, id, name string) (spotifyMatc
 				named[r.ID]++
 			}
 		}
-		_, n := leader(named)
-		return n >= isrcVotes, nil
-	})
-	if err != nil {
-		return spotifyMatch{}, err
+		if _, n := leader(named); n >= isrcVotes {
+			break
+		}
 	}
 	if best, _ := leader(named); best != "" {
 		return spotifyMatch{best, spotifyByISRC}, nil
@@ -81,38 +83,20 @@ func (s *Server) matchSpotifyByName(ctx context.Context, id, name, want string) 
 			named = append(named, r.ID)
 		}
 	}
-	if len(named) == 0 {
-		return spotifyMatch{}, nil
-	}
-	albums, err := s.artistDiscography(id)
-	if err != nil {
-		return spotifyMatch{}, err
-	}
-	titles := map[string]bool{}
-	for _, a := range albums {
-		for _, k := range titleKeys(a.Title) {
-			titles[k] = true
-		}
-	}
-	var hits []string
-	for _, candidate := range named {
+	only, err := s.pickByReleases(id, named, func(candidate string) ([]string, error) {
 		a, err := s.Spotify.Artist(ctx, candidate)
 		if errors.Is(err, spotify.ErrNotFound) {
-			continue
+			return nil, nil
 		}
 		if err != nil {
-			return spotifyMatch{}, err
+			return nil, err
 		}
-		if slices.ContainsFunc(a.Releases, func(t string) bool {
-			return slices.ContainsFunc(titleKeys(t), func(k string) bool { return titles[k] })
-		}) {
-			hits = append(hits, candidate)
-		}
+		return a.Releases, nil
+	})
+	if err != nil || only == "" {
+		return spotifyMatch{}, err
 	}
-	if len(hits) == 1 {
-		return spotifyMatch{hits[0], spotifyByName}, nil
-	}
-	return spotifyMatch{}, nil
+	return spotifyMatch{only, spotifyByName}, nil
 }
 
 func (s *Server) saveSpotifyMatch(id string, m spotifyMatch) error {
