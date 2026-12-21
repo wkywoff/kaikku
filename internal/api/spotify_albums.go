@@ -283,7 +283,7 @@ func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
 		`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        label = '', copyright = '[]', plays = '{}', tracks = '{}', matched_at = now(), stats_at = NULL
-		  WHERE spotify_albums.matched_by <> $4`, id, m.id, m.by, spotifyByHand)
+		  WHERE spotify_albums.matched_by <> $4 OR EXCLUDED.matched_by = $4`, id, m.id, m.by, spotifyByHand)
 	return err
 }
 

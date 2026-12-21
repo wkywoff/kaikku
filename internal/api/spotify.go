@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -483,89 +481,6 @@ func (s *Server) spotifyBatch(ctx context.Context) bool {
 	return done && len(todo) == spotifyBatch
 }
 
-type spotifyLink struct {
-	SpotifyID string `json:"spotify_id"`
-	MatchedBy string `json:"matched_by"`
-	Checked   bool   `json:"checked"`
-}
-
-func (s *Server) spotifyEditor(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("id")
-	if !validDeezerID(id) {
-		writeError(w, http.StatusBadRequest, "invalid deezer id")
-		return "", false
-	}
-	if s.Spotify == nil {
-		writeError(w, http.StatusNotFound, "Spotify is off")
-		return "", false
-	}
-	return id, true
-}
-
-func (s *Server) writeSpotifyLink(w http.ResponseWriter, r *http.Request, id string) {
-	row, err := s.spotifyRowOf(id)
-	if err != nil {
-		serverError(w, r, "spotify lookup failed", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, spotifyLink{SpotifyID: row.spotifyID, MatchedBy: row.matchedBy, Checked: row.known()})
-}
-
-func (s *Server) handleArtistSpotify(w http.ResponseWriter, r *http.Request) {
-	if id, ok := s.spotifyEditor(w, r); ok {
-		s.loadSpotify(spotify.Interactive(context.Background()), id)
-		s.writeSpotifyLink(w, r, id)
-	}
-}
-
-func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.spotifyEditor(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Link string `json:"link"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
-		return
-	}
-	if strings.TrimSpace(req.Link) == "" {
-		if err := s.saveSpotifyByHand(id, nil); err != nil {
-			serverError(w, r, "could not save", err)
-			return
-		}
-		s.writeSpotifyLink(w, r, id)
-		return
-	}
-	spotifyID, ok := spotify.ArtistIDFrom(req.Link)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "a Spotify artist link is required")
-		return
-	}
-	ctx, cancel := context.WithTimeout(spotify.Interactive(r.Context()), spotifyTimeout)
-	defer cancel()
-	a, err := s.Spotify.Artist(ctx, spotifyID)
-	if errors.Is(err, spotify.ErrNotFound) {
-		writeError(w, http.StatusBadRequest, "there is no such artist on Spotify")
-		return
-	}
-	if err != nil {
-		log.Printf("spotify link of %s: %v", id, err)
-		writeError(w, http.StatusBadGateway, "could not reach Spotify")
-		return
-	}
-	if err := s.saveSpotifyByHand(id, a); err != nil {
-		serverError(w, r, "could not save", err)
-		return
-	}
-	s.inBackground(func() {
-		workThrough(context.Background(), "spotify related", []spotify.Related{{ID: a.ID, Name: a.Name}}, s.resolveRelated)
-		s.resolveTopOf(id)
-	})
-	s.writeSpotifyLink(w, r, id)
-}
-
 func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	var followers, listeners, statsAt any
 	var spotifyID, avatar, header, bio string
@@ -589,23 +504,6 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 		return err
 	}
 	return s.forgetRelated(id, spotifyID)
-}
-
-func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.spotifyEditor(w, r)
-	if !ok {
-		return
-	}
-	if _, err := s.DB.Exec(`DELETE FROM spotify_artists WHERE deezer_id = $1`, id); err != nil {
-		serverError(w, r, "could not reset", err)
-		return
-	}
-	if err := s.forgetRelated(id, ""); err != nil {
-		serverError(w, r, "could not reset", err)
-		return
-	}
-	s.loadSpotify(spotify.Interactive(context.Background()), id)
-	s.writeSpotifyLink(w, r, id)
 }
 
 func linksJSON(a *spotify.Artist) string {
