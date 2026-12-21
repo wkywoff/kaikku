@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -27,6 +28,7 @@ const (
 	spotifyStatsTTL    = 24 * time.Hour
 	spotifyRetryMatch  = 14 * 24 * time.Hour
 	spotifyRecentPlays = 30 * 24 * time.Hour
+	spotifyGiveUpAfter = 3
 	spotifyByISRC      = "isrc"
 	spotifyByHand      = "manual"
 	spotifyByName      = "name"
@@ -370,6 +372,27 @@ func (s *Server) StartSpotify(ctx context.Context) {
 	}()
 }
 
+func workThrough[T any](ctx context.Context, what string, todo []T, work func(context.Context, T) error) bool {
+	failedInARow := 0
+	for _, item := range todo {
+		if ctx.Err() != nil {
+			return false
+		}
+		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
+		err := work(cctx, item)
+		cancel()
+		if err == nil {
+			failedInARow = 0
+			continue
+		}
+		log.Printf("%s: %v (next pass later)", what, err)
+		if failedInARow++; failedInARow == spotifyGiveUpAfter || spotify.RateLimited(err) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) spotifyForListenedArtists(ctx context.Context) {
 	for range spotifyPasses {
 		if full := s.spotifyBatch(ctx); !full {
@@ -411,26 +434,21 @@ func (s *Server) spotifyBatch(ctx context.Context) bool {
 		}
 	}
 	closeRows("spotify", rows)
-	for _, a := range todo {
-		if ctx.Err() != nil {
-			return false
-		}
+	done := workThrough(ctx, "spotify", todo, func(ctx context.Context, a artist) error {
 		if _, busy := s.spotifyLoading.LoadOrStore(a.id, true); busy {
-			continue
+			return nil
 		}
-		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
-		err := s.refreshSpotify(cctx, a.id, a.name)
-		cancel()
-		s.spotifyLoading.Delete(a.id)
+		defer s.spotifyLoading.Delete(a.id)
+		err := s.refreshSpotify(ctx, a.id, a.name)
 		if goneFromDeezer(err) {
 			err = s.saveSpotifyMatch(a.id, spotifyMatch{})
 		}
 		if err != nil {
-			log.Printf("spotify: %s (%s): %v (next pass later)", a.id, a.name, err)
-			return false
+			return fmt.Errorf("%s (%s): %w", a.id, a.name, err)
 		}
-	}
-	return len(todo) == spotifyBatch
+		return nil
+	})
+	return done && len(todo) == spotifyBatch
 }
 
 type spotifyLink struct {

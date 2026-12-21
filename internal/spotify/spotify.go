@@ -615,7 +615,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 		return nil, ErrNotFound
 	}
 	a, err := c.artistOverview(ctx, id)
-	if err == nil || errors.Is(err, ErrNotFound) || ctx.Err() != nil || busy(err) {
+	if err == nil || errors.Is(err, ErrNotFound) || ctx.Err() != nil || RateLimited(err) {
 		return a, err
 	}
 	a, pageErr := c.artistPage(ctx, id)
@@ -625,7 +625,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 	return a, nil
 }
 
-func busy(err error) bool {
+func RateLimited(err error) bool {
 	var se *StatusError
 	return errors.As(err, &se) && se.Code == http.StatusTooManyRequests
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -389,25 +390,20 @@ func (s *Server) spotifyAlbumBatch(ctx context.Context) bool {
 		}
 	}
 	closeRows("spotify albums", rows)
-	for _, id := range todo {
-		if ctx.Err() != nil {
-			return false
-		}
+	done := workThrough(ctx, "spotify albums", todo, func(ctx context.Context, id string) error {
 		key := albumLoadingKey + id
 		if _, busy := s.spotifyLoading.LoadOrStore(key, true); busy {
-			continue
+			return nil
 		}
-		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
-		err := s.refreshSpotifyAlbum(cctx, id)
-		cancel()
-		s.spotifyLoading.Delete(key)
+		defer s.spotifyLoading.Delete(key)
+		err := s.refreshSpotifyAlbum(ctx, id)
 		if goneFromDeezer(err) {
 			err = s.saveSpotifyAlbum(id, spotifyMatch{})
 		}
 		if err != nil {
-			log.Printf("spotify albums: %s: %v (next pass later)", id, err)
-			return false
+			return fmt.Errorf("%s: %w", id, err)
 		}
-	}
-	return len(todo) == albumBatch
+		return nil
+	})
+	return done && len(todo) == albumBatch
 }

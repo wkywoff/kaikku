@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -91,13 +92,15 @@ func (s *Server) resolveRelatedArtists(ctx context.Context) {
 
 func (s *Server) relatedBatch(ctx context.Context) bool {
 	rows, err := s.DB.Query(`
-		SELECT DISTINCT ON (r.item->>'id') r.item->>'id', r.item->>'name'
+		SELECT r.item->>'id', min(r.item->>'name')
 		  FROM spotify_artists s
 		 CROSS JOIN LATERAL jsonb_array_elements(s.related) AS r(item)
 		 WHERE s.spotify_id IS NOT NULL
 		   AND NOT EXISTS (
 		       SELECT 1 FROM spotify_deezer d WHERE d.spotify_id = r.item->>'id'
 		          AND (d.deezer_id IS NOT NULL OR d.checked_at > now() - $2 * interval '1 second'))
+		 GROUP BY 1
+		 ORDER BY random()
 		 LIMIT $1`, relatedBatch, int(relatedRetryMiss.Seconds()))
 	if err != nil {
 		log.Printf("spotify related: %v", err)
@@ -111,30 +114,20 @@ func (s *Server) relatedBatch(ctx context.Context) bool {
 		}
 	}
 	closeRows("spotify related", rows)
-	for _, r := range todo {
-		if ctx.Err() != nil {
-			return false
-		}
-		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
-		found, err := s.resolveSpotifyArtist(cctx, r)
-		cancel()
-		if err == nil {
-			err = s.saveResolution(r.ID, found)
-		}
-		if err != nil {
-			log.Printf("spotify related: %s (%s): %v (next pass later)", r.ID, r.Name, err)
-			return false
-		}
-	}
-	return len(todo) == relatedBatch
+	done := workThrough(ctx, "spotify related", todo, s.resolveRelated)
+	return done && len(todo) == relatedBatch
 }
 
-func (s *Server) saveResolution(spotifyID string, a deezer.Artist) error {
-	_, err := s.DB.Exec(
+func (s *Server) resolveRelated(ctx context.Context, r spotify.Related) error {
+	a, err := s.resolveSpotifyArtist(ctx, r)
+	if err != nil {
+		return fmt.Errorf("%s (%s): %w", r.ID, r.Name, err)
+	}
+	_, err = s.DB.Exec(
 		`INSERT INTO spotify_deezer (spotify_id, deezer_id, deezer_name, deezer_pic) VALUES ($1, NULLIF($2, ''), $3, $4)
 		 ON CONFLICT (spotify_id) DO UPDATE SET deezer_id = EXCLUDED.deezer_id, deezer_name = EXCLUDED.deezer_name,
 		        deezer_pic = EXCLUDED.deezer_pic, checked_at = now()`,
-		spotifyID, a.ID, a.Name, a.PictureURL)
+		r.ID, a.ID, a.Name, a.PictureURL)
 	return err
 }
 

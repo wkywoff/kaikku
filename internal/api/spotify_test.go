@@ -115,6 +115,10 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
+		if strings.HasSuffix(r.URL.Path, "9") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		ids, ok := isrcOf[strings.TrimPrefix(r.URL.Path, "/metadata/4/track/")]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -792,6 +796,55 @@ func TestSpotify_TopTracks(t *testing.T) {
 	f.srv.Spotify = nil
 	if got := f.topOnPage(t, "50"); got != "1 2 3" {
 		t.Fatalf("top with Spotify off: %s", got)
+	}
+}
+
+func TestSpotify_FailingItemsDoNotHoldUpTheRest(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, stats_at, top) VALUES ('50', $1, 'isrc', now(), $2)`, spBand,
+		`[{"id":"0000000000000000000009"},{"id":"0000000000000000000001"},{"id":"0000000000000000000002"},{"id":"0000000000000000000004"}]`)
+	f.srv.topTracksBatch(ctx, "")
+	var songs int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_tracks`).Scan(&songs)
+	if songs != 3 {
+		t.Errorf("%d songs resolved next to one that always fails, want 3", songs)
+	}
+
+	for _, album := range []string{"300", "310", "999"} {
+		if _, err := f.db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+			SELECT id, '1', jsonb_build_object('album_id', $1::text), 'album', '9' FROM users LIMIT 1`, album); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.srv.spotifyAlbumBatch(ctx)
+	var albums int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_albums WHERE plays <> '{}'`).Scan(&albums)
+	if albums != 2 {
+		t.Errorf("%d albums loaded next to one that always fails, want 2", albums)
+	}
+}
+
+func TestWorkThrough(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fails map[int]error
+		asked int
+		done  bool
+	}{
+		{"nothing fails", nil, 6, true},
+		{"failures apart are skipped", map[int]error{1: io.EOF, 2: io.EOF, 4: io.EOF, 5: io.EOF}, 6, true},
+		{"three in a row are an outage", map[int]error{2: io.EOF, 3: io.EOF, 4: io.EOF}, 4, false},
+		{"a rate limit stops at once", map[int]error{2: &spotify.StatusError{Code: http.StatusTooManyRequests}}, 2, false},
+	} {
+		asked := 0
+		done := workThrough(context.Background(), "test", []int{1, 2, 3, 4, 5, 6}, func(_ context.Context, n int) error {
+			asked++
+			return c.fails[n]
+		})
+		if asked != c.asked || done != c.done {
+			t.Errorf("%s: asked %d, done %v; want %d, %v", c.name, asked, done, c.asked, c.done)
+		}
 	}
 }
 

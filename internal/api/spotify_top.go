@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"time"
@@ -77,12 +78,14 @@ func (s *Server) resolveTopOf(id string) {
 
 func (s *Server) topTracksBatch(ctx context.Context, artistID string) bool {
 	rows, err := s.DB.Query(`
-		SELECT DISTINCT ON (e.item->>'id') e.item->>'id', COALESCE(t.isrc, '')
+		SELECT e.item->>'id', COALESCE(t.isrc, '')
 		  FROM spotify_artists s
 		 CROSS JOIN LATERAL jsonb_array_elements(s.top) AS e(item)
 		  LEFT JOIN spotify_tracks t ON t.spotify_id = e.item->>'id'
 		 WHERE s.spotify_id IS NOT NULL AND ($2 = '' OR s.deezer_id = $2)
 		   AND (t.spotify_id IS NULL OR t.checked_at < now() - $3 * interval '1 second')
+		 GROUP BY 1, 2
+		 ORDER BY random()
 		 LIMIT $1`, topTracksBatch, artistID, int(topTracksRecheck.Seconds()))
 	if err != nil {
 		log.Printf("spotify top: %v", err)
@@ -97,19 +100,13 @@ func (s *Server) topTracksBatch(ctx context.Context, artistID string) bool {
 		}
 	}
 	closeRows("spotify top", rows)
-	for _, p := range todo {
-		if ctx.Err() != nil {
-			return false
+	done := workThrough(ctx, "spotify top", todo, func(ctx context.Context, p pending) error {
+		if err := s.resolveTopTrack(ctx, p.id, p.isrc); err != nil {
+			return fmt.Errorf("track %s: %w", p.id, err)
 		}
-		cctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
-		err := s.resolveTopTrack(cctx, p.id, p.isrc)
-		cancel()
-		if err != nil {
-			log.Printf("spotify top: track %s: %v (next pass later)", p.id, err)
-			return false
-		}
-	}
-	return len(todo) == topTracksBatch
+		return nil
+	})
+	return done && len(todo) == topTracksBatch
 }
 
 func (s *Server) resolveTopTrack(ctx context.Context, spotifyID, isrc string) error {
