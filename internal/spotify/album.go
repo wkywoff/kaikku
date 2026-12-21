@@ -99,7 +99,7 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 			t := it.Track
 			plays, _ := strconv.ParseInt(t.Playcount, 10, 64)
 			a.Tracks = append(a.Tracks, AlbumTrack{
-				ID: strings.TrimPrefix(t.URI, "spotify:track:"), Name: t.Name, Plays: plays,
+				ID: idOf("track", t.URI), Name: t.Name, Plays: plays,
 				Duration: t.Duration.TotalMilliseconds, Disc: t.DiscNumber, Number: t.TrackNumber,
 			})
 		}

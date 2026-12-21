@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -13,9 +14,10 @@ type Ref struct {
 	Name string
 }
 
-var isrcPattern = regexp.MustCompile(`^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`)
-
-var upcPattern = regexp.MustCompile(`^[0-9]{12,14}$`)
+var (
+	isrcPattern = regexp.MustCompile(`^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$`)
+	upcPattern  = regexp.MustCompile(`^[0-9]{12,14}$`)
+)
 
 type uriName struct {
 	URI     string `json:"uri"`
@@ -33,53 +35,66 @@ type isrcTrack struct {
 	AlbumOfTrack uriName `json:"albumOfTrack"`
 }
 
+type foundByName struct {
+	Items []struct {
+		Data uriName `json:"data"`
+	} `json:"items"`
+}
+
+type searchResults struct {
+	Tracks struct {
+		Items []struct {
+			Item struct {
+				Data isrcTrack `json:"data"`
+			} `json:"item"`
+		} `json:"items"`
+	} `json:"tracksV2"`
+	Albums  foundByName `json:"albumsV2"`
+	Artists foundByName `json:"artists"`
+}
+
+func (c *Client) search(ctx context.Context, op, term string, limit int) (searchResults, error) {
+	vars := map[string]any{
+		"searchTerm": term, "offset": 0, "limit": limit, "numberOfTopResults": limit,
+		"includeAudiobooks": false, "includePreReleases": false,
+	}
+	var r struct {
+		Data struct {
+			SearchV2 searchResults `json:"searchV2"`
+		} `json:"data"`
+	}
+	if err := c.run(ctx, op, vars, &r); err != nil {
+		return searchResults{}, err
+	}
+	return r.Data.SearchV2, nil
+}
+
+func addRef(refs []Ref, kind, uri, name string) []Ref {
+	id := idOf(kind, uri)
+	if id == "" || slices.ContainsFunc(refs, func(r Ref) bool { return r.ID == id }) {
+		return refs
+	}
+	return append(refs, Ref{ID: id, Name: name})
+}
+
 func (c *Client) tracksOfISRC(ctx context.Context, isrc string) ([]isrcTrack, error) {
 	if !isrcPattern.MatchString(isrc) {
 		return nil, nil
 	}
-	var r struct {
-		Data struct {
-			SearchV2 struct {
-				TracksV2 struct {
-					Items []struct {
-						Item struct {
-							Data isrcTrack `json:"data"`
-						} `json:"item"`
-					} `json:"items"`
-				} `json:"tracksV2"`
-			} `json:"searchV2"`
-		} `json:"data"`
+	found, err := c.search(ctx, opTracks, "isrc:"+isrc, isrcResults)
+	var tracks []isrcTrack
+	for _, it := range found.Tracks.Items {
+		tracks = append(tracks, it.Item.Data)
 	}
-	vars := map[string]any{
-		"searchTerm": "isrc:" + isrc, "offset": 0, "limit": isrcResults, "numberOfTopResults": isrcResults,
-		"includeAudiobooks": false, "includePreReleases": false,
-	}
-	if err := c.run(ctx, opTracks, vars, &r); err != nil {
-		return nil, err
-	}
-	out := make([]isrcTrack, 0, len(r.Data.SearchV2.TracksV2.Items))
-	for _, t := range r.Data.SearchV2.TracksV2.Items {
-		out = append(out, t.Item.Data)
-	}
-	return out, nil
-}
-
-func addRef(refs []Ref, seen map[string]bool, kind string, x uriName, name string) []Ref {
-	id := strings.TrimPrefix(x.URI, "spotify:"+kind+":")
-	if !ValidID(id) || seen[id] {
-		return refs
-	}
-	seen[id] = true
-	return append(refs, Ref{ID: id, Name: name})
+	return tracks, err
 }
 
 func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
 	tracks, err := c.tracksOfISRC(ctx, isrc)
 	var refs []Ref
-	seen := map[string]bool{}
 	for _, t := range tracks {
 		for _, a := range t.Artists.Items {
-			refs = addRef(refs, seen, "artist", a, a.Profile.Name)
+			refs = addRef(refs, "artist", a.URI, a.Profile.Name)
 		}
 	}
 	return refs, err
@@ -88,9 +103,8 @@ func (c *Client) ArtistsOfISRC(ctx context.Context, isrc string) ([]Ref, error) 
 func (c *Client) AlbumsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
 	tracks, err := c.tracksOfISRC(ctx, isrc)
 	var refs []Ref
-	seen := map[string]bool{}
 	for _, t := range tracks {
-		refs = addRef(refs, seen, "album", t.AlbumOfTrack, t.AlbumOfTrack.Name)
+		refs = addRef(refs, "album", t.AlbumOfTrack.URI, t.AlbumOfTrack.Name)
 	}
 	return refs, err
 }
@@ -98,7 +112,7 @@ func (c *Client) AlbumsOfISRC(ctx context.Context, isrc string) ([]Ref, error) {
 func (c *Client) TrackOfISRC(ctx context.Context, isrc string) (string, error) {
 	tracks, err := c.tracksOfISRC(ctx, isrc)
 	for _, t := range tracks {
-		if id := strings.TrimPrefix(t.URI, "spotify:track:"); ValidID(id) {
+		if id := idOf("track", t.URI); id != "" {
 			return id, err
 		}
 	}
@@ -109,30 +123,12 @@ func (c *Client) AlbumsOfUPC(ctx context.Context, upc string) ([]Ref, error) {
 	if !upcPattern.MatchString(upc) {
 		return nil, nil
 	}
-	var r struct {
-		Data struct {
-			SearchV2 struct {
-				AlbumsV2 struct {
-					Items []struct {
-						Data uriName `json:"data"`
-					} `json:"items"`
-				} `json:"albumsV2"`
-			} `json:"searchV2"`
-		} `json:"data"`
-	}
-	vars := map[string]any{
-		"searchTerm": "upc:" + upc, "offset": 0, "limit": isrcResults, "numberOfTopResults": isrcResults,
-		"includeAudiobooks": false, "includePreReleases": false,
-	}
-	if err := c.run(ctx, opAlbums, vars, &r); err != nil {
-		return nil, err
-	}
+	found, err := c.search(ctx, opAlbums, "upc:"+upc, isrcResults)
 	var refs []Ref
-	seen := map[string]bool{}
-	for _, it := range r.Data.SearchV2.AlbumsV2.Items {
-		refs = addRef(refs, seen, "album", it.Data, it.Data.Name)
+	for _, it := range found.Albums.Items {
+		refs = addRef(refs, "album", it.Data.URI, it.Data.Name)
 	}
-	return refs, nil
+	return refs, err
 }
 
 func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]Ref, error) {
@@ -140,35 +136,10 @@ func (c *Client) SearchArtists(ctx context.Context, name string, limit int) ([]R
 	if name == "" {
 		return nil, nil
 	}
-	var r struct {
-		Data struct {
-			SearchV2 struct {
-				Artists struct {
-					Items []struct {
-						Data struct {
-							URI     string `json:"uri"`
-							Profile struct {
-								Name string `json:"name"`
-							} `json:"profile"`
-						} `json:"data"`
-					} `json:"items"`
-				} `json:"artists"`
-			} `json:"searchV2"`
-		} `json:"data"`
-	}
-	vars := map[string]any{
-		"searchTerm": name, "offset": 0, "limit": limit, "numberOfTopResults": limit,
-		"includeAudiobooks": false, "includePreReleases": false,
-	}
-	if err := c.run(ctx, opArtists, vars, &r); err != nil {
-		return nil, err
-	}
+	found, err := c.search(ctx, opArtists, name, limit)
 	var refs []Ref
-	for _, it := range r.Data.SearchV2.Artists.Items {
-		id := strings.TrimPrefix(it.Data.URI, "spotify:artist:")
-		if ValidID(id) {
-			refs = append(refs, Ref{ID: id, Name: it.Data.Profile.Name})
-		}
+	for _, it := range found.Artists.Items {
+		refs = addRef(refs, "artist", it.Data.URI, it.Data.Profile.Name)
 	}
-	return refs, nil
+	return refs, err
 }

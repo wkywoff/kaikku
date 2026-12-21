@@ -128,11 +128,9 @@ func (c *Client) Credits(ctx context.Context, trackID string) (*Credits, error) 
 		if name == "" {
 			continue
 		}
-		artist := strings.TrimPrefix(p.URI, "spotify:artist:")
-		if !ValidID(artist) {
-			artist = ""
-		}
-		out.People = append(out.People, Credit{Name: name, Role: strings.TrimSpace(p.Role), Group: strings.TrimSpace(p.RoleGroup.Name), Artist: artist})
+		out.People = append(out.People, Credit{
+			Name: name, Role: strings.TrimSpace(p.Role), Group: strings.TrimSpace(p.RoleGroup.Name), Artist: idOf("artist", p.URI),
+		})
 	}
 	return out, nil
 }

@@ -181,8 +181,8 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners
 	}
 	for _, r := range e.RelatedContent.RelatedArtists.Items {
-		rid := strings.TrimPrefix(r.URI, "spotify:artist:")
-		if ValidID(rid) && rid != id && r.Profile.Name != "" {
+		rid := idOf("artist", r.URI)
+		if rid != "" && rid != id && r.Profile.Name != "" {
 			a.Related = append(a.Related, Related{ID: rid, Name: r.Profile.Name, AvatarURL: r.Visuals.avatar()})
 		}
 	}

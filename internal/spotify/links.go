@@ -10,31 +10,34 @@ var idPattern = regexp.MustCompile(`^[0-9A-Za-z]{22}$`)
 
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-var artistLinkPattern = regexp.MustCompile(`(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?artist/|spotify:artist:)([0-9A-Za-z]{22})(?:[/?#]|$)`)
+func idOf(kind, uri string) string {
+	id := strings.TrimPrefix(uri, "spotify:"+kind+":")
+	if !ValidID(id) {
+		return ""
+	}
+	return id
+}
 
-func ArtistIDFrom(link string) (string, bool) {
+func linkPattern(kind string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?` + kind + `/|spotify:` + kind + `:)([0-9A-Za-z]{22})(?:[/?#]|$)`)
+}
+
+var artistLink, albumLink = linkPattern("artist"), linkPattern("album")
+
+func idFrom(link string, pattern *regexp.Regexp) (string, bool) {
 	link = strings.TrimSpace(link)
 	if ValidID(link) {
 		return link, true
 	}
-	if m := artistLinkPattern.FindStringSubmatch(link); m != nil {
+	if m := pattern.FindStringSubmatch(link); m != nil {
 		return m[1], true
 	}
 	return "", false
 }
 
-var albumLinkPattern = regexp.MustCompile(`(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?album/|spotify:album:)([0-9A-Za-z]{22})(?:[/?#]|$)`)
+func ArtistIDFrom(link string) (string, bool) { return idFrom(link, artistLink) }
 
-func AlbumIDFrom(link string) (string, bool) {
-	link = strings.TrimSpace(link)
-	if ValidID(link) {
-		return link, true
-	}
-	if m := albumLinkPattern.FindStringSubmatch(link); m != nil {
-		return m[1], true
-	}
-	return "", false
-}
+func AlbumIDFrom(link string) (string, bool) { return idFrom(link, albumLink) }
 
 const maxLinks = 8
 
