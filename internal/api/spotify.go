@@ -12,7 +12,6 @@ import (
 	"github.com/lib/pq"
 
 	"kaikku/internal/deezer"
-	"kaikku/internal/safe"
 	"kaikku/internal/spotify"
 )
 
@@ -217,22 +216,12 @@ func (s *Server) StartSpotify(ctx context.Context) {
 	if s.Spotify == nil {
 		return
 	}
-	go func() {
-		t := time.NewTimer(spotifyFirstPass)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			safe.Run("spotify", func() { s.spotifyForListenedArtists(ctx) })
-			safe.Run("spotify related", func() { s.resolveRelatedArtists(ctx) })
-			safe.Run("spotify top", func() { s.resolveTopTracks(ctx) })
-			safe.Run("spotify albums", func() { s.spotifyForListenedAlbums(ctx) })
-			t.Reset(spotifyEvery)
-		}
-	}()
+	go every(ctx, spotifyFirstPass, spotifyEvery, func() {
+		inPasses(ctx, "spotify", spotifyPasses, s.spotifyBatch)
+		inPasses(ctx, "spotify related", relatedPasses, s.relatedBatch)
+		inPasses(ctx, "spotify top", topTracksPasses, func(ctx context.Context) bool { return s.topTracksBatch(ctx, "") })
+		inPasses(ctx, "spotify albums", albumPasses, s.spotifyAlbumBatch)
+	})
 }
 
 func workThrough[T any](ctx context.Context, what string, todo []T, work func(context.Context, T) error) bool {
@@ -254,14 +243,6 @@ func workThrough[T any](ctx context.Context, what string, todo []T, work func(co
 		}
 	}
 	return true
-}
-
-func (s *Server) spotifyForListenedArtists(ctx context.Context) {
-	for range spotifyPasses {
-		if full := s.spotifyBatch(ctx); !full {
-			return
-		}
-	}
 }
 
 func (s *Server) spotifyBatch(ctx context.Context) bool {

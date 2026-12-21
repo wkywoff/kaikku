@@ -15,7 +15,6 @@ import (
 
 	"kaikku/internal/deezer"
 	"kaikku/internal/musicbrainz"
-	"kaikku/internal/safe"
 )
 
 const (
@@ -297,27 +296,9 @@ func (s *Server) StartArtistFacts(ctx context.Context) {
 	if s.MusicBrainz == nil {
 		return
 	}
-	go func() {
-		t := time.NewTimer(factsFirstPass)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			safe.Run("artist facts", func() { s.factsForListenedArtists(ctx) })
-			t.Reset(factsEvery)
-		}
-	}()
-}
-
-func (s *Server) factsForListenedArtists(ctx context.Context) {
-	for range factsPasses {
-		if full := s.factsBatch(ctx); !full {
-			return
-		}
-	}
+	go every(ctx, factsFirstPass, factsEvery, func() {
+		inPasses(ctx, "artist facts", factsPasses, s.factsBatch)
+	})
 }
 
 func (s *Server) factsBatch(ctx context.Context) bool {

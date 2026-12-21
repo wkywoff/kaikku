@@ -62,14 +62,6 @@ func topJSON(a *spotify.Artist) string {
 	return string(b)
 }
 
-func (s *Server) resolveTopTracks(ctx context.Context) {
-	for range topTracksPasses {
-		if full := s.topTracksBatch(ctx, ""); !full {
-			return
-		}
-	}
-}
-
 func (s *Server) resolveTopOf(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), topLimit*spotifyTimeout)
 	defer cancel()

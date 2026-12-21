@@ -82,14 +82,6 @@ func (s *Server) spotifyRelated(id string) []deezer.Artist {
 	return out
 }
 
-func (s *Server) resolveRelatedArtists(ctx context.Context) {
-	for range relatedPasses {
-		if full := s.relatedBatch(ctx); !full {
-			return
-		}
-	}
-}
-
 func (s *Server) relatedBatch(ctx context.Context) bool {
 	rows, err := s.DB.Query(`
 		SELECT r.item->>'id', min(r.item->>'name')

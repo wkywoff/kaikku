@@ -361,14 +361,6 @@ func pairTracks(tracks []deezer.Track, theirs []spotify.AlbumTrack, rules ...sam
 	return plays, ids
 }
 
-func (s *Server) spotifyForListenedAlbums(ctx context.Context) {
-	for range albumPasses {
-		if full := s.spotifyAlbumBatch(ctx); !full {
-			return
-		}
-	}
-}
-
 func (s *Server) spotifyAlbumBatch(ctx context.Context) bool {
 	rows, err := s.DB.Query(`
 		SELECT p.id FROM (
