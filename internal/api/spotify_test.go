@@ -354,6 +354,8 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			default:
 				w.Write([]byte(`{"data":[]}`))
 			}
+		case "/artist/80":
+			w.Write([]byte(`{"id":80,"name":"Small Artist"}`))
 		case "/artist/90":
 			w.Write([]byte(`{"id":90,"name":"Слава КПСС"}`))
 		case "/artist/70/top":
@@ -740,6 +742,49 @@ func TestSpotify_RelatedArtists(t *testing.T) {
 	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/50/related", f.token, "", http.StatusOK), &related)
 	if len(related.Artists) != 2 || related.Artists[0].ID != "2" {
 		t.Fatalf("related with Spotify off: %+v", related.Artists)
+	}
+}
+
+func TestSpotify_RelatedFollowLinksSetByHand(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	related := func() string {
+		t.Helper()
+		f.srv.relatedBatch(context.Background())
+		var ids []string
+		for _, a := range f.srv.spotifyRelated("50") {
+			ids = append(ids, a.ID)
+		}
+		return strings.Join(ids, " ")
+	}
+	link := func(deezerID, body string) {
+		t.Helper()
+		call(t, f.router, "PUT", "/api/discover/artists/"+deezerID+"/spotify", f.token, body, http.StatusOK)
+	}
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, stats_at, related) VALUES ('50', $1, 'isrc', now(), $2)`,
+		spBand, `[{"id":"`+spSmall+`","name":"Small Artist"}]`)
+	f.db.Exec(`INSERT INTO spotify_deezer (spotify_id, deezer_id, deezer_name) VALUES ($1, '70', 'Wrong namesake')`, spSmall)
+	if got := related(); got != "70" {
+		t.Fatalf("before anyone fixes it: %s", got)
+	}
+
+	link("60", `{"link":"`+spSmall+`"}`)
+	if got := related(); got != "60" {
+		t.Fatalf("related = %s, want the artist linked by hand", got)
+	}
+
+	link("60", `{"link":"`+spKermin+`"}`)
+	if got := related(); got != "80" {
+		t.Fatalf("related = %s, want the artist found again once 60 is someone else", got)
+	}
+
+	link("80", `{"link":""}`)
+	if got := related(); got != "" {
+		t.Fatalf("related = %s, want nobody: 80 was unlinked by hand", got)
+	}
+
+	call(t, f.router, "DELETE", "/api/discover/artists/80/spotify", f.token, "", http.StatusOK)
+	if got := related(); got != "80" {
+		t.Fatalf("related = %s after going back to automatic", got)
 	}
 }
 

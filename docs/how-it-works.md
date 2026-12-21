@@ -89,7 +89,8 @@ Each Spotify artist is found on Deezer in the background once
 the same name whose songs Spotify credits to that artist. A namesake whose
 songs belong to someone else is skipped; a sole namesake Spotify can't
 confirm either way is taken. Misses are tried again after 30 days. An admin can paste the
-right Spotify link in the artist editor, or clear it, and that stays.
+right Spotify link in the artist editor, or clear it; that stays, and related
+lists follow it.
 
 Popular tracks on the artist page (and Subsonic's top songs) are the songs
 played most on kaikku in the last 30 days, then Spotify's top 10 for that

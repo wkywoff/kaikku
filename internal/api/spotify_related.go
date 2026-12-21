@@ -118,6 +118,11 @@ func (s *Server) relatedBatch(ctx context.Context) bool {
 	return done && len(todo) == relatedBatch
 }
 
+func (s *Server) forgetRelated(deezerID, spotifyID string) error {
+	_, err := s.DB.Exec(`DELETE FROM spotify_deezer WHERE deezer_id = $1 OR spotify_id = $2`, deezerID, spotifyID)
+	return err
+}
+
 func (s *Server) resolveRelated(ctx context.Context, r spotify.Related) error {
 	a, err := s.resolveSpotifyArtist(ctx, r)
 	if err != nil {
@@ -133,7 +138,9 @@ func (s *Server) resolveRelated(ctx context.Context, r spotify.Related) error {
 
 func (s *Server) resolveSpotifyArtist(ctx context.Context, r spotify.Related) (deezer.Artist, error) {
 	var known string
-	err := s.DB.QueryRow(`SELECT deezer_id FROM spotify_artists WHERE spotify_id = $1 LIMIT 1`, r.ID).Scan(&known)
+	err := s.DB.QueryRow(
+		`SELECT deezer_id FROM spotify_artists WHERE spotify_id = $1 ORDER BY matched_by = $2 DESC, deezer_id LIMIT 1`, r.ID, spotifyByHand,
+	).Scan(&known)
 	switch {
 	case err == nil:
 		a, err := s.artistInfo(known)
@@ -154,7 +161,14 @@ func (s *Server) resolveSpotifyArtist(ctx context.Context, r spotify.Related) (d
 	}
 	var named, unknown []deezer.Artist
 	for _, a := range found {
-		if len(named) < nameCandidates && validDeezerID(a.ID) && matchKey(a.Name) == want {
+		if len(named) == nameCandidates || !validDeezerID(a.ID) || matchKey(a.Name) != want {
+			continue
+		}
+		row, err := s.spotifyRowOf(a.ID)
+		if err != nil {
+			return deezer.Artist{}, err
+		}
+		if row == nil || row.matchedBy != spotifyByHand {
 			named = append(named, a)
 		}
 	}

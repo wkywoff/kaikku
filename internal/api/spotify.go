@@ -203,6 +203,10 @@ func (s *Server) saveSpotifyMatch(id string, m spotifyMatch) error {
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        matched_at = now(), stats_at = NULL
 		  WHERE spotify_artists.matched_by <> $4`, id, m.id, m.by, spotifyByHand)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`DELETE FROM spotify_deezer WHERE spotify_id = $1 AND deezer_id IS NULL`, m.id)
 	return err
 }
 
@@ -530,13 +534,16 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 		serverError(w, r, "could not save", err)
 		return
 	}
-	s.inBackground(func() { s.resolveTopOf(id) })
+	s.inBackground(func() {
+		workThrough(context.Background(), "spotify related", []spotify.Related{{ID: a.ID, Name: a.Name}}, s.resolveRelated)
+		s.resolveTopOf(id)
+	})
 	s.writeSpotifyLink(w, r, id)
 }
 
 func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
-	var spotifyID, followers, listeners, statsAt any
-	var avatar, header, bio string
+	var followers, listeners, statsAt any
+	var spotifyID, avatar, header, bio string
 	if a != nil {
 		spotifyID, followers, listeners, statsAt = a.ID, a.Followers, a.MonthlyListeners, time.Now()
 		avatar, header, bio = a.AvatarURL, a.HeaderURL, a.Biography
@@ -544,13 +551,16 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, header_url,
 		        biography, related, top, links)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		 VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
 		        avatar_url = EXCLUDED.avatar_url, header_url = EXCLUDED.header_url, biography = EXCLUDED.biography,
 		        related = EXCLUDED.related, top = EXCLUDED.top, links = EXCLUDED.links, matched_at = now()`,
 		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, header, bio, relatedJSON(a), topJSON(a), linksJSON(a))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.forgetRelated(id, spotifyID)
 }
 
 func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Request) {
@@ -559,6 +569,10 @@ func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if _, err := s.DB.Exec(`DELETE FROM spotify_artists WHERE deezer_id = $1`, id); err != nil {
+		serverError(w, r, "could not reset", err)
+		return
+	}
+	if err := s.forgetRelated(id, ""); err != nil {
 		serverError(w, r, "could not reset", err)
 		return
 	}
