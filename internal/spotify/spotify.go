@@ -208,6 +208,10 @@ func latest(times ...time.Time) time.Time {
 
 func (c *Client) wait(ctx context.Context) error {
 	c.mu.Lock()
+	if deadline, ok := ctx.Deadline(); ok && c.pauseUntil.After(deadline) {
+		c.mu.Unlock()
+		return &StatusError{Code: http.StatusTooManyRequests}
+	}
 	now := time.Now()
 	var at time.Time
 	if isInteractive(ctx) {

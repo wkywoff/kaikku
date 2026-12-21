@@ -510,6 +510,22 @@ func TestInteractiveRequestsSkipTheQueue(t *testing.T) {
 	}
 }
 
+func TestAPauseLongerThanTheDeadlineFailsAtOnce(t *testing.T) {
+	c := NewWithBaseURLs("http://x", "http://x/query", "http://x/meta/", time.Second)
+	c.pauseUntil = time.Now().Add(time.Hour)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for name, ctx := range map[string]context.Context{"background": ctx, "interactive": Interactive(ctx)} {
+		start := time.Now()
+		if err := c.wait(ctx); !RateLimited(err) || time.Since(start) > time.Second {
+			t.Errorf("%s: %v after %v", name, err, time.Since(start))
+		}
+	}
+	if !c.next.IsZero() || !c.lastQuick.IsZero() {
+		t.Error("a request that was never sent took a place in the queue")
+	}
+}
+
 func TestSearchArtists(t *testing.T) {
 	c := newFake(t).client()
 	refs, err := c.SearchArtists(context.Background(), "dekma", 10)
