@@ -26,6 +26,7 @@ func (s *Server) writeAlbumSpotifyLink(w http.ResponseWriter, r *http.Request, i
 
 func (s *Server) handleAlbumSpotifyLink(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.spotifyEditor(w, r); ok {
+		s.loadSpotifyAlbum(spotify.Interactive(context.Background()), id)
 		s.writeAlbumSpotifyLink(w, r, id)
 	}
 }
@@ -95,6 +96,6 @@ func (s *Server) handleDeleteAlbumSpotifyLink(w http.ResponseWriter, r *http.Req
 		serverError(w, r, "could not reset", err)
 		return
 	}
-	s.loadSpotifyAlbumSoon(id)
+	s.loadSpotifyAlbum(spotify.Interactive(context.Background()), id)
 	s.writeAlbumSpotifyLink(w, r, id)
 }

@@ -676,6 +676,37 @@ func TestSpotify_LinkByHand(t *testing.T) {
 	call(t, f.router, "GET", path, f.token, "", http.StatusNotFound)
 }
 
+func TestSpotify_LinkEditorsStartTheSearch(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	var queued []func()
+	f.srv.Background = func(fn func()) { queued = append(queued, fn) }
+	for path, want := range map[string]string{
+		"/api/discover/artists/50/spotify":      spBand,
+		"/api/discover/albums/300/spotify-link": spAlbum,
+	} {
+		queued = nil
+		link := func(method string) spotifyLink {
+			t.Helper()
+			var l spotifyLink
+			json.Unmarshal(call(t, f.router, method, path, f.token, "", http.StatusOK), &l)
+			return l
+		}
+		if l := link("GET"); l.Checked || len(queued) != 1 {
+			t.Fatalf("%s: nothing is known yet: %+v, %d searches started", path, l, len(queued))
+		}
+		if link("GET"); len(queued) != 1 {
+			t.Errorf("%s: %d searches at once", path, len(queued))
+		}
+		if l := link("DELETE"); l.Checked || len(queued) != 1 {
+			t.Errorf("%s: reset while a search runs: %+v, %d searches", path, l, len(queued))
+		}
+		queued[0]()
+		if l := link("GET"); !l.Checked || l.SpotifyID != want {
+			t.Errorf("%s: after the search: %+v", path, l)
+		}
+	}
+}
+
 func TestSpotify_DailyOnlyForRecentPlays(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	var userID string

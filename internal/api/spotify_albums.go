@@ -212,14 +212,16 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, reply)
 }
 
-func (s *Server) loadSpotifyAlbumSoon(id string) {
+func (s *Server) loadSpotifyAlbumSoon(id string) { s.loadSpotifyAlbum(context.Background(), id) }
+
+func (s *Server) loadSpotifyAlbum(ctx context.Context, id string) {
 	key := albumLoadingKey + id
 	if _, busy := s.spotifyLoading.LoadOrStore(key, true); busy {
 		return
 	}
 	s.inBackground(func() {
 		defer s.spotifyLoading.Delete(key)
-		ctx, cancel := context.WithTimeout(context.Background(), spotifyTimeout)
+		ctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
 		defer cancel()
 		if err := s.refreshSpotifyAlbum(ctx, id); err != nil {
 			log.Printf("spotify album %s: %v", id, err)

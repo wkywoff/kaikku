@@ -5,6 +5,7 @@
   import { t } from '../../i18n.js';
   import { spotifyAlbumUrl } from '../../links.js';
   import { clearPageCaches } from '../../lru.js';
+  import { searchWatch } from '../../spotifySearch.js';
   import { toast } from '../../stores/toast.js';
 
   export let albumId;
@@ -15,13 +16,27 @@
   let busy = false;
   let error = '';
 
+  const ask = () => api.albumSpotifyLink(albumId);
+  const search = searchWatch(ask, (found) => {
+    show(found);
+    clearPageCaches();
+  });
+
   onMount(() => {
-    api.albumSpotifyLink(albumId).then(show, () => (state = null));
+    ask().then(take, () => (state = null));
+    return search.close;
   });
 
   function show(s) {
+    const typed = link.trim() !== saved;
     state = s;
-    link = saved = s.spotify_id ? spotifyAlbumUrl(s.spotify_id) : '';
+    saved = s.spotify_id ? spotifyAlbumUrl(s.spotify_id) : '';
+    if (!typed) link = saved;
+  }
+
+  function take(s) {
+    show(s);
+    search.follow(s);
   }
 
   const HINTS = { upc: 'edit.albumSpotifyByUpc', isrc: 'edit.albumSpotifyByIsrc' };
@@ -29,13 +44,17 @@
     ? ''
     : state.matched_by === 'manual'
       ? $t(state.spotify_id ? 'edit.spotifyByHand' : 'edit.albumSpotifyUnlinked')
-      : $t(state.spotify_id ? HINTS[state.matched_by] || 'edit.albumSpotifyByIsrc' : 'edit.albumSpotifyNotFound');
+      : !state.checked
+        ? $t(state.failed ? 'edit.spotifySearchFailed' : 'edit.spotifySearching')
+        : $t(state.spotify_id ? HINTS[state.matched_by] || 'edit.albumSpotifyByIsrc' : 'edit.albumSpotifyNotFound');
 
   async function run(action) {
     busy = true;
     error = '';
     try {
-      show(await action());
+      const s = await action();
+      link = saved;
+      take(s);
       clearPageCaches();
       toast($t('upload.saved'));
     } catch (e) {

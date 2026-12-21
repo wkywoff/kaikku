@@ -16,6 +16,7 @@
   import { forgetLyrics } from './LyricsView.svelte';
   import { clearPageCaches } from '../lru.js';
   import { trackIdFrom, isShortDeezerLink, isLocalId, spotifyArtistUrl } from '../links.js';
+  import { searchWatch } from '../spotifySearch.js';
   import SoundBlock from './SoundBlock.svelte';
   import { paths, link } from '../stores/nav.js';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -68,6 +69,7 @@
   onMount(() => {
     load();
     return () => {
+      spotifySearch.close();
       if (newImageUrl) URL.revokeObjectURL(newImageUrl);
       if (newHeaderUrl) URL.revokeObjectURL(newHeaderUrl);
     };
@@ -85,7 +87,7 @@
       else {
         if (!id) id = (await api.claim(kind, deezerId)).id;
         item = await api.getArtist(id);
-        if (deezerId && !isLocalId(deezerId)) api.artistSpotify(deezerId).then(showSpotify, () => (spotify = null));
+        if (deezerId && !isLocalId(deezerId)) api.artistSpotify(deezerId).then(takeSpotify, () => (spotify = null));
       }
       fill(item);
     } catch (e) {
@@ -104,21 +106,40 @@
   }
 
   function showSpotify(link) {
+    const typed = spotifyLink.trim() !== spotifyInitial;
     spotify = link;
-    spotifyLink = spotifyInitial = link.spotify_id ? spotifyArtistUrl(link.spotify_id) : '';
+    spotifyInitial = link.spotify_id ? spotifyArtistUrl(link.spotify_id) : '';
+    if (!typed) spotifyLink = spotifyInitial;
+  }
+
+  const spotifySearch = searchWatch(
+    () => api.artistSpotify(deezerId),
+    (found) => {
+      showSpotify(found);
+      clearPageCaches();
+    },
+  );
+
+  function takeSpotify(link) {
+    showSpotify(link);
+    spotifySearch.follow(link);
   }
 
   $: spotifyHint = !spotify
     ? ''
     : spotify.matched_by === 'manual'
       ? $t(spotify.spotify_id ? 'edit.spotifyByHand' : 'edit.spotifyUnlinked')
-      : $t(!spotify.spotify_id ? 'edit.spotifyNotFound' : spotify.matched_by === 'name' ? 'edit.spotifyByName' : 'edit.spotifyByIsrc');
+      : !spotify.checked
+        ? $t(spotify.failed ? 'edit.spotifySearchFailed' : 'edit.spotifySearching')
+        : $t(!spotify.spotify_id ? 'edit.spotifyNotFound' : spotify.matched_by === 'name' ? 'edit.spotifyByName' : 'edit.spotifyByIsrc');
 
   async function spotifyAuto() {
     toolBusy = 'spotify';
     error = '';
     try {
-      showSpotify(await api.resetArtistSpotify(deezerId));
+      const link = await api.resetArtistSpotify(deezerId);
+      spotifyLink = spotifyInitial;
+      takeSpotify(link);
       clearPageCaches();
     } catch (e) {
       error = e.message;

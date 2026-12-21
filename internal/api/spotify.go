@@ -115,7 +115,9 @@ func (s *Server) spotifyFollowers(id string) int64 {
 	return s.spotifyStatsOf([]string{id})[id].followers
 }
 
-func (s *Server) loadSpotifySoon(id string) {
+func (s *Server) loadSpotifySoon(id string) { s.loadSpotify(context.Background(), id) }
+
+func (s *Server) loadSpotify(ctx context.Context, id string) {
 	if s.Spotify == nil || !validDeezerID(id) {
 		return
 	}
@@ -136,7 +138,7 @@ func (s *Server) loadSpotifySoon(id string) {
 		if err != nil || a.Name == "" {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), spotifyTimeout)
+		ctx, cancel := context.WithTimeout(ctx, spotifyTimeout)
 		defer cancel()
 		if err := s.refreshSpotify(ctx, id, a.Name); err != nil {
 			log.Printf("spotify of %s: %v", id, err)
@@ -503,6 +505,7 @@ func (s *Server) writeSpotifyLink(w http.ResponseWriter, r *http.Request, id str
 
 func (s *Server) handleArtistSpotify(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.spotifyEditor(w, r); ok {
+		s.loadSpotify(spotify.Interactive(context.Background()), id)
 		s.writeSpotifyLink(w, r, id)
 	}
 }
@@ -593,7 +596,7 @@ func (s *Server) handleDeleteArtistSpotify(w http.ResponseWriter, r *http.Reques
 		serverError(w, r, "could not reset", err)
 		return
 	}
-	s.loadSpotifySoon(id)
+	s.loadSpotify(spotify.Interactive(context.Background()), id)
 	s.writeSpotifyLink(w, r, id)
 }
 
