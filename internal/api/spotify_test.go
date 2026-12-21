@@ -340,6 +340,11 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 				{"id":342,"title":"Two","duration":200,"track_position":2,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
 				{"id":343,"title":"Three","duration":201,"track_position":3,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
 				{"id":344,"title":"Four","duration":240,"track_position":4,"disk_number":1,"artist":{"id":50,"name":"Test Band"}}],"total":4}`))
+		case "/album/350":
+			w.Write([]byte(`{"id":350,"title":"Second Album","artist":{"id":50,"name":"Test Band"}}`))
+		case "/album/350/tracks":
+			w.Write([]byte(`{"data":[{"id":351,"title":"Deleted","duration":90,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
+				{"id":352,"title":"Only","duration":121,"track_position":2,"disk_number":1,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}],"total":2}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -1074,6 +1079,34 @@ func TestSpotify_FailedQueryForgetsNothing(t *testing.T) {
 	f.db.QueryRow(`SELECT (SELECT count(*) FROM spotify_albums WHERE deezer_id = '310') + (SELECT count(*) FROM spotify_credits)`).Scan(&saved)
 	if saved != 0 {
 		t.Errorf("%d failures were saved as misses", saved)
+	}
+}
+
+func TestSpotify_DeezerOutageIsNotAMissingAlbum(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	if err := f.srv.refreshSpotifyAlbum(ctx, "340"); err == nil {
+		t.Error("no error from an album whose songs Deezer did not answer about")
+	}
+	var saved int
+	f.db.QueryRow(`SELECT count(*) FROM spotify_albums`).Scan(&saved)
+	if saved != 0 {
+		t.Error("a Deezer outage was saved as an album missing on Spotify")
+	}
+
+	var artistID, albumID string
+	f.db.QueryRow(`INSERT INTO artists (name, deezer_id) VALUES ('Test Band', '50') RETURNING id`).Scan(&artistID)
+	if err := f.db.QueryRow(`INSERT INTO albums (artist_id, title, deezer_id, tracklist, tracklist_from)
+		VALUES ($1, 'Second Album', '350', '{k7,351,352}', '{351,352}') RETURNING id`, artistID).Scan(&albumID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO tracks (deezer_id, album_id, title, duration_ms, track_no, disc_no, storage_key, isrc, edited)
+		VALUES ('k7', $1, 'Uploaded', 60000, 1, 1, 'uploads/k7.m4a', '', true)`, albumID); err != nil {
+		t.Fatal(err)
+	}
+	f.albumPage(t, "350")
+	if _, plays := f.albumPage(t, "350"); fmt.Sprint(plays) != "map[352:42]" {
+		t.Errorf("plays = %v, want the album found by its third song: the first is an upload, the second is gone from Deezer", plays)
 	}
 }
 

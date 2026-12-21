@@ -290,7 +290,7 @@ func (s *Server) matchByISRC(ctx context.Context, id, want string) (string, erro
 }
 
 func (s *Server) trackISRC(t deezer.Track) (string, error) {
-	if t.ISRC != "" {
+	if t.ISRC != "" || isLocalID(t.ID) {
 		return t.ISRC, nil
 	}
 	full, err := s.Deezer.GetTrack(t.ID)

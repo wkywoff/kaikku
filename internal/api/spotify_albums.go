@@ -319,7 +319,10 @@ func (s *Server) matchSpotifyAlbum(ctx context.Context, album *deezer.Album, tra
 			break
 		}
 		isrc, err := s.trackISRC(t)
-		if err != nil || isrc == "" {
+		if err != nil {
+			return spotifyMatch{}, err
+		}
+		if isrc == "" {
 			continue
 		}
 		searches++
