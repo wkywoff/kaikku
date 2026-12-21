@@ -284,7 +284,7 @@ func TestArtist_FallsBackToArtistPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Followers != 27962 || a.MonthlyListeners != 20477 || a.Name != "dekma" {
+	if a.Followers != 27962 || a.MonthlyListeners != 20477 || a.Name != "dekma" || !hasStatus(a.QueryError, http.StatusInternalServerError) {
 		t.Fatalf("artist = %+v", a)
 	}
 }

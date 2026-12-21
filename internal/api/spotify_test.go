@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -108,6 +109,12 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `{"accessToken":"tok","accessTokenExpirationTimestampMs":%d}`, time.Now().Add(time.Hour).UnixMilli())
 	})
 	mux.HandleFunc("/artist/", func(w http.ResponseWriter, r *http.Request) {
+		if id := strings.TrimPrefix(r.URL.Path, "/artist/"); strings.HasPrefix(r.UserAgent(), "curl/") {
+			state := fmt.Sprintf(`{"entities":{"items":{"spotify:artist:%s":{"__typename":"Artist","profile":{"name":"Test Band","biography":{"text":"From the page."}},
+				"stats":{"followers":30000,"monthlyListeners":25000},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}}`, id, ref(spGuest))
+			fmt.Fprintf(w, `<script id="initialState" type="text/plain">%s</script>`, base64.StdEncoding.EncodeToString([]byte(state)))
+			return
+		}
 		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
 	})
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +530,43 @@ func TestSpotify_BatchAndOutage(t *testing.T) {
 	f.srv.spotifyBatch(context.Background())
 	if f.sp.lookups.Load() != lookups {
 		t.Error("fresh numbers were looked up again")
+	}
+}
+
+func TestSpotify_FailedArtistQueryKeepsTheHeader(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	f.artistPage(t, "50")
+	f.db.Exec(`UPDATE spotify_artists SET stats_at = now() - interval '2 days'`)
+	f.sp.failing.Store(true)
+	if err := f.srv.refreshSpotify(ctx, "50", "Test Band"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.artistPage(t, "50"); a.Listeners != 25000 || a.HeaderURL != spBandHeader || a.PictureURL != spBandAvatar {
+		t.Errorf("one failed query changed more than the numbers: %+v", a)
+	}
+	var top, related, links int
+	f.db.QueryRow(`SELECT jsonb_array_length(top), jsonb_array_length(related), jsonb_array_length(links) FROM spotify_artists WHERE deezer_id = '50'`).
+		Scan(&top, &related, &links)
+	if top != 5 || related != 5 || links != 1 {
+		t.Errorf("kept %d top songs, %d related, %d links; want 5, 5, 1", top, related, links)
+	}
+
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('60', $1, 'isrc')`, spSmall)
+	if err := f.srv.refreshSpotify(ctx, "60", "Unknown Band"); err != nil {
+		t.Fatal(err)
+	}
+	var bio string
+	f.db.QueryRow(`SELECT biography, jsonb_array_length(related) FROM spotify_artists WHERE deezer_id = '60'`).Scan(&bio, &related)
+	if bio != "From the page." || related != 1 {
+		t.Errorf("a new artist took nothing from the page: %q, %d related", bio, related)
+	}
+
+	call(t, f.router, "PUT", "/api/discover/artists/60/spotify", f.token, `{"link":"`+spBand+`"}`, http.StatusOK)
+	f.sp.failing.Store(false)
+	f.artistPage(t, "60")
+	if a := f.artistPage(t, "60"); a.HeaderURL != spBandHeader {
+		t.Errorf("an artist linked while the query failed is still without a header: %+v", a)
 	}
 }
 

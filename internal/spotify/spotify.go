@@ -148,6 +148,7 @@ type Artist struct {
 	Related          []Related
 	Top              []Track
 	Links            []Link
+	QueryError       error
 }
 
 type Link struct {
@@ -667,6 +668,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 	if pageErr != nil {
 		return nil, fmt.Errorf("%w; artist page: %v", err, pageErr)
 	}
+	a.QueryError = err
 	return a, nil
 }
 

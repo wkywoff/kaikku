@@ -184,11 +184,25 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 	if err != nil {
 		return err
 	}
+	if a.QueryError != nil {
+		log.Printf("spotify of %s: %v, took what the artist page has", id, a.QueryError)
+		return s.saveFromArtistPage(id, a)
+	}
 	_, err = s.DB.Exec(
 		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, header_url = $6, biography = $7, related = $8,
 		        top = $9, links = $10, stats_at = now()
 		  WHERE deezer_id = $1 AND spotify_id = $2`,
 		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, relatedJSON(a), topJSON(a), linksJSON(a))
+	return err
+}
+
+func (s *Server) saveFromArtistPage(id string, a *spotify.Artist) error {
+	_, err := s.DB.Exec(
+		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, stats_at = now(),
+		        avatar_url = COALESCE(NULLIF(avatar_url, ''), $5), biography = COALESCE(NULLIF(biography, ''), $6),
+		        related = COALESCE(NULLIF(related, '[]'), $7), top = COALESCE(NULLIF(top, '[]'), $8), links = COALESCE(NULLIF(links, '[]'), $9)
+		  WHERE deezer_id = $1 AND spotify_id = $2`,
+		id, a.ID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a), topJSON(a), linksJSON(a))
 	return err
 }
 
@@ -545,8 +559,11 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	var followers, listeners, statsAt any
 	var spotifyID, avatar, header, bio string
 	if a != nil {
-		spotifyID, followers, listeners, statsAt = a.ID, a.Followers, a.MonthlyListeners, time.Now()
+		spotifyID, followers, listeners = a.ID, a.Followers, a.MonthlyListeners
 		avatar, header, bio = a.AvatarURL, a.HeaderURL, a.Biography
+		if a.QueryError == nil {
+			statsAt = time.Now()
+		}
 	}
 	_, err := s.DB.Exec(
 		`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, followers, monthly_listeners, stats_at, avatar_url, header_url,
