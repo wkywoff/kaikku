@@ -32,7 +32,7 @@ const HEADER_SIZES = [
   [1494, '660e'],
   [2660, '1016'],
 ];
-const LOCAL_COVER = /^\/media\/(covers\/.+\.jpg)$/;
+const LOCAL_COVER = /^\/media\/(covers\/(?!headers\/).+\.jpg)$/;
 
 export const LOCAL_COVER_SIZES = [64, 200, 300, 320, 640];
 export const DEEZER_IMAGE_SIZES = [56, 64, 200, 250, 300, 320, 500, 640, 1000];

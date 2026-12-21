@@ -28,6 +28,7 @@ test('sized picks the image size: Deezer by URL, downloaded covers via /api/cove
   assert.equal(sized('/media/covers/3007dedab68318ab6e68b09ca79f17f7.jpg', 1000), '/api/cover/640/covers/3007dedab68318ab6e68b09ca79f17f7.jpg');
   assert.equal(sized(`/api/img/artist/${hash}/250x250-000000-80-0-0.jpg`, 120), `/api/img/artist/${hash}/200x200-000000-80-0-0.jpg`);
   assert.equal(sized(`/api/img/cover/${hash}/250x250-000000-80-0-0.jpg`, 2000), `/api/img/cover/${hash}/1000x1000-000000-80-0-0.jpg`);
+  assert.equal(sized('/media/covers/headers/3007dedab68318ab6e68b09ca79f17f7.jpg', 640), '/media/covers/headers/3007dedab68318ab6e68b09ca79f17f7.jpg');
   assert.equal(sized('blob:http://localhost/abc', 300), 'blob:http://localhost/abc');
   assert.equal(sized(null, 300), null);
 });
