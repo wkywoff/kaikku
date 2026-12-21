@@ -236,7 +236,7 @@ const maxJSONBody = 64 << 10
 func limitBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upload := r.Method == http.MethodPut &&
-			(strings.HasSuffix(r.URL.Path, "/picture") || strings.HasSuffix(r.URL.Path, "/cover") ||
+			(strings.HasSuffix(r.URL.Path, "/picture") || strings.HasSuffix(r.URL.Path, "/cover") || strings.HasSuffix(r.URL.Path, "/header") ||
 				r.URL.Path == "/api/admin/youtube/cookies") ||
 			(r.Method == http.MethodPut || r.Method == http.MethodPost) && strings.HasSuffix(r.URL.Path, "/audio")
 		if r.Body != nil && !upload {
