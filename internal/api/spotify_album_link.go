@@ -60,6 +60,10 @@ func (s *Server) handlePutAlbumSpotifyLink(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if err := s.forgetAlbumCredits(id); err != nil {
+		serverError(w, r, "could not save", err)
+		return
+	}
 	if _, err := s.DB.Exec(
 		`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ($1, NULLIF($2, ''), $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
@@ -81,6 +85,10 @@ func (s *Server) handlePutAlbumSpotifyLink(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleDeleteAlbumSpotifyLink(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.spotifyEditor(w, r)
 	if !ok {
+		return
+	}
+	if err := s.forgetAlbumCredits(id); err != nil {
+		serverError(w, r, "could not reset", err)
 		return
 	}
 	if _, err := s.DB.Exec(`DELETE FROM spotify_albums WHERE deezer_id = $1`, id); err != nil {

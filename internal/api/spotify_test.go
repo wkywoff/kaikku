@@ -146,6 +146,10 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			fmt.Fprintf(w, `{"data":{"searchV2":{"albumsV2":{"items":[%s]}}}}`, items)
 		case "queryTrackCreditsGroupedModal":
 			f.credits.Add(1)
+			if req.Variables["trackUri"] == "spotify:track:4OnlyOnlyOnlyOnlyOnly4" {
+				w.Write([]byte(`{"data":{"trackUnion":{"__typename":"Track","creditsTrait":{"sources":{"items":[{"name":"Second Label"}]}}}}}`))
+				return
+			}
 			if req.Variables["trackUri"] != "spotify:track:5TrackTrackTrackTrack5" {
 				w.Write([]byte(`{"data":{"trackUnion":{"__typename":"NotFound"}}}`))
 				return
@@ -299,6 +303,8 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			w.Write([]byte(`{"id":332,"title":"Right Song","duration":150,"track_position":4,"disk_number":1,"album":{"id":339},"artist":{"id":50,"name":"Test Band"}}`))
 		case "/track/311":
 			w.Write([]byte(`{"id":311,"title":"Only","duration":121,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}`))
+		case "/track/321":
+			w.Write([]byte(`{"id":321,"title":"Only","duration":120,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320":
 			w.Write([]byte(`{"id":320,"title":"Nowhere","artist":{"id":50,"name":"Test Band"}}`))
 		case "/album/320/tracks":
@@ -971,7 +977,7 @@ func TestSpotify_AlbumLinkByHand(t *testing.T) {
 	if _, plays := f.albumPage(t, "320"); fmt.Sprint(plays) != "map[321:42]" {
 		t.Fatalf("plays from the linked album = %v", plays)
 	}
-	if id, err := f.srv.spotifyTrackOf(context.Background(), "321"); err != nil || id != "4OnlyOnlyOnlyOnlyOnly4" {
+	if id, err := f.srv.knownSpotifyTrack("321"); err != nil || id != "4OnlyOnlyOnlyOnlyOnly4" {
 		t.Fatalf("song on Spotify through the linked album = %q, %v", id, err)
 	}
 
@@ -992,5 +998,47 @@ func TestSpotify_AlbumLinkByHand(t *testing.T) {
 
 	if l := link("DELETE", "", http.StatusOK); l.MatchedBy == spotifyByHand {
 		t.Fatalf("after reset: %+v", l)
+	}
+}
+
+func TestSpotify_CreditsFollowTheAlbumLink(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	link := func(body string) {
+		t.Helper()
+		call(t, f.router, "PUT", "/api/discover/albums/320/spotify-link", f.token, body, http.StatusOK)
+	}
+	sources := func() string {
+		t.Helper()
+		var c creditsReply
+		json.Unmarshal(call(t, f.router, "GET", "/api/discover/tracks/321/credits", f.token, "", http.StatusOK), &c)
+		return fmt.Sprint(c.Sources)
+	}
+	f.db.Exec(`INSERT INTO spotify_credits (deezer_id, credits) VALUES ('321', '{"sources":["Wrong"],"people":[]}')`)
+	if got := sources(); got != "[Wrong]" {
+		t.Fatalf("saved credits = %s", got)
+	}
+
+	byHand := `{"link":"https://open.spotify.com/album/` + spAlbum2 + `"}`
+	link(byHand)
+	if got := sources(); got != "[Second Label]" {
+		t.Fatalf("after linking the right album: %s", got)
+	}
+	asked := f.sp.credits.Load()
+	if got := sources(); got != "[Second Label]" || f.sp.credits.Load() != asked {
+		t.Fatalf("credits of the linked album were not kept: %s", got)
+	}
+
+	link(`{"link":""}`)
+	if got := sources(); got != "[]" {
+		t.Fatalf("after unlinking the album the song still has its credits: %s", got)
+	}
+
+	f.db.Exec(`INSERT INTO spotify_tracks (spotify_id, isrc, deezer_id, meta) VALUES ('5TrackTrackTrackTrack5', 'USRC10000031', '321', '{}')`)
+	if got := sources(); got != "[Label]" {
+		t.Fatalf("once the song is found in an artist's top: %s", got)
+	}
+	link(byHand)
+	if got := sources(); got != "[Second Label]" {
+		t.Fatalf("a link set by hand lost to the artist's top: %s", got)
 	}
 }

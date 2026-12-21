@@ -112,8 +112,10 @@ that stays, and the album's songs then take their credits from it too.
 
 "Credits" in a song's menu shows who made it, by role, and its source (label
 or distributor), from the query Spotify's own credits dialog uses. The song is
-found on Spotify through the top-tracks table or its ISRC; the answer is kept
-for 30 days (`spotify_credits`), and people kaikku knows link to their pages.
+found on Spotify through an album linked by hand, the top-tracks table, its
+matched album or its ISRC, in that order. The answer is kept for 30 days
+(`spotify_credits`), or until one of these finds a different song on Spotify,
+and people kaikku knows link to their pages.
 
 ## Downloads
 

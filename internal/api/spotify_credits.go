@@ -59,11 +59,17 @@ func (s *Server) handleTrackCredits(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) trackCredits(ctx context.Context, id string) (*spotify.Credits, error) {
+	spotifyID, err := s.knownSpotifyTrack(id)
+	if err != nil {
+		return nil, err
+	}
 	var raw []byte
+	var savedFor string
 	var checked time.Time
-	err := s.DB.QueryRow(`SELECT credits, checked_at FROM spotify_credits WHERE deezer_id = $1`, id).Scan(&raw, &checked)
+	err = s.DB.QueryRow(`SELECT coalesce(spotify_id, ''), credits, checked_at FROM spotify_credits WHERE deezer_id = $1`, id).
+		Scan(&savedFor, &raw, &checked)
 	switch {
-	case err == nil && time.Since(checked) < creditsTTL:
+	case err == nil && time.Since(checked) < creditsTTL && (spotifyID == "" || spotifyID == savedFor):
 		var c spotify.Credits
 		if err := json.Unmarshal(raw, &c); err != nil {
 			return nil, err
@@ -72,9 +78,10 @@ func (s *Server) trackCredits(ctx context.Context, id string) (*spotify.Credits,
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return nil, err
 	}
-	spotifyID, err := s.spotifyTrackOf(ctx, id)
-	if err != nil {
-		return nil, err
+	if spotifyID == "" {
+		if spotifyID, err = s.spotifyTrackByISRC(ctx, id); err != nil {
+			return nil, err
+		}
 	}
 	credits := &spotify.Credits{Sources: []string{}, People: []spotify.Credit{}}
 	if spotifyID != "" {
@@ -97,22 +104,29 @@ func (s *Server) trackCredits(ctx context.Context, id string) (*spotify.Credits,
 	return credits, err
 }
 
-func (s *Server) spotifyTrackOf(ctx context.Context, id string) (string, error) {
+func (s *Server) forgetAlbumCredits(albumID string) error {
+	_, err := s.DB.Exec(
+		`DELETE FROM spotify_credits WHERE deezer_id IN (SELECT jsonb_object_keys(tracks) FROM spotify_albums WHERE deezer_id = $1)`, albumID)
+	return err
+}
+
+func (s *Server) knownSpotifyTrack(id string) (string, error) {
 	var known string
-	err := s.DB.QueryRow(`SELECT spotify_id FROM spotify_tracks WHERE deezer_id = $1 LIMIT 1`, id).Scan(&known)
-	if err == nil {
-		return known, nil
+	err := s.DB.QueryRow(`
+		SELECT spotify_id FROM (
+			SELECT 1 AS rank, spotify_id FROM spotify_tracks WHERE deezer_id = $1
+			UNION ALL
+			SELECT CASE WHEN matched_by = $2 THEN 0 ELSE 2 END, tracks->>$1 FROM spotify_albums
+			 WHERE tracks ? $1 AND spotify_id IS NOT NULL) x
+		 ORDER BY rank, spotify_id
+		 LIMIT 1`, id, spotifyByHand).Scan(&known)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	err = s.DB.QueryRow(`SELECT tracks->>$1 FROM spotify_albums WHERE tracks ? $1 AND spotify_id IS NOT NULL LIMIT 1`, id).Scan(&known)
-	if err == nil && spotify.ValidID(known) {
-		return known, nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
+	return known, err
+}
+
+func (s *Server) spotifyTrackByISRC(ctx context.Context, id string) (string, error) {
 	t, err := s.Deezer.GetTrack(id)
 	if err != nil {
 		return "", err
