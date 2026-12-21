@@ -471,10 +471,18 @@
     }
     .with-added .head,
     .with-added .row {
+      --cols: 40px minmax(0, 4fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
+    }
+    .with-added.with-album .head,
+    .with-added.with-album .row {
       --cols: 40px minmax(0, 4fr) minmax(0, 3fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
     }
     .with-added.compact .head,
     .with-added.compact .row {
+      --cols: 40px minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
+    }
+    .with-added.compact.with-album .head,
+    .with-added.compact.with-album .row {
       --cols: 40px minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 2fr) 32px var(--dur-col, 48px) 32px;
     }
     .tracklist.with-added.custom-cols.custom-cols .head,
