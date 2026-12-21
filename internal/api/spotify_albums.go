@@ -260,10 +260,6 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 		rules = []sameSong{sameTitle, ownPlace}
 	}
 	paired, ids := pairTracks(ownFirst(tracks, id), a.Tracks, rules...)
-	copyright, err := json.Marshal(append([]string{}, a.Copyright...))
-	if err != nil {
-		return err
-	}
 	plays, err := json.Marshal(paired)
 	if err != nil {
 		return err
@@ -274,7 +270,7 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	}
 	_, err = s.DB.Exec(
 		`UPDATE spotify_albums SET label = $5, copyright = $2, plays = $3, tracks = $6, stats_at = now() WHERE deezer_id = $1 AND spotify_id = $4`,
-		id, copyright, plays, spotifyID, a.Label, trackIDs)
+		id, listJSON(a.Copyright), plays, spotifyID, a.Label, trackIDs)
 	return err
 }
 

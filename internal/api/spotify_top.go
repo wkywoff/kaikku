@@ -51,17 +51,6 @@ func (s *Server) spotifyTop(id string) []deezer.Track {
 	return out
 }
 
-func topJSON(a *spotify.Artist) string {
-	if a == nil || len(a.Top) == 0 {
-		return "[]"
-	}
-	b, err := json.Marshal(a.Top)
-	if err != nil {
-		return "[]"
-	}
-	return string(b)
-}
-
 func (s *Server) resolveTopOf(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), topLimit*spotifyTimeout)
 	defer cancel()

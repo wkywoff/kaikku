@@ -198,8 +198,16 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 		`UPDATE spotify_artists SET followers = $3, monthly_listeners = $4, avatar_url = $5, header_url = $6, biography = $7, related = $8,
 		        top = $9, links = $10, stats_at = now()
 		  WHERE deezer_id = $1 AND spotify_id = $2`,
-		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, relatedJSON(a), topJSON(a), linksJSON(a))
+		id, spotifyID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.HeaderURL, a.Biography, listJSON(a.Related), listJSON(a.Top), listJSON(a.Links))
 	return err
+}
+
+func listJSON[T any](list []T) string {
+	b, err := json.Marshal(append([]T{}, list...))
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
 
 func (s *Server) saveFromArtistPage(id string, a *spotify.Artist) error {
@@ -208,7 +216,7 @@ func (s *Server) saveFromArtistPage(id string, a *spotify.Artist) error {
 		        avatar_url = COALESCE(NULLIF(avatar_url, ''), $5), biography = COALESCE(NULLIF(biography, ''), $6),
 		        related = COALESCE(NULLIF(related, '[]'), $7), top = COALESCE(NULLIF(top, '[]'), $8), links = COALESCE(NULLIF(links, '[]'), $9)
 		  WHERE deezer_id = $1 AND spotify_id = $2`,
-		id, a.ID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, relatedJSON(a), topJSON(a), linksJSON(a))
+		id, a.ID, a.Followers, a.MonthlyListeners, a.AvatarURL, a.Biography, listJSON(a.Related), listJSON(a.Top), listJSON(a.Links))
 	return err
 }
 
@@ -297,10 +305,10 @@ func (s *Server) spotifyBatch(ctx context.Context) bool {
 
 func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 	var followers, listeners, statsAt any
-	var spotifyID, avatar, header, bio string
-	if a != nil {
-		spotifyID, followers, listeners = a.ID, a.Followers, a.MonthlyListeners
-		avatar, header, bio = a.AvatarURL, a.HeaderURL, a.Biography
+	if a == nil {
+		a = &spotify.Artist{}
+	} else {
+		followers, listeners = a.Followers, a.MonthlyListeners
 		if a.QueryError == nil {
 			statsAt = time.Now()
 		}
@@ -313,31 +321,10 @@ func (s *Server) saveSpotifyByHand(id string, a *spotify.Artist) error {
 		        followers = EXCLUDED.followers, monthly_listeners = EXCLUDED.monthly_listeners, stats_at = EXCLUDED.stats_at,
 		        avatar_url = EXCLUDED.avatar_url, header_url = EXCLUDED.header_url, biography = EXCLUDED.biography,
 		        related = EXCLUDED.related, top = EXCLUDED.top, links = EXCLUDED.links, matched_at = now()`,
-		id, spotifyID, spotifyByHand, followers, listeners, statsAt, avatar, header, bio, relatedJSON(a), topJSON(a), linksJSON(a))
+		id, a.ID, spotifyByHand, followers, listeners, statsAt, a.AvatarURL, a.HeaderURL, a.Biography,
+		listJSON(a.Related), listJSON(a.Top), listJSON(a.Links))
 	if err != nil {
 		return err
 	}
-	return s.forgetRelated(id, spotifyID)
-}
-
-func linksJSON(a *spotify.Artist) string {
-	if a == nil || len(a.Links) == 0 {
-		return "[]"
-	}
-	b, err := json.Marshal(a.Links)
-	if err != nil {
-		return "[]"
-	}
-	return string(b)
-}
-
-func relatedJSON(a *spotify.Artist) string {
-	if a == nil || len(a.Related) == 0 {
-		return "[]"
-	}
-	b, err := json.Marshal(a.Related)
-	if err != nil {
-		return "[]"
-	}
-	return string(b)
+	return s.forgetRelated(id, a.ID)
 }
