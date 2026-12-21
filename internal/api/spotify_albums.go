@@ -263,7 +263,7 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 	a, err := s.Spotify.Album(ctx, spotifyID)
 	if errors.Is(err, spotify.ErrNotFound) {
 		if row != nil && row.matchedBy == spotifyByHand {
-			_, err = s.DB.Exec(`UPDATE spotify_albums SET stats_at = now() WHERE deezer_id = $1`, id)
+			_, err = s.DB.Exec(`UPDATE spotify_albums SET stats_at = now() WHERE deezer_id = $1 AND spotify_id = $2`, id, spotifyID)
 			return err
 		}
 		return s.saveSpotifyAlbum(id, spotifyMatch{})

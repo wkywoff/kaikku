@@ -178,7 +178,7 @@ func (s *Server) refreshSpotify(ctx context.Context, id, name string) error {
 			        matched_by = CASE WHEN matched_by = $2 THEN matched_by ELSE '' END,
 			        followers = NULL, monthly_listeners = NULL, avatar_url = '', header_url = '', biography = '', related = '[]', top = '[]', links = '[]',
 			        matched_at = now()
-			  WHERE deezer_id = $1`, id, spotifyByHand)
+			  WHERE deezer_id = $1 AND spotify_id = $3`, id, spotifyByHand, spotifyID)
 		return err
 	}
 	if err != nil {

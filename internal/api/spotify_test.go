@@ -52,16 +52,24 @@ const (
 )
 
 type fakeSpotify struct {
-	url           string
-	searches      atomic.Int32
-	nameSearches  atomic.Int32
-	albumSearches atomic.Int32
-	albumLookups  atomic.Int32
-	credits       atomic.Int32
-	lookups       atomic.Int32
-	metadata      atomic.Int32
-	down          atomic.Bool
-	failing       atomic.Bool
+	url            string
+	searches       atomic.Int32
+	nameSearches   atomic.Int32
+	albumSearches  atomic.Int32
+	albumLookups   atomic.Int32
+	credits        atomic.Int32
+	lookups        atomic.Int32
+	metadata       atomic.Int32
+	down           atomic.Bool
+	failing        atomic.Bool
+	beforeNotFound func()
+}
+
+func (f *fakeSpotify) notFound(w http.ResponseWriter, root string) {
+	if f.beforeNotFound != nil {
+		f.beforeNotFound()
+	}
+	fmt.Fprintf(w, `{"data":{%q:{"__typename":"NotFound"}}}`, root)
 }
 
 func newFakeSpotify(t *testing.T) *fakeSpotify {
@@ -198,7 +206,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 					{"track":{"uri":"spotify:track:3ThreeThreeThreeThreeT","name":"Three","playcount":"3000","discNumber":1,"trackNumber":3,"duration":{"totalMilliseconds":201000}}},
 					{"track":{"uri":"spotify:track:4FourFourFourFourFourF","name":"Four","playcount":"4000","discNumber":1,"trackNumber":4,"duration":{"totalMilliseconds":240000}}}]}}}}`))
 			default:
-				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"NotFound"}}}`))
+				f.notFound(w, "albumUnion")
 			}
 		case "searchTracks":
 			f.searches.Add(1)
@@ -229,7 +237,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			id, _ := strings.CutPrefix(fmt.Sprint(req.Variables["uri"]), "spotify:artist:")
 			a, ok := artists[id]
 			if !ok {
-				w.Write([]byte(`{"data":{"artistUnion":{"__typename":"NotFound"}}}`))
+				f.notFound(w, "artistUnion")
 				return
 			}
 			var releases []string
@@ -503,6 +511,37 @@ func TestSpotify_ArtistGoneFromSpotify(t *testing.T) {
 	f.db.QueryRow(`SELECT spotify_id, matched_by FROM spotify_artists WHERE deezer_id = '50'`).Scan(&spotifyID, &by)
 	if spotifyID.Valid || by != "" {
 		t.Fatalf("gone artist still linked: %v %q", spotifyID, by)
+	}
+}
+
+func TestSpotify_LateNotFoundKeepsTheLinkSetMeanwhile(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	ctx := context.Background()
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('50', $1, 'isrc')`, spGone)
+	f.sp.beforeNotFound = func() {
+		if err := f.srv.saveSpotifyByHand("50", &spotify.Artist{ID: spBand, MonthlyListeners: 20477, HeaderURL: spBandHeader}); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := f.srv.refreshSpotify(ctx, "50", "Test Band"); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.artistPage(t, "50"); a.Listeners != 20477 || a.HeaderURL != spBandHeader {
+		t.Errorf("the artist linked by hand meanwhile was wiped: %+v", a)
+	}
+
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ('340', $1, 'manual')`, spGone)
+	f.sp.beforeNotFound = func() {
+		if _, err := f.db.Exec(`UPDATE spotify_albums SET spotify_id = $1 WHERE deezer_id = '340'`, spFour); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := f.srv.refreshSpotifyAlbum(ctx, "340"); err != nil {
+		t.Fatal(err)
+	}
+	f.albumPage(t, "340")
+	if _, plays := f.albumPage(t, "340"); fmt.Sprint(plays) != "map[341:1000 342:2000 343:3000 344:4000]" {
+		t.Errorf("the album linked by hand meanwhile never loaded: plays %v", plays)
 	}
 }
 
