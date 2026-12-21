@@ -147,7 +147,8 @@ func newFake(t *testing.T) *fakeSpotify {
 		switch {
 		case op == opArtist && vars["uri"] == "spotify:artist:"+dekma:
 			return `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":"dekma","externalLinks":{"items":[
-					{"name":"INSTAGRAM","url":"https://instagram.com/dekmavulf/?hl=en"},{"name":"bad","url":"javascript:alert(1)"},{"name":"WIKIPEDIA","url":"https://en.wikipedia.org/wiki/Dekma#Career"}]}},
+					{"name":"INSTAGRAM","url":"https://instagram.com/dekmavulf/?hl=en"},{"name":"bad","url":"javascript:alert(1)"},{"name":"WIKIPEDIA","url":"https://en.wikipedia.org/wiki/Dekma#Career"},
+					{"name":"FACEBOOK","url":"https://www.facebook.com/profile.php?id=100063&ref=page_internal"}]}},
 				"headerImage":{"data":{"sources":[
 					{"url":"https://evil.example/image/ab67618600001016aaaaaaaaaaaaaaaaaaaaaaaa","maxWidth":9000},
 					{"url":"https://image-cdn-ak.spotifycdn.com/image/ab67618600000194deddc352191e57cc38400906","maxWidth":1494},
@@ -231,7 +232,8 @@ func TestArtist_FromWebPlayerQuery(t *testing.T) {
 			}) ||
 			!slices.Equal(a.Top, []Track{{ID: "4iXXkaKSvO0A6gu9pC5I2O", Name: "the VISIM OST", Plays: 19433, Duration: 142784}}) ||
 			a.HeaderURL != "https://i2o.scdn.co/image/ab67618600001016deddc352191e57cc38400906" ||
-			!slices.Equal(a.Links, []Link{{Name: "INSTAGRAM", URL: "https://instagram.com/dekmavulf/"}, {Name: "WIKIPEDIA", URL: "https://en.wikipedia.org/wiki/Dekma"}}) {
+			!slices.Equal(a.Links, []Link{{Name: "INSTAGRAM", URL: "https://instagram.com/dekmavulf/"}, {Name: "WIKIPEDIA", URL: "https://en.wikipedia.org/wiki/Dekma"},
+				{Name: "FACEBOOK", URL: "https://www.facebook.com/profile.php?id=100063"}}) {
 			t.Fatalf("artist = %+v", a)
 		}
 	}

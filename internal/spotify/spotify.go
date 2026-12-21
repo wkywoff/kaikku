@@ -163,7 +163,11 @@ func cleanLink(raw string) (string, bool) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 		return "", false
 	}
-	u.Scheme, u.RawQuery, u.Fragment = "https", "", ""
+	query := url.Values{}
+	if id := u.Query().Get("id"); id != "" && strings.HasSuffix(u.Path, "/profile.php") {
+		query.Set("id", id)
+	}
+	u.Scheme, u.RawQuery, u.Fragment = "https", query.Encode(), ""
 	return u.String(), true
 }
 
