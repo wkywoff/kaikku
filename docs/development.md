@@ -2,12 +2,12 @@
 
 kaikku runs in Docker (see the [README](../README.md)); this page is for
 working on the code. The code has no comments: names say what it does, and
-the reasons are in the commit messages.
+[how-it-works.md](how-it-works.md) explains the main decisions.
 
 | | Version | For |
 |---|---|---|
 | Go | 1.24+ | API and worker |
-| Node.js | 22+ | the frontend |
+| Node.js | 22.13+ | the frontend |
 | PostgreSQL | 17+ | |
 | ffmpeg, ffprobe | recent | remuxing, loudness |
 | yt-dlp | latest `yt-dlp[default]` | finding and downloading audio |
@@ -137,10 +137,14 @@ for bin in /tmp/kaikku-api /tmp/kaikku-worker; do
 done
 ```
 
-Frontend for it: `VITE_BACKEND_TARGET=http://127.0.0.1:18080 npx vite
-preview --port 18081` in `frontend/`. Library tracks won't play there (no
-nginx with `secure_link`); everything else works, including streaming
-tracks that aren't downloaded yet.
+Frontend for it, in `frontend/`:
+
+```bash
+npm run build && VITE_BACKEND_TARGET=http://127.0.0.1:18080 npx vite preview --port 18081
+```
+
+Library tracks won't play there (no nginx with `secure_link`); everything
+else works, including streaming tracks that aren't downloaded yet.
 
 Worth checking this way: an album with featured artists and a track with a
 Cyrillic title (album, album artist, date, cover, disc; the official or
@@ -161,17 +165,21 @@ internal/ingest       worker: download queue, audio, housekeeping
 internal/lyrics       lyrics sources and parsers
 internal/lastfm       Last.fm scrobbling
 internal/musicbrainz  MusicBrainz client: genres and facts about artists
-internal/spotify      Spotify web player queries: listeners and followers
+internal/spotify      Spotify web player queries: artists, albums, plays, credits
 internal/media        signed links for nginx
+internal/models       artist and album types the API returns
+internal/db           opens the PostgreSQL connection
+internal/safe         runs goroutines so that a panic can't stop the process
+internal/flight       merges identical concurrent loads into one
 migrations/           NNNN_*.sql and migrate.sh, which applies them in order
 docker/               entrypoint, yt-dlp updates, nginx template, backups
-.github/workflows     tests (every push and pull request), Docker images (v* tags)
+.github/workflows     tests (pushes to main, pull requests), Docker images (v* tags)
 frontend/             Svelte 5 single-page app
 ```
 
 All `/api/` routes need `Authorization: Bearer <jwt>` except health,
-sign-up and login, images, link previews and the stream itself (its link is
-signed). `/rest/` has its own sign-in (Subsonic).
+sign-up, login and password reset, images, link previews and the stream
+itself (its link is signed). `/rest/` has its own sign-in (Subsonic).
 
 ## Docker images
 
