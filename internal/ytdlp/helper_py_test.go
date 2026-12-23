@@ -23,7 +23,7 @@ class YoutubeDL:
     def extract_info(self, url, download=False):
         signed_in = bool(self.params.get('cookiefile'))
         with open(os.environ['FAKE_YTDLP_LOG'], 'a') as f:
-            f.write(json.dumps({'url': url, 'cookies': signed_in}) + '\n')
+            f.write(json.dumps({'url': url, 'cookies': signed_in, 'cache': self.params.get('cachedir') or ''}) + '\n')
         if url.startswith('ytsearch'):
             if 'botsearch' in url and not signed_in:
                 self.params['logger'].error("ERROR: [youtube:search] Sign in to confirm you're not a bot")
@@ -33,9 +33,16 @@ class YoutubeDL:
         if not signed_in and video.startswith('age'):
             raise Exception('ERROR: [youtube] %s: Sign in to confirm your age. This video may be inappropriate '
                             'for some users. Use --cookies-from-browser or --cookies for the authentication.' % video)
-        if not signed_in and video.startswith('bot'):
+        if not signed_in and video.startswith(('bot', 'jsBot')):
             raise Exception("ERROR: [youtube] %s: Sign in to confirm you're not a bot. Use --cookies-from-browser "
                             'or --cookies for the authentication.' % video)
+        if video.startswith('jsBot') and self.params.get('cachedir'):
+            players = os.path.join(self.params['cachedir'], 'challenge-solver')
+            os.makedirs(players, exist_ok=True)
+            if os.path.exists(os.path.join(players, 'broken.json')):
+                raise Exception('ERROR: [youtube] %s: Requested format is not available.' % video)
+            for i in range(9):
+                open(os.path.join(players, '%s-%d.json' % (video, i)), 'w').close()
         return {'url': 'https://media.test/' + video + ('?signed-in' if signed_in else ''),
                 'protocol': 'https', 'http_headers': {}}
 `
@@ -43,9 +50,10 @@ class YoutubeDL:
 type helperCall struct {
 	URL     string `json:"url"`
 	Cookies bool   `json:"cookies"`
+	Cache   string `json:"cache"`
 }
 
-func startHelperPy(t *testing.T, withCookies bool) (ask func(req string) map[string]any, calls func() []helperCall) {
+func startHelperPy(t *testing.T, withCookies bool, extraFiles ...map[string]string) (ask func(req string) map[string]any, calls func() []helperCall) {
 	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -58,9 +66,20 @@ func startHelperPy(t *testing.T, withCookies bool) (ask func(req string) map[str
 	if err := os.WriteFile(filepath.Join(dir, "yt_dlp", "__init__.py"), []byte(fakeYtDlpModule), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for _, files := range extraFiles {
+		for name, content := range files {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	logPath := filepath.Join(dir, "calls.jsonl")
 	cmd := exec.Command(python, "-c", helperScript)
-	cmd.Env = append(os.Environ(), "PYTHONPATH="+dir, "FAKE_YTDLP_LOG="+logPath)
+	cmd.Env = append(os.Environ(), "PYTHONPATH="+dir, "FAKE_YTDLP_LOG="+logPath, "XDG_CACHE_HOME="+filepath.Join(dir, "cache"))
 	if withCookies {
 		cookies := filepath.Join(dir, "cookies.txt")
 		if err := os.WriteFile(cookies, []byte(sampleCookies), 0o600); err != nil {
@@ -161,5 +180,34 @@ func TestHelperPy_WithoutCookies(t *testing.T) {
 		if c.Cookies {
 			t.Errorf("cookies used without any: %+v", c)
 		}
+	}
+}
+
+func TestHelperPy_PlayerCache(t *testing.T) {
+	const ejs = "yt_dlp/extractor/youtube/jsc/_builtin/"
+	ask, calls := startHelperPy(t, true, map[string]string{
+		"yt_dlp/version.py":                                    "__version__ = '2'\n",
+		"yt_dlp_ejs/__init__.py":                               "version = '1'\n",
+		"yt_dlp/extractor/__init__.py":                         "",
+		"yt_dlp/extractor/youtube/__init__.py":                 "",
+		"yt_dlp/extractor/youtube/jsc/__init__.py":             "",
+		ejs + "__init__.py":                                    "",
+		ejs + "ejs.py":                                         "class EJSBaseJCP:\n    _ENABLE_PREPROCESSED_PLAYER_CACHE = False\n",
+		"cache/kaikku-yt-dlp/1-1/challenge-solver/old.json":    "{}",
+		"cache/kaikku-yt-dlp/2-1/challenge-solver/broken.json": "{}",
+	})
+	if r := ask(`"op": "extract", "video": "jsBotA"`); r["url"] != "https://media.test/jsBotA?signed-in" {
+		t.Fatalf("with a broken cached player: %v", r)
+	}
+	c := calls()
+	last := c[len(c)-1]
+	if len(c) != 3 || c[0].Cache != "" || last.Cache == "" || !last.Cookies {
+		t.Fatalf("ran %+v, want one quick run and two signed in with the cache", c)
+	}
+	if left, _ := filepath.Glob(filepath.Join(last.Cache, "challenge-solver", "*")); len(left) != 6 {
+		t.Errorf("%d players kept, want 6: %v", len(left), left)
+	}
+	if versions, _ := filepath.Glob(filepath.Join(filepath.Dir(last.Cache), "*")); len(versions) != 1 {
+		t.Errorf("caches of other yt-dlp versions stay: %v", versions)
 	}
 }

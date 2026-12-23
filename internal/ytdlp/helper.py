@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -16,6 +17,8 @@ QUICK_CLIENTS = ['visionos']
 PROXY = os.environ.get('KAIKKU_YTDLP_PROXY')
 COOKIES = os.environ.get('KAIKKU_YTDLP_COOKIES')
 COOKIES_FIRST_FOR = 30 * 60
+CACHE_ROOT = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'kaikku-yt-dlp')
+KEEP_PLAYERS = 6
 
 SIGN_IN = ('--cookies', 'confirm your age', 'age-restricted', 'inappropriate for some users',
            'members-only', 'join this channel', 'granted access')
@@ -79,6 +82,46 @@ def patch_ytcfg_cache():
 patched = patch_ytcfg_cache()
 
 
+def enable_player_cache():
+    try:
+        import yt_dlp_ejs
+        from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+        from yt_dlp.version import __version__ as version
+        if not hasattr(EJSBaseJCP, '_ENABLE_PREPROCESSED_PLAYER_CACHE'):
+            return None
+        current = '%s-%s' % (version, yt_dlp_ejs.version)
+        os.makedirs(os.path.join(CACHE_ROOT, current), exist_ok=True)
+        for name in os.listdir(CACHE_ROOT):
+            if name != current:
+                shutil.rmtree(os.path.join(CACHE_ROOT, name), ignore_errors=True)
+    except (ImportError, AttributeError, OSError) as e:
+        print('player cache is off: %s' % e, file=sys.stderr)
+        return None
+    EJSBaseJCP._ENABLE_PREPROCESSED_PLAYER_CACHE = True
+    return os.path.join(CACHE_ROOT, current)
+
+
+player_cache = enable_player_cache()
+
+
+def cached_players():
+    if not player_cache:
+        return []
+    try:
+        files = [f.path for f in os.scandir(os.path.join(player_cache, 'challenge-solver'))]
+        return sorted(files, key=os.path.getmtime, reverse=True)
+    except OSError:
+        return []
+
+
+def drop_players(files):
+    for f in files:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
 def forget_ytcfg():
     with ytcfg_lock:
         ytcfg_cache.clear()
@@ -109,6 +152,8 @@ def options(kind, visitor=None, signed_in=False):
         opts.update(extract_flat='in_playlist', ignoreerrors=True)
     else:
         opts.update(format='140')
+    if kind == 'extract' and player_cache:
+        opts['cachedir'] = player_cache
     args = {}
     if kind == 'quick':
         args['player_client'] = QUICK_CLIENTS
@@ -131,10 +176,25 @@ def ydl(kind, visitor=None, signed_in=False):
     return d
 
 
+def extract_with_player(url, signed_in=False):
+    d = ydl('extract', signed_in=signed_in)
+    players = cached_players()
+    try:
+        return d.extract_info(url, download=False)
+    except Exception as e:
+        if not players or 'requested format is not available' not in str(e).lower():
+            raise
+        print('extract %s: trying again without the cached player' % url, file=sys.stderr)
+        drop_players(players)
+        return d.extract_info(url, download=False)
+    finally:
+        drop_players(cached_players()[KEEP_PLAYERS:])
+
+
 def extract(video):
     url = 'https://www.youtube.com/watch?v=' + video
     if COOKIES and time.time() < cookies_first_until:
-        return ydl('extract', signed_in=True).extract_info(url, download=False)
+        return extract_with_player(url, signed_in=True)
     visitor = visitor_data()
     if visitor:
         try:
@@ -154,7 +214,7 @@ def extract(video):
         if COOKIES and wants_sign_in(e):
             return extract_signed_in(video, url, e)
     try:
-        return ydl('extract').extract_info(url, download=False)
+        return extract_with_player(url)
     except Exception as e:
         if COOKIES and wants_sign_in(e):
             return extract_signed_in(video, url, e)
@@ -166,7 +226,7 @@ def extract_signed_in(video, url, why):
     if refused(why):
         cookies_first_until = time.time() + COOKIES_FIRST_FOR
     print('extract %s: signing in with the cookies' % video, file=sys.stderr)
-    return ydl('extract', signed_in=True).extract_info(url, download=False)
+    return extract_with_player(url, signed_in=True)
 
 
 def search(query, signed_in=False):

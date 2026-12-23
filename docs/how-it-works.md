@@ -156,6 +156,10 @@ them on such an answer; while YouTube refuses the server without them,
 they go first for half an hour. 18+ videos also need the account to have
 confirmed its age with Google, otherwise YouTube still says no.
 
+Most of those 10 s go to solving the challenge in YouTube's player. The
+warm helper keeps the last few prepared players on disk, so while YouTube
+serves the same ones, finding the audio signed in takes about 3 s.
+
 **Disk.** Audio nobody played for `AUDIO_KEEP_DAYS` is deleted and
 downloaded again from the same video on the next play. Uploads and files an
 admin replaced stay. Deezer images aren't stored at all. Tracks with the
