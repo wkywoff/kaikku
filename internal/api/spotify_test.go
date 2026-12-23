@@ -34,6 +34,8 @@ const (
 	spAlbum    = "7AlbumAlbumAlbumAlbumA"
 	spAlbum2   = "8SecondSecondSecondSec"
 	spFour     = "9FourSongsFourSongsFou"
+	spSoon     = "1SoonSoonSoonSoonSoon1"
+	spSoonPre  = "2PrePrePrePrePrePreP22"
 )
 
 type fakeSpotifyArtist struct {
@@ -60,6 +62,8 @@ type fakeSpotify struct {
 	credits        atomic.Int32
 	lookups        atomic.Int32
 	metadata       atomic.Int32
+	announced      string
+	announcedSongs string
 	down           atomic.Bool
 	failing        atomic.Bool
 	beforeNotFound func()
@@ -84,6 +88,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		spSmall:    {name: "Small Artist", followers: 12, listeners: 345},
 		spSlava:    {name: "Slava KPSS", followers: 600000, listeners: 900000},
 		spLeft:     {name: "Left"},
+		spSoon:     {name: "Soon Band"},
 		spLeftToo:  {name: "Left"},
 		spRight:    {name: "Right"},
 		spKermin:   {name: "kermin", listeners: 77, releases: []string{"Cold Room - Single", "Other"}},
@@ -126,8 +131,8 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 		fmt.Fprintf(w, `<script src="%s/web-player.abcdef12.js"></script>`, f.url)
 	})
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s";"queryTrackCreditsGroupedModal","query","%s"`,
-			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64))
+		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s";"queryTrackCreditsGroupedModal","query","%s";"albumPreRelease","query","%s"`,
+			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64), strings.Repeat("0", 64))
 	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
@@ -184,6 +189,12 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 				{"name":"Nobody","role":"Producer","roleGroup":{"name":"Production & Engineering"},"uri":"spotify:artist:%s"},
 				{"name":"Guest Star","role":"Main Artist","roleGroup":{"name":"Artist"},"uri":"spotify:artist:9DupeDupeDupeDupeDupe9"}]},
 				"sources":{"items":[{"name":"Label"}]}}}}}`, spBand, spGuest, spSmall)
+		case "albumPreRelease":
+			if f.announcedSongs == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			fmt.Fprintf(w, `{"data":{"lookup":[{"data":%s}]}}`, strings.Replace(f.announced, `"type":"ALBUM"`, `"type":"ALBUM","copyright":"© 2027 Label","tracks":{"items":`+f.announcedSongs+`}`, 1))
 		case "getAlbum":
 			f.albumLookups.Add(1)
 			switch req.Variables["uri"] {
@@ -261,9 +272,13 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			for i, tid := range a.top {
 				top = append(top, fmt.Sprintf(`{"track":{"id":%q,"name":"Song %d","playcount":"%d","duration":{"totalMilliseconds":180000}}}`, tid, i+1, 1000-i))
 			}
-			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","profile":{"name":%q,"biography":{"text":%q},"externalLinks":{"items":%s}},"stats":{"followers":%d,"monthlyListeners":%d},
+			announced := "null"
+			if id == spSoon && f.announced != "" {
+				announced = f.announced
+			}
+			fmt.Fprintf(w, `{"data":{"artistUnion":{"__typename":"Artist","preRelease":%s,"profile":{"name":%q,"biography":{"text":%q},"externalLinks":{"items":%s}},"stats":{"followers":%d,"monthlyListeners":%d},
 				"visuals":%s,"headerImage":%s,"discography":{"singles":{"items":[%s]},"topTracks":{"items":[%s]}},"relatedContent":{"relatedArtists":{"items":[%s]}}}}}`,
-				a.name, a.bio, cmp.Or(a.links, "[]"), a.followers, a.listeners, visuals, header, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
+				announced, a.name, a.bio, cmp.Or(a.links, "[]"), a.followers, a.listeners, visuals, header, strings.Join(releases, ","), strings.Join(top, ","), strings.Join(related, ","))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -283,6 +298,7 @@ type spotifyFixture struct {
 	srv            *Server
 	sp             *fakeSpotify
 	deezerSearches atomic.Int32
+	soonAlbums     string
 }
 
 func newSpotifyTestServer(t *testing.T) *spotifyFixture {
@@ -383,6 +399,15 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			default:
 				w.Write([]byte(`{"data":[]}`))
 			}
+		case "/artist/100":
+			w.Write([]byte(`{"id":100,"name":"Soon Band"}`))
+		case "/artist/100/top":
+			w.Write([]byte(`{"data":[{"id":101,"title":"First Single","duration":150,"album":{"id":110,"title":"First Single"},"artist":{"id":100,"name":"Soon Band"}},
+				{"id":102,"title":"Old Song","duration":90,"artist":{"id":100,"name":"Soon Band"}}]}`))
+		case "/artist/100/albums":
+			fmt.Fprintf(w, `{"data":[{"id":111,"title":"Second Single","release_date":"2026-12-01","record_type":"single"}%s]}`, f.soonAlbums)
+		case "/album/111/tracks":
+			w.Write([]byte(`{"data":[{"id":103,"title":"Second Single","duration":200,"track_position":1,"disk_number":1,"artist":{"id":100,"name":"Soon Band"}}],"total":1}`))
 		case "/artist/80":
 			w.Write([]byte(`{"id":80,"name":"Small Artist"}`))
 		case "/artist/90":
@@ -528,7 +553,7 @@ func TestSpotify_LateNotFoundKeepsTheLinkSetMeanwhile(t *testing.T) {
 	ctx := context.Background()
 	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('50', $1, 'isrc')`, spGone)
 	f.sp.beforeNotFound = func() {
-		if err := f.srv.saveSpotifyByHand("50", &spotify.Artist{ID: spBand, MonthlyListeners: 20477, HeaderURL: spBandHeader}); err != nil {
+		if err := f.srv.saveSpotifyByHand(ctx, "50", &spotify.Artist{ID: spBand, MonthlyListeners: 20477, HeaderURL: spBandHeader}); err != nil {
 			t.Error(err)
 		}
 	}

@@ -14,6 +14,7 @@ test('every path builder round-trips through parseRoute', () => {
     [paths.artist('27'), { view: 'artist', id: '27' }],
     [paths.artist('27', 'album'), { view: 'artist', id: '27', disc: 'album' }],
     [paths.artistLiked('27'), { view: 'artistLiked', id: '27' }],
+    [paths.upcoming('27'), { view: 'upcoming', id: '27' }],
     [paths.artistLiked('k7'), { view: 'artistLiked', id: 'k7' }],
     [paths.discography('27'), { view: 'discography', id: '27', filter: 'all' }],
     [paths.discography('27', 'single'), { view: 'discography', id: '27', filter: 'single' }],

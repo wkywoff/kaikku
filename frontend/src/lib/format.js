@@ -103,6 +103,20 @@ export function shortDate(time, lang = 'ru') {
   return new Date(time).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const upcomingMoment = (release) => new Date(release.local_day ? `${release.local_day}T00:00:00` : release.release_at);
+
+export function isOut(release, now = new Date()) {
+  return upcomingMoment(release) <= now;
+}
+
+export function upcomingDate(release, lang = 'ru', now = new Date()) {
+  const d = upcomingMoment(release);
+  const thisYear = d.getFullYear() === now.getFullYear();
+  const day = d.toLocaleDateString(locale(lang), { day: 'numeric', month: 'long', ...(thisYear ? {} : { year: 'numeric' }) });
+  if (release.local_day) return day;
+  return `${day}, ${d.toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' })}`;
+}
+
 export function wrappedSeasonYear(now = new Date()) {
   const y = now.getFullYear();
   if (now.getMonth() === 11) return y;

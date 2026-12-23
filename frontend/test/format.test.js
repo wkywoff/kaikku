@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { messages } from '../src/lib/i18n.js';
 import {
+  isOut,
+  upcomingDate,
   albumArtists,
   plural,
   tracksCount,
@@ -48,6 +50,21 @@ test('year ignores Deezer placeholder dates', () => {
   assert.equal(year('2013-05-17'), '2013');
   assert.equal(year('0000-00-00'), '');
   assert.equal(year(undefined), '');
+});
+
+test('announced release: one moment for everyone shows its time, local midnight only the day', () => {
+  const now = new Date(2026, 11, 23);
+  const evening = { release_at: new Date(2026, 11, 24, 23, 0).toISOString() };
+  assert.equal(upcomingDate(evening, 'ru', now), '24 декабря, 23:00');
+  assert.equal(upcomingDate(evening, 'en', now).replace(/\s/g, ' '), 'December 24, 11:00 PM');
+  assert.equal(isOut(evening, now), false);
+  assert.equal(isOut(evening, new Date(2026, 11, 24, 23, 0)), true);
+
+  const midnight = { release_at: '2027-01-21T16:00:00Z', local_day: '2027-01-22' };
+  assert.equal(upcomingDate(midnight, 'en', now), 'January 22, 2027');
+  assert.match(upcomingDate(midnight, 'ru', now), /^22 января 2027/);
+  assert.equal(isOut(midnight, new Date(2027, 0, 21, 23, 59)), false);
+  assert.equal(isOut(midnight, new Date(2027, 0, 22)), true);
 });
 
 test('release day without the year, date a song was added', () => {

@@ -16,8 +16,9 @@ any unknown path, so direct links open.
 /playlist/<uuid>                    playlist
 /mix/<id>                           mix: on-repeat, forgotten, tag-<genre>
 /genre/<slug>                       genre (MusicBrainz genres)
-/artist/<id>                        artist: top, what you liked, latest release, discography, similar, follow, radio
+/artist/<id>                        artist: top, what you liked, upcoming and latest release, discography, similar, follow, radio
 /artist/<id>/liked                  the artist's songs you liked and releases you saved
+/artist/<id>/upcoming               preview of an album Spotify announced: date, cover, track list
 /artist/<id>/discography/<filter>   full discography (all | album | ep | single)
 /album/<id>                         album (?track=<id> highlights a track)
 /album/<id>/edit                    edit a release: own (author, admin) or Deezer (admin)

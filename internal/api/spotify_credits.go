@@ -144,6 +144,29 @@ func trackArtists(t deezer.Track) []deezer.ArtistRef {
 	return []deezer.ArtistRef{{ID: t.ArtistID, Name: t.Artist}}
 }
 
+func (s *Server) deezerArtistsOf(spotifyIDs []string) map[string]string {
+	out := map[string]string{}
+	if len(spotifyIDs) == 0 {
+		return out
+	}
+	rows, err := s.DB.Query(`
+		SELECT spotify_id, deezer_id FROM spotify_artists WHERE spotify_id = ANY($1)
+		UNION ALL
+		SELECT spotify_id, deezer_id FROM spotify_deezer WHERE spotify_id = ANY($1) AND deezer_id IS NOT NULL`, pq.Array(spotifyIDs))
+	if err != nil {
+		log.Printf("deezer artists of spotify ones: %v", err)
+		return out
+	}
+	defer closeRows("deezer artists of spotify ones", rows)
+	for rows.Next() {
+		var sp, dz string
+		if rows.Scan(&sp, &dz) == nil && out[sp] == "" {
+			out[sp] = dz
+		}
+	}
+	return out
+}
+
 func (s *Server) linkCredits(c *spotify.Credits, performers []deezer.ArtistRef) creditsReply {
 	out := creditsReply{Sources: c.Sources, People: make([]creditPerson, 0, len(c.People))}
 	var ids []string
@@ -152,24 +175,7 @@ func (s *Server) linkCredits(c *spotify.Credits, performers []deezer.ArtistRef) 
 			ids = append(ids, p.Artist)
 		}
 	}
-	deezerOf := map[string]string{}
-	if len(ids) > 0 {
-		rows, err := s.DB.Query(`
-			SELECT spotify_id, deezer_id FROM spotify_artists WHERE spotify_id = ANY($1)
-			UNION ALL
-			SELECT spotify_id, deezer_id FROM spotify_deezer WHERE spotify_id = ANY($1) AND deezer_id IS NOT NULL`, pq.Array(ids))
-		if err != nil {
-			log.Printf("credits: artists: %v", err)
-		} else {
-			for rows.Next() {
-				var sp, dz string
-				if rows.Scan(&sp, &dz) == nil && deezerOf[sp] == "" {
-					deezerOf[sp] = dz
-				}
-			}
-			closeRows("credits: artists", rows)
-		}
-	}
+	deezerOf := s.deezerArtistsOf(ids)
 	for _, p := range c.People {
 		person := creditPerson{Credit: p, DeezerID: deezerOf[p.Artist]}
 		for _, a := range performers {

@@ -24,6 +24,7 @@ type Artist struct {
 	Related          []Related
 	Top              []Track
 	Links            []Link
+	Upcoming         *Upcoming
 	QueryError       error
 }
 
@@ -96,7 +97,8 @@ type artistEntity struct {
 			} `json:"sources"`
 		} `json:"data"`
 	} `json:"headerImage"`
-	Stats          *artistStats `json:"stats"`
+	Stats          *artistStats  `json:"stats"`
+	PreRelease     *announcement `json:"preRelease"`
 	RelatedContent struct {
 		RelatedArtists struct {
 			Items []struct {
@@ -176,6 +178,7 @@ func (e *artistEntity) artist(id string) (*Artist, error) {
 	a := &Artist{
 		ID: id, Name: e.Profile.Name, Biography: strings.TrimSpace(e.Profile.Biography.Text), AvatarURL: e.Visuals.avatar(), HeaderURL: e.header(),
 		Releases: slices.Concat(d.Albums.names(), d.Singles.names(), d.Compilations.names(), d.PopularReleasesAlbums.names()),
+		Upcoming: e.PreRelease.upcoming(),
 	}
 	if e.Stats != nil {
 		a.Followers, a.MonthlyListeners = e.Stats.Followers, e.Stats.MonthlyListeners

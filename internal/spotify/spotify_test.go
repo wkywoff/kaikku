@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,6 +22,8 @@ const (
 	tracksHash = "2222222222222222222222222222222222222222222222222222222222222222"
 	dekma      = "4Kdoc0XdqBQaa3vgHj7mX9"
 	takizava   = "3jiFQ3NPFm9VvzDragD4av"
+	sameAsMe   = "0E7xNso7gGrycyteYDICZ9"
+	undated    = "0UndatedUndatedUndated"
 )
 
 type fakeSpotify struct {
@@ -68,7 +71,7 @@ func newFake(t *testing.T) *fakeSpotify {
 	mux.HandleFunc("/cdn/web-player.c304fcbe.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `let u=new l.l("queryArtistOverview","query","%s",null);new l.l("getAlbum","query","%s",null);`, artistHash, strings.Repeat("5", 64))
 		w.Write([]byte(`r.u=e=>({4374:"home-v2-section",4406:"xpui-routes-search"})[e]+"."+{4374:"83aec3ef",4406:"3b73b3ec"}[e]+".css";`))
-		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search",4500:"xpui-routes-track-v2"})[e]+"."+{421:"93b34e10",4406:"a31b96aa",4500:"77777777"}[e]+".js";`))
+		w.Write([]byte(`r.miniCssF=e=>({4406:"xpui-routes-search",4500:"xpui-routes-track-v2",4600:"xpui-routes-album-prerelease"})[e]+"."+{421:"93b34e10",4406:"a31b96aa",4500:"77777777",4600:"88888888"}[e]+".js";`))
 	})
 	mux.HandleFunc("/cdn/xpui-routes-search.a31b96aa.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `new s.l("searchTracks","query","%s",null);new s.l("searchArtists","query","%s",null);new s.l("searchAlbums","query","%s",null)`,
@@ -80,6 +83,9 @@ func newFake(t *testing.T) *fakeSpotify {
 			return
 		}
 		fmt.Fprintf(w, `let l=new i.l("queryTrackCreditsGroupedModal","query","%s",null);`, strings.Repeat("6", 64))
+	})
+	mux.HandleFunc("/cdn/xpui-routes-album-prerelease.88888888.js", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `let Y=new Z.l("albumPreRelease","query","%s",null);`, strings.Repeat("7", 64))
 	})
 	mux.HandleFunc("POST /query", func(w http.ResponseWriter, r *http.Request) {
 		f.queries.Add(1)
@@ -108,7 +114,7 @@ func newFake(t *testing.T) *fakeSpotify {
 		}
 		want := map[string]string{
 			opArtist: artistHash, opTracks: tracksHash, opArtists: strings.Repeat("3", 64), opAlbums: strings.Repeat("4", 64), opAlbum: strings.Repeat("5", 64),
-			opCredits: strings.Repeat("6", 64),
+			opCredits: strings.Repeat("6", 64), opUpcoming: strings.Repeat("7", 64),
 		}[req.OperationName]
 		if want == "" || req.Extensions.PersistedQuery.Sha256Hash != want {
 			w.WriteHeader(http.StatusPreconditionFailed)
@@ -153,6 +159,7 @@ func newFake(t *testing.T) *fakeSpotify {
 					{"url":"https://evil.example/image/ab67618600001016aaaaaaaaaaaaaaaaaaaaaaaa","maxWidth":9000},
 					{"url":"https://image-cdn-ak.spotifycdn.com/image/ab67618600000194deddc352191e57cc38400906","maxWidth":1494},
 					{"url":"https://i2o.scdn.co/image/ab67618600001667deddc352191e57cc38400906","maxWidth":1920}]}},"stats":{"followers":27962,"monthlyListeners":20477,"worldRank":0},
+				"preRelease":{"uri":"spotify:prerelease:0E7xNso7gGrycyteYDICZ9","releaseDate":{"isoString":"2026-12-24T21:00:00Z"},"preReleaseContent":{"name":"SAME AS ME","type":"ALBUM"}},
 				"discography":{"albums":{"items":[{"releases":{"items":[{"name":"RED LEATHER SKIN"}]}}]},"singles":{"items":[{"releases":{"items":[{"name":"1000"}]}}]},
 				"popularReleasesAlbums":{"items":[{"name":"MIR"}]},
 				"topTracks":{"items":[
@@ -165,6 +172,18 @@ func newFake(t *testing.T) *fakeSpotify {
 					{"uri":"spotify:artist:6ldkZSWt8TAnVCvFaT444G","profile":{"name":"ВУЛЬФ"},"visuals":{"avatarImage":null}}]}}}}}`
 		case op == opArtist:
 			return `{"data":{"artistUnion":{"__typename":"NotFound"}}}`
+		case op == opUpcoming && vars["uri"] == "spotify:prerelease:"+sameAsMe:
+			return fmt.Sprintf(`{"data":{"lookup":[{"data":{"__typename":"PreRelease","uri":"spotify:prerelease:%s","releaseDate":{"isoString":"2026-12-24T21:00:00Z"},"timezone":"Asia/Hong_Kong",
+				"preReleaseContent":{"name":"SAME AS ME","type":"ALBUM","copyright":"© ℗ 2026 AGONY",
+					"coverArt":{"sources":[{"url":"https://evil.example/image/ab67616d00001e02fa54f144aaaa31359fca2e1e"},{"url":"https://i.scdn.co/image/ab67616d00001e02fa54f144aaaa31359fca2e1e"}]},
+					"tracks":{"items":[
+						{"name":"SLEDS","duration":{"totalMilliseconds":165210},"contentRating":{"label":"EXPLICIT"},"artists":{"items":[
+							{"data":{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}},{"data":{"uri":"spotify:artist:bad","profile":{"name":"UMSY"}}}]}},
+						{"name":"Track 2","duration":null,"contentRating":{"label":"NONE"},"artists":{"items":[]}}]}}}}]}}`, sameAsMe, dekma)
+		case op == opUpcoming && vars["uri"] == "spotify:prerelease:"+undated:
+			return fmt.Sprintf(`{"data":{"lookup":[{"data":{"__typename":"PreRelease","uri":"spotify:prerelease:%s","releaseDate":null,"preReleaseContent":{"name":"Someday"}}}]}}`, undated)
+		case op == opUpcoming:
+			return `{"data":{"lookup":[{"data":{"__typename":"NotFound"}}]}}`
 		case op == opArtists && vars["searchTerm"] == "dekma":
 			return fmt.Sprintf(`{"data":{"searchV2":{"artists":{"items":[
 				{"data":{"uri":"spotify:artist:%s","profile":{"name":"dekma"}}},{"data":{"uri":"spotify:artist:bad","profile":{"name":"Bad"}}},
@@ -562,5 +581,62 @@ func TestSearchChunkNames(t *testing.T) {
 	got := chunkNames(main, searchChunk)
 	if strings.Join(got, ",") != "xpui-routes-search.3b73b3ec.js,xpui-routes-search.a31b96aa.js" {
 		t.Fatalf("names = %v", got)
+	}
+}
+
+func TestUpcoming(t *testing.T) {
+	c := newFake(t).client()
+	ctx := context.Background()
+	out := time.Date(2026, 12, 24, 21, 0, 0, 0, time.UTC)
+
+	a, err := c.Artist(ctx, dekma)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := a.Upcoming; u == nil || u.ID != sameAsMe || u.Title != "SAME AS ME" || u.Type != "album" || !u.ReleaseAt.Equal(out) {
+		t.Fatalf("announcement on the artist = %+v", a.Upcoming)
+	}
+
+	u, err := c.Upcoming(ctx, sameAsMe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.CoverURL != "https://i.scdn.co/image/ab67616d0000b273fa54f144aaaa31359fca2e1e" || u.Copyright != "© ℗ 2026 AGONY" || !u.ReleaseAt.Equal(out) || u.LocalDay != "" {
+		t.Errorf("album = %+v", u)
+	}
+	want := []UpcomingTrack{
+		{Name: "SLEDS", Duration: 165210, Explicit: true, Artists: []UpcomingArtist{{ID: dekma, Name: "dekma"}, {Name: "UMSY"}}},
+		{Name: "Track 2"},
+	}
+	if !reflect.DeepEqual(u.Tracks, want) {
+		t.Errorf("songs = %+v", u.Tracks)
+	}
+
+	for _, id := range []string{"0GoneGoneGoneGoneGone0", "bad"} {
+		if _, err := c.Upcoming(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := c.Upcoming(ctx, undated); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("an announcement without a date: %v", err)
+	}
+}
+
+func TestDayOfLocalMidnight(t *testing.T) {
+	for _, c := range []struct{ at, zone, want string }{
+		{"2027-01-21T16:00:00Z", "Asia/Hong_Kong", "2027-01-22"},
+		{"2027-01-21T23:00:00Z", "Europe/Stockholm", "2027-01-22"},
+		{"2026-12-24T21:00:00Z", "Asia/Hong_Kong", ""},
+		{"2026-12-24T21:00:00Z", "Europe/Stockholm", ""},
+		{"2026-12-24T00:00:00Z", "", ""},
+		{"2026-12-24T00:00:00Z", "Nowhere/Land", ""},
+	} {
+		at, err := time.Parse(time.RFC3339, c.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dayOfLocalMidnight(at, c.zone); got != c.want {
+			t.Errorf("%s in %q = %q, want %q", c.at, c.zone, got, c.want)
+		}
 	}
 }

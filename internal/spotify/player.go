@@ -13,13 +13,14 @@ import (
 )
 
 const (
-	knownArtist  = "4Z8W4fKeB5YxbusRsdQVPb"
-	tokenMargin  = time.Minute
-	tokenDefault = 30 * time.Minute
-	playerStale  = time.Hour
-	maxBundle    = 16 << 20
-	searchChunk  = "xpui-routes-search"
-	trackChunk   = "xpui-routes-track-v2"
+	knownArtist   = "4Z8W4fKeB5YxbusRsdQVPb"
+	tokenMargin   = time.Minute
+	tokenDefault  = 30 * time.Minute
+	playerStale   = time.Hour
+	maxBundle     = 16 << 20
+	searchChunk   = "xpui-routes-search"
+	trackChunk    = "xpui-routes-track-v2"
+	upcomingChunk = "xpui-routes-album-prerelease"
 )
 
 var (
@@ -68,7 +69,7 @@ type webPlayer struct {
 	loaded time.Time
 }
 
-var chunkOf = map[string]string{opTracks: searchChunk, opArtists: searchChunk, opAlbums: searchChunk, opCredits: trackChunk}
+var chunkOf = map[string]string{opTracks: searchChunk, opArtists: searchChunk, opAlbums: searchChunk, opCredits: trackChunk, opUpcoming: upcomingChunk}
 
 var errNoQuery = errors.New("no such query")
 
@@ -134,10 +135,16 @@ func (c *Client) loadPlayer(ctx context.Context) (*webPlayer, error) {
 	if err != nil {
 		return nil, err
 	}
+	chunks := map[string][]string{}
+	for _, name := range chunkOf {
+		if chunks[name] == nil {
+			chunks[name] = chunkNames(bundle, name)
+		}
+	}
 	return &webPlayer{
 		hashes: operations(bundle),
 		base:   main[:strings.LastIndex(main, "/")+1],
-		chunks: map[string][]string{searchChunk: chunkNames(bundle, searchChunk), trackChunk: chunkNames(bundle, trackChunk)},
+		chunks: chunks,
 		loaded: time.Now(),
 	}, nil
 }

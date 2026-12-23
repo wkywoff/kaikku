@@ -97,3 +97,14 @@ test('Spotify artist headers go through the proxy, wide or narrower', async () =
     `/api/img/spotify-header/ab6761860000660e${id} 1494w, /api/img/spotify-header/ab67618600001016${id} 2660w`,
   );
 });
+
+test('covers of announced albums come from Spotify in the size asked for', async () => {
+  const { sized, srcsetOf } = await import('../src/lib/imageproxy.js');
+  const picture = 'fa54f144aaaa31359fca2e1e';
+  const cover = proxyImages({ cover_url: `https://i.scdn.co/image/ab67616d0000b273${picture}` }).cover_url;
+  assert.equal(cover, `/api/img/spotify/ab67616d0000b273${picture}`);
+  assert.equal(sized(cover, 64), `/api/img/spotify/ab67616d00004851${picture}`);
+  assert.equal(sized(cover, 200), `/api/img/spotify/ab67616d00001e02${picture}`);
+  assert.equal(sized(cover, 1000), cover);
+  assert.match(srcsetOf(cover, [300, 640]), /ab67616d00001e02.* 300w, .*ab67616d0000b273.* 640w/);
+});

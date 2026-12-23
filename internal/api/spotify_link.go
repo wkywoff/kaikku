@@ -85,17 +85,17 @@ func (s *Server) handlePutArtistSpotify(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	ctx, cancel := context.WithTimeout(spotify.Interactive(r.Context()), spotifyTimeout)
+	defer cancel()
 	var a *spotify.Artist
 	if spotifyID != "" {
-		ctx, cancel := context.WithTimeout(spotify.Interactive(r.Context()), spotifyTimeout)
-		defer cancel()
 		var err error
 		if a, err = s.Spotify.Artist(ctx, spotifyID); err != nil {
 			writeLinkError(w, "artist", id, err)
 			return
 		}
 	}
-	if err := s.saveSpotifyByHand(id, a); err != nil {
+	if err := s.saveSpotifyByHand(ctx, id, a); err != nil {
 		serverError(w, r, "could not save", err)
 		return
 	}

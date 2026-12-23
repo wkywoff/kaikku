@@ -41,6 +41,7 @@ const spotifyImageURL = "https://i.scdn.co/image/"
 var (
 	spotifyImageHost = spotifyImageURL
 	spotifyAvatarRe  = regexp.MustCompile(`^ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$`)
+	spotifyCoverRe   = regexp.MustCompile(`^ab67616d0000(?:b273|1e02|4851)[0-9a-f]{24}$`)
 )
 
 var spotifyAvatarSizes = []struct {
@@ -82,7 +83,7 @@ func (s *Server) handleSpotifyHeader(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSpotifyImage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !spotifyAvatarRe.MatchString(id) {
+	if !spotifyAvatarRe.MatchString(id) && !spotifyCoverRe.MatchString(id) {
 		http.NotFound(w, r)
 		return
 	}

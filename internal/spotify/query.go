@@ -9,16 +9,17 @@ import (
 )
 
 const (
-	opArtist  = "queryArtistOverview"
-	opTracks  = "searchTracks"
-	opArtists = "searchArtists"
-	opAlbums  = "searchAlbums"
-	opAlbum   = "getAlbum"
-	opCredits = "queryTrackCreditsGroupedModal"
+	opArtist   = "queryArtistOverview"
+	opTracks   = "searchTracks"
+	opArtists  = "searchArtists"
+	opAlbums   = "searchAlbums"
+	opAlbum    = "getAlbum"
+	opCredits  = "queryTrackCreditsGroupedModal"
+	opUpcoming = "albumPreRelease"
 )
 
 var rootOf = map[string]string{
-	opArtist: "artistUnion", opAlbum: "albumUnion", opCredits: "trackUnion",
+	opArtist: "artistUnion", opAlbum: "albumUnion", opCredits: "trackUnion", opUpcoming: "lookup",
 	opTracks: "searchV2", opArtists: "searchV2", opAlbums: "searchV2",
 }
 

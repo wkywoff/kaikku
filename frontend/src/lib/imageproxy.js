@@ -1,5 +1,5 @@
 const DEEZER_IMAGES = /^https:\/\/(?:cdn-images|e-cdns-images)\.dzcdn\.net\/images\//;
-const SPOTIFY_IMAGES = /^https:\/\/i\.scdn\.co\/image\/(?=ab6761610000(?:e5eb|5174|f178)[0-9a-f]{24}$)/;
+const SPOTIFY_IMAGES = /^https:\/\/i\.scdn\.co\/image\/(?=(?:ab6761610000(?:e5eb|5174|f178)|ab67616d0000(?:b273|1e02|4851))[0-9a-f]{24}$)/;
 const SPOTIFY_HEADERS = /^https:\/\/i2o\.scdn\.co\/image\/(?=ab6761860000(?:1016|1666|660e|6fba)[0-9a-f]{24}$)/;
 
 function proxyImage(url) {
@@ -27,6 +27,12 @@ const SPOTIFY_SIZES = [
   [320, '5174'],
   [640, 'e5eb'],
 ];
+const SPOTIFY_COVER_SIZED = /^(\/api\/img\/spotify\/ab67616d0000)(?:b273|1e02|4851)([0-9a-f]{24})$/;
+const SPOTIFY_COVER_SIZES = [
+  [64, '4851'],
+  [300, '1e02'],
+  [640, 'b273'],
+];
 const HEADER_SIZED = /^(\/api\/img\/spotify-header\/ab6761860000)(?:1016|660e)([0-9a-f]{24})$/;
 const HEADER_SIZES = [
   [1494, '660e'],
@@ -46,6 +52,10 @@ export function sized(url, px) {
     const [, code] = SPOTIFY_SIZES.find(([size]) => size >= px) || SPOTIFY_SIZES[SPOTIFY_SIZES.length - 1];
     return url.replace(SPOTIFY_SIZED, `$1${code}$2`);
   }
+  if (SPOTIFY_COVER_SIZED.test(url)) {
+    const [, code] = SPOTIFY_COVER_SIZES.find(([size]) => size >= px) || SPOTIFY_COVER_SIZES[SPOTIFY_COVER_SIZES.length - 1];
+    return url.replace(SPOTIFY_COVER_SIZED, `$1${code}$2`);
+  }
   if (HEADER_SIZED.test(url)) {
     const [, code] = HEADER_SIZES.find(([size]) => size >= px) || HEADER_SIZES[HEADER_SIZES.length - 1];
     return url.replace(HEADER_SIZED, `$1${code}$2`);
@@ -60,7 +70,7 @@ export function artworkFor(url) {
 }
 
 export function srcsetOf(url, widths) {
-  if (!url || !(LOCAL_COVER.test(url) || SIZED.test(url) || SPOTIFY_SIZED.test(url) || HEADER_SIZED.test(url))) return undefined;
+  if (!url || !(LOCAL_COVER.test(url) || SIZED.test(url) || SPOTIFY_SIZED.test(url) || SPOTIFY_COVER_SIZED.test(url) || HEADER_SIZED.test(url))) return undefined;
   return widths.map((px) => `${sized(url, px)} ${px}w`).join(', ');
 }
 

@@ -135,7 +135,7 @@
   let selected = null;
   let listEl;
 
-  const unavailable = (row) => row.hidden && !$canEdit;
+  $: unavailable = (row) => row.pending || (row.hidden && !$canEdit);
 
   function play(i) {
     if (unavailable(rows[i])) return;
@@ -258,6 +258,7 @@
   onDestroy(stopDrag);
 
   function menu(e, row) {
+    if (row.pending) return;
     openMenu(
       e,
       trackMenuItems(row, {
@@ -316,7 +317,7 @@
       class="row"
       class:playing
       class:with-adder={showAddedBy && row.addedBy}
-      class:unavailable={row.hidden && !$canEdit}
+      class:unavailable={unavailable(row)}
       class:selected={selected === i}
       class:lifted={drag?.active && drag.from === i}
       class:drop-before={drag?.active && drag.to === i && drag.to !== drag.from && drag.to !== drag.from + 1}
@@ -392,12 +393,14 @@
         {/if}
       </span>
 
-      <span class="c-dur num">{formatTime((row.durationMs || 0) / 1000)}</span>
+      <span class="c-dur num">{row.pending && !row.durationMs ? '' : formatTime((row.durationMs || 0) / 1000)}</span>
 
       <span class="c-more">
-        <button class="icon-btn small more" title={$t('menu.more')} aria-label={$t('menu.moreFor', { title: row.title })} on:click={(e) => menu(e, row)}>
-          <Ellipsis size={18} />
-        </button>
+        {#if !row.pending}
+          <button class="icon-btn small more" title={$t('menu.more')} aria-label={$t('menu.moreFor', { title: row.title })} on:click={(e) => menu(e, row)}>
+            <Ellipsis size={18} />
+          </button>
+        {/if}
       </span>
 
       {#if reorderable}

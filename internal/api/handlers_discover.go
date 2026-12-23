@@ -182,12 +182,16 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(visibleTracks(r, played), spotifyTop, visibleTracks(r, creditedTo(id, top)))
 	withTopPlays(top, spotifyTop)
 	s.playsFromAlbums(top, func(t deezer.Track) bool { return t.Plays == 0 })
+	upcoming := s.announcedBy(id)
+	if upcoming != nil && releasedOnDeezer(upcoming, albums) != nil {
+		upcoming = nil
+	}
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
 	s.addListeners([]*deezer.Artist{&artist})
 	s.loadSpotifySoon(id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"artist": artist, "albums": visibleAlbums(r, albums), "top": top,
-		"liked": s.likedOf(currentUser(r), id),
+		"liked": s.likedOf(currentUser(r), id), "upcoming": upcomingCardOf(upcoming),
 	})
 }
 

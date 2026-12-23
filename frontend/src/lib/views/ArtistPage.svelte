@@ -19,7 +19,7 @@
   import { openMenu } from '../stores/contextMenu.js';
   import { longpress } from '../longpress.js';
   import { rowFromDeezerTrack } from '../rows.js';
-  import { artistReach, dayMonth, recordCategory, recordTypeLabel, releasesCount, tracksCount, year } from '../format.js';
+  import { artistReach, dayMonth, isOut, recordCategory, recordTypeLabel, releasesCount, tracksCount, upcomingDate, year } from '../format.js';
   import { countLiked, latestRelease } from '../artistHighlights.js';
   import Hero from '../components/Hero.svelte';
   import ArtistHeader from '../components/ArtistHeader.svelte';
@@ -42,6 +42,8 @@
 
   const BESIDE_POPULAR_MIN = 1000;
   const SIDE_BY_SIDE_MIN = 1500;
+  const HIGHLIGHT_WIDTH = 324;
+  const HIGHLIGHTS_THAT_FIT = 2;
   const NOTHING_LIKED = { tracks: [], albums: [] };
 
   let artist = null;
@@ -50,6 +52,7 @@
   let topExpanded = false;
   let albums = [];
   let liked = NOTHING_LIKED;
+  let upcoming = null;
   let leadWidth = 0;
   let loading = true;
   let error = '';
@@ -90,6 +93,7 @@
       top = [];
       albums = [];
       liked = NOTHING_LIKED;
+      upcoming = null;
     }
     loading = !cached;
     try {
@@ -109,6 +113,7 @@
     editable = !!data.editable;
     albums = data.albums;
     liked = data.liked || NOTHING_LIKED;
+    upcoming = data.upcoming || null;
     setRouteTitle(`artist:${$navStore.id}`, artist.name);
     top = (data.top || []).map((tr) => ({ ...rowFromDeezerTrack(tr), trackNo: null, discNo: null }));
     tint.from(artist.picture_url);
@@ -130,6 +135,12 @@
   $: likedReleases = $collectionLoaded ? countLiked($savedAlbumIds, liked.albums, albums.map((a) => a.id)) : liked.albums.length;
   $: likedLabel = [likedSongs && tracksCount(likedSongs, $lang), likedReleases && releasesCount(likedReleases, $lang)].filter(Boolean).join(' • ');
   $: latestLabel = latest ? [recordTypeLabel(latest.record_type, $lang), dayMonth(latest.release_date, $lang)].join(' • ') : '';
+  $: upcomingOut = !!upcoming && isOut(upcoming);
+  $: upcomingLabel = upcoming
+    ? [recordTypeLabel(upcoming.record_type, $lang), upcomingOut ? $t('upcoming.waiting') : upcomingDate(upcoming, $lang)].join(' • ')
+    : '';
+  $: highlights = [upcoming, likedLabel, latest].filter(Boolean).length;
+  $: sideBySideMin = SIDE_BY_SIDE_MIN + Math.max(highlights - HIGHLIGHTS_THAT_FIT, 0) * HIGHLIGHT_WIDTH;
   $: following = !!artist && $followedIds.has(artist.id);
 
   function artistMenu(e) {
@@ -197,10 +208,19 @@
   {/if}
 
   <div class="page-pad sections">
-    {#if top.length || latest || likedLabel}
-      <div class="lead" class:beside={top.length && leadWidth >= BESIDE_POPULAR_MIN} class:side-by-side={top.length && leadWidth >= SIDE_BY_SIDE_MIN} bind:clientWidth={leadWidth}>
-        {#if latest || likedLabel}
+    {#if top.length || highlights}
+      <div class="lead" class:beside={top.length && leadWidth >= BESIDE_POPULAR_MIN} class:side-by-side={top.length && leadWidth >= sideBySideMin} bind:clientWidth={leadWidth}>
+        {#if highlights}
           <div class="highlights">
+            {#if upcoming}
+              <ArtistHighlight
+                href={paths.upcoming(artist.id)}
+                label={$t(upcomingOut ? 'upcoming.out' : 'upcoming.soon')}
+                title={upcoming.title}
+                subtitle={upcomingLabel}
+                image={upcoming.cover_url}
+              />
+            {/if}
             {#if likedLabel}
               <ArtistHighlight
                 href={paths.artistLiked(artist.id)}

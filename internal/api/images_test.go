@@ -77,7 +77,10 @@ func TestSpotifyImageProxy(t *testing.T) {
 	if rec := get("/api/img/spotify/" + id); rec.Code != http.StatusOK || rec.Body.String() != "spotify-jpeg" || gotPath != "/image/"+id {
 		t.Fatalf("status %d, body %q, upstream %q", rec.Code, rec.Body.String(), gotPath)
 	}
-	for _, bad := range []string{"ab67616d0000b2738e05f88421fa634445ec5cfc", "ab6761610000e5eb8e05f88421fa634445ec5cf", "..%2f..%2fetc"} {
+	if rec := get("/api/img/spotify/ab67616d00001e028e05f88421fa634445ec5cfc"); rec.Code != http.StatusOK {
+		t.Errorf("album cover: status %d", rec.Code)
+	}
+	for _, bad := range []string{"ab67616d000099998e05f88421fa634445ec5cfc", "ab6761610000e5eb8e05f88421fa634445ec5cf", "..%2f..%2fetc"} {
 		if rec := get("/api/img/spotify/" + bad); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", bad, rec.Code)
 		}

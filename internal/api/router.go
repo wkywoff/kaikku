@@ -185,6 +185,7 @@ func NewRouter(s *Server) http.Handler {
 
 	mux.Handle("GET /api/discover/artists/{id}", s.authed(s.handleDiscoverArtist))
 	mux.Handle("GET /api/discover/artists/{id}/albums", s.authed(s.handleDiscoverArtistAlbums))
+	mux.Handle("GET /api/discover/artists/{id}/upcoming", s.authed(s.handleUpcoming))
 	mux.Handle("GET /api/discover/artists/{id}/related", s.authed(s.handleDiscoverRelated))
 	mux.Handle("GET /api/discover/artists/{id}/radio", s.authed(s.handleDiscoverRadio))
 	mux.Handle("GET /api/discover/artists/{id}/info", s.authed(s.handleArtistInfo))
