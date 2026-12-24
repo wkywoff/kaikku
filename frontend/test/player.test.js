@@ -1701,3 +1701,29 @@ test('a pause while the next song still buffers does not leave it silent', async
   const gain = FakeAudioContext.first.gainNodes[FakeAudio.instances.indexOf(next)].gain;
   assert.equal(gain.value, 1);
 });
+
+test('a late link of a removed song is not played under the title of the next one', async () => {
+  settings.set('crossfade', false);
+  let release;
+  held.set('lateX', new Promise((r) => (release = r)));
+  try {
+    await player.playQueue([{ id: 'lateA', title: 'A' }, { id: 'lateX', title: 'X' }, { id: 'lateY', title: 'Y' }], 0);
+    const el = elementWith('lateA');
+    el.duration = 200;
+    el.currentTime = 192;
+    el.dispatch('timeupdate');
+    await pass();
+    await player.removeFromQueue(1);
+    el.dispatch('timeupdate');
+    await pass(5);
+    assert.ok(elementWith('lateY'), 'the new next song is prepared');
+    release();
+    await pass(5);
+    assert.equal(elementWith('lateX'), undefined);
+    el.finish();
+    assert.equal(stateOf().queue[stateOf().index].title, 'Y');
+    assert.equal(elementWith('lateY').paused, false);
+  } finally {
+    held.delete('lateX');
+  }
+});

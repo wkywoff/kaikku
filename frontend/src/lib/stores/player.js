@@ -269,6 +269,7 @@ function createPlayerStore() {
 
     preloadedForIndex = nextIndex;
     preloadReady = false;
+    const own = transition;
     const nextTrack = s.queue[nextIndex];
     try {
       const source = await resolveSource(nextTrack);
@@ -276,7 +277,7 @@ function createPlayerStore() {
         nextTrack.source = { ...source, until: Date.now() + PREPARED_LINK_MS };
         return;
       }
-      if (preloadedForIndex !== nextIndex) return;
+      if (own !== transition) return;
       const { url, gainDb } = source;
       const inactive = inactiveSlot();
       slotGainDb[inactive] = gainDb || 0;
@@ -286,7 +287,7 @@ function createPlayerStore() {
       el.load();
       preloadReady = true;
     } catch (e) {
-      preloadedForIndex = null;
+      if (own === transition) preloadedForIndex = null;
       console.error('crossfade preload failed', e);
     }
   }
