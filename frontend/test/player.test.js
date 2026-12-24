@@ -1603,3 +1603,72 @@ test('a song that waited for hours does not start by itself, nor after the sleep
   await pass(5);
   assert.equal(stateOf().isPlaying, false);
 });
+
+async function crossfading(from, to) {
+  settings.set('crossfade', true);
+  settings.set('crossfadeSeconds', 4);
+  player.setVolume(1);
+  await player.playQueue([{ id: from, title: from }, { id: to, title: to }], 0);
+  const out = elementWith(from);
+  out.duration = 200;
+  out.currentTime = 193;
+  out.dispatch('timeupdate');
+  await pass(5);
+  out.currentTime = 197;
+  out.dispatch('timeupdate');
+  const incoming = elementWith(to);
+  assert.equal(incoming.paused, false, 'the fade has started');
+  return { out, incoming };
+}
+
+test('a pause during a crossfade stops both songs, and Play starts the fade over', async () => {
+  const { out, incoming } = await crossfading('fadeA1', 'fadeA2');
+  player.pause();
+  assert.equal(out.paused, true);
+  assert.equal(incoming.paused, true);
+  assert.equal(stateOf().index, 0);
+  const gain = FakeAudioContext.first.gainNodes[FakeAudio.instances.indexOf(out)].gain;
+  assert.equal(gain.value, 1, 'the paused song has its volume back');
+
+  player.toggle();
+  out.dispatch('timeupdate');
+  await pass(5);
+  out.dispatch('timeupdate');
+  assert.equal(elementWith('fadeA2').paused, false);
+});
+
+test('a seek back during a crossfade leaves only the current song', async () => {
+  const { out, incoming } = await crossfading('fadeB1', 'fadeB2');
+  player.seek(30);
+  assert.equal(incoming.paused, true);
+  assert.equal(out.paused, false);
+  assert.equal(out.currentTime, 30);
+});
+
+test('Previous during a crossfade starts the current song over, alone and at full volume', async () => {
+  const { out, incoming } = await crossfading('fadeD1', 'fadeD2');
+  await player.prev();
+  assert.equal(incoming.paused, true);
+  assert.equal(out.currentTime, 0);
+  assert.equal(FakeAudioContext.first.gainNodes[FakeAudio.instances.indexOf(out)].gain.value, 1);
+});
+
+test('moving to the end of a paused song does not start the next one', async () => {
+  const { out, incoming } = await crossfading('fadeE1', 'fadeE2');
+  player.pause();
+  out.currentTime = 193;
+  out.dispatch('timeupdate');
+  await pass(5);
+  out.currentTime = 198;
+  out.dispatch('timeupdate');
+  assert.equal(incoming.paused, true);
+});
+
+test('the volume set during a crossfade applies to the incoming song', async () => {
+  await crossfading('fadeC1', 'fadeC2');
+  const calls = FakeAudioContext.first.gainCalls;
+  calls.length = 0;
+  player.setVolume(0.25);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'linearRampToValueAtTime').map(([, value]) => value), [0.25]);
+  player.setVolume(1);
+});

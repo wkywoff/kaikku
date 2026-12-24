@@ -295,15 +295,14 @@ function createPlayerStore() {
     if (s.sleep?.endOfTrack) return;
     const nextIndex = followingIndex(s);
     if (nextIndex === null || preloadedForIndex !== nextIndex || !preloadReady) return;
-    if (fadeStarted) return;
+    if (fadeStarted || activeEl.paused) return;
 
     const fade = crossfadeSeconds();
     const remaining = activeEl.duration - activeEl.currentTime;
     if (fade === 0 || !Number.isFinite(remaining) || remaining > fade) return;
 
     fadeStarted = true;
-    const dur = Math.max(0.1, Math.min(fade, remaining));
-    const now = ctxTime();
+    fadeEndsAt = ctxTime() + Math.max(0.1, Math.min(fade, remaining));
     const activeGain = gains[activeSlot];
     const inactive = inactiveSlot();
     const inactiveGain = gains[inactive];
@@ -322,13 +321,18 @@ function createPlayerStore() {
       fadeStarted = false;
     });
 
-    activeGain.gain.cancelScheduledValues(now);
-    activeGain.gain.setValueAtTime(activeGain.gain.value, now);
-    activeGain.gain.linearRampToValueAtTime(0, now + dur);
+    ramp(activeSlot, 0, fadeEndsAt);
+    ramp(inactive, targetVolume, fadeEndsAt);
+  }
 
-    inactiveGain.gain.cancelScheduledValues(now);
-    inactiveGain.gain.setValueAtTime(inactiveGain.gain.value, now);
-    inactiveGain.gain.linearRampToValueAtTime(targetVolume, now + dur);
+  let fadeEndsAt = 0;
+
+  function ramp(slot, value, at) {
+    const param = gains[slot].gain;
+    const now = ctxTime();
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(value, at);
   }
 
   let gaplessTimer = null;
@@ -703,6 +707,7 @@ function createPlayerStore() {
 
   function pause() {
     stopLoading();
+    if (fadeStarted) cancelPendingCrossfade();
     if (elements[activeSlot]) elements[activeSlot].pause();
     endSleepFade();
   }
@@ -769,12 +774,12 @@ function createPlayerStore() {
     const s = get(state);
     const el = !restoredPending && inElement() ? elements[activeSlot] : null;
     if (el && el.currentTime > 3 && !(always && s.index > 0)) {
-      el.currentTime = 0;
+      seek(0);
       return;
     }
     if (s.index > 0) await goTo(s.index - 1);
     else if (s.repeat !== 'off' && s.queue.length > 1) await goTo(s.queue.length - 1);
-    else if (el) el.currentTime = 0;
+    else if (el) seek(0);
   }
 
   function canGoNext(s, autoplay = get(settings).autoplay) {
@@ -888,6 +893,7 @@ function createPlayerStore() {
     if (!currentEntry()) return;
     if (!restoredPending && inElement()) {
       cancelGaplessTimer();
+      if (fadeStarted) cancelPendingCrossfade();
       if (startAt > 0) startAt = time;
       else elements[activeSlot].currentTime = time;
     }
@@ -903,6 +909,7 @@ function createPlayerStore() {
   function setVolume(v) {
     const clamped = Math.min(1, Math.max(0, v));
     if (gains[activeSlot]) gains[activeSlot].gain.value = clamped * trackGain(activeSlot);
+    if (fadeStarted && fadeEndsAt > ctxTime()) ramp(inactiveSlot(), clamped * trackGain(inactiveSlot()), fadeEndsAt);
     saveVolume(clamped);
     state.update((s) => ({ ...s, volume: clamped }));
   }
