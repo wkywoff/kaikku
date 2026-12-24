@@ -1,6 +1,9 @@
 package deezer
 
-import "sync"
+import (
+	"cmp"
+	"sync"
+)
 
 const tracksParallel = 6
 
@@ -66,10 +69,5 @@ func (c *Client) GetTracks(ids []string) ([]*Track, error) {
 		}()
 	}
 	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return out, cmp.Or(errs...)
 }

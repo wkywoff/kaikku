@@ -520,6 +520,64 @@ func TestUploads_CoverAndDelete(t *testing.T) {
 	call(t, router, "GET", "/api/discover/albums/"+rel.album, fan, "", http.StatusNotFound)
 }
 
+func TestUploads_DeleteKeepsPlaysOfBorrowedSongs(t *testing.T) {
+	db, router, admin, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fan := invitedUser(t, router, admin, "fan-borrowed")
+	other := seedOwnRelease(t, db, "", false)
+	id, tracks := newDraft(t, db, router, admin, 1)
+	call(t, router, "PUT", "/api/uploads/releases/"+id, admin, `{"title":"Mixtape","artists":["1"],"record_type":"album","release_date":"2026-10-20",
+		"tracks":[{"id":"`+tracks[0]+`","title":"Own"},{"id":"12345"},{"id":"`+other.tracks[0]+`"}],"published":true}`, http.StatusOK)
+	for _, song := range []string{tracks[0], "12345", other.tracks[0]} {
+		call(t, router, "POST", "/api/me/plays", fan, `{"deezer_id":"`+song+`","context":{"kind":"album","id":"`+id+`"}}`, http.StatusOK)
+	}
+	if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+		SELECT user_id, '404', meta || '{"id":"404","title":"Gone from Deezer"}', context_kind, context_id FROM plays WHERE deezer_id = '12345'`); err != nil {
+		t.Fatal(err)
+	}
+	type play struct{ song, context, albumID, album, cover, title string }
+	plays := func() []play {
+		t.Helper()
+		rows, err := db.Query(`SELECT deezer_id, context_kind || ':' || context_id, meta->>'album_id', meta->>'album', meta->>'cover_url', meta->>'title'
+			FROM plays ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []play
+		for rows.Next() {
+			var p play
+			if err := rows.Scan(&p.song, &p.context, &p.albumID, &p.album, &p.cover, &p.title); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	for _, p := range plays() {
+		if p.context != "album:"+id || p.album != "Mixtape" {
+			t.Fatalf("control: recorded as %+v", p)
+		}
+	}
+
+	call(t, router, "DELETE", "/api/uploads/releases/"+id, admin, "", http.StatusNoContent)
+	want := []play{
+		{"12345", "album:9", "9", "Test Album", "http://example.com/cover.jpg", "Test Song"},
+		{other.tracks[0], "album:" + other.album, other.album, "Own EP", "/media/covers/custom/00112233445566778899aabbccddeeff.jpg", "First"},
+		{"404", "album:", "", "", "", "Gone from Deezer"},
+	}
+	if got := plays(); !slices.Equal(got, want) {
+		t.Errorf("plays after the delete:\n%+v\nwant\n%+v", got, want)
+	}
+	var recent struct {
+		Items []struct{ Album *struct{ ID, Title string } }
+	}
+	json.Unmarshal(call(t, router, "GET", "/api/me/recent", fan, "", http.StatusOK), &recent)
+	if len(recent.Items) != 2 || recent.Items[0].Album.Title != "Own EP" || recent.Items[1].Album.Title != "Test Album" {
+		t.Errorf("recently played = %+v", recent.Items)
+	}
+}
+
 func TestUploads_DeleteCover(t *testing.T) {
 	db, router, admin, srv := newTestServer(t)
 	srv.StorageDir = t.TempDir()

@@ -621,7 +621,42 @@ func (s *Server) handleDeleteRelease(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) playedBorrowedSongs(albumID, libraryID string) ([]deezer.Track, error) {
+	ids, err := idsIn(s.DB,
+		`SELECT DISTINCT deezer_id FROM plays p
+		  WHERE context_kind = 'album' AND context_id = $1
+		    AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = $2 AND t.deezer_id = p.deezer_id)`, albumID, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	own, err := s.localTracks(viewer{adminMode: true}, slices.DeleteFunc(slices.Clone(ids), validDeezerID))
+	if err != nil {
+		return nil, err
+	}
+	songs := append([]deezer.Track{}, own...)
+	found, err := s.Deezer.GetTracks(slices.DeleteFunc(ids, isLocalID))
+	if err != nil {
+		log.Printf("delete %s: albums of the borrowed songs: %v", albumID, err)
+	}
+	for _, t := range found {
+		if t != nil {
+			songs = append(songs, *t)
+		}
+	}
+	return songs, nil
+}
+
 func (s *Server) deleteOwn(albumID, libraryID, trackID string) ([]string, error) {
+	borrowed := []byte("[]")
+	if trackID == "" {
+		songs, err := s.playedBorrowedSongs(albumID, libraryID)
+		if err != nil {
+			return nil, err
+		}
+		if borrowed, err = json.Marshal(songs); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return nil, err
@@ -661,9 +696,18 @@ func (s *Server) deleteOwn(albumID, libraryID, trackID string) ([]string, error)
 		return nil, err
 	}
 	if trackID == "" {
+		if _, err := tx.Exec(
+			`UPDATE plays p
+			    SET context_id = b.album_id,
+			        meta = p.meta || jsonb_build_object('album_id', b.album_id, 'album', b.album, 'cover_url', b.cover_url)
+			   FROM jsonb_to_recordset($2::jsonb) AS b(id text, album_id text, album text, cover_url text)
+			  WHERE p.context_kind = 'album' AND p.context_id = $1 AND p.deezer_id = b.id`, albumID, borrowed); err != nil {
+			return nil, fmt.Errorf("plays of borrowed songs: %w", err)
+		}
 		for _, q := range []string{
 			`DELETE FROM saved_albums WHERE deezer_id = $1`,
-			`DELETE FROM plays WHERE context_kind = 'album' AND context_id = $1`,
+			`UPDATE plays SET context_id = '', meta = meta || '{"album_id": "", "album": "", "cover_url": ""}'
+			  WHERE context_kind = 'album' AND context_id = $1`,
 			`DELETE FROM albums WHERE deezer_id = $1`,
 		} {
 			if _, err := tx.Exec(q, albumID); err != nil {
