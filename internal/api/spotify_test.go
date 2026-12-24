@@ -66,6 +66,8 @@ type fakeSpotify struct {
 	announced      string
 	announcedSongs string
 	noSoonAlbum    bool
+	soonUPC        string
+	upcLookups     atomic.Int32
 	down           atomic.Bool
 	failing        atomic.Bool
 	beforeNotFound func()
@@ -135,6 +137,14 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 	mux.HandleFunc("/web-player.abcdef12.js", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `"queryArtistOverview","query","%s";"searchTracks","query","%s";"searchArtists","query","%s";"searchAlbums","query","%s";"getAlbum","query","%s";"queryTrackCreditsGroupedModal","query","%s";"albumPreRelease","query","%s"`,
 			strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64), strings.Repeat("f", 64), strings.Repeat("0", 64))
+	})
+	mux.HandleFunc("/metadata/4/album/", func(w http.ResponseWriter, r *http.Request) {
+		f.upcLookups.Add(1)
+		if f.soonUPC == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintf(w, `{"external_id":[{"type":"upc","id":%q}]}`, f.soonUPC)
 	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
@@ -297,7 +307,7 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 }
 
 func (f *fakeSpotify) client() *spotify.Client {
-	return spotify.NewWithBaseURLs(f.url, f.url+"/query", f.url+"/metadata/4/track/", 0)
+	return spotify.NewWithBaseURLs(f.url, f.url+"/query", f.url+"/metadata/4/", 0)
 }
 
 type spotifyFixture struct {
@@ -308,15 +318,16 @@ type spotifyFixture struct {
 	sp             *fakeSpotify
 	deezerSearches atomic.Int32
 	soonAlbums     string
+	soonByUPC      bool
 }
 
 func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 	t.Helper()
 	f := &spotifyFixture{}
 	db, router, token, srv := newTestServer(t)
-	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits`)
+	db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits, discography_extras`)
 	t.Cleanup(func() {
-		db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits`)
+		db.Exec(`TRUNCATE spotify_artists, spotify_deezer, spotify_tracks, spotify_albums, spotify_credits, discography_extras`)
 	})
 	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -410,6 +421,12 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 			}
 		case "/artist/100":
 			w.Write([]byte(`{"id":100,"name":"Soon Band"}`))
+		case "/album/upc:5099999999999", "/album/130":
+			if !f.soonByUPC {
+				w.Write([]byte(`{"error":{"type":"DataException","message":"no data","code":800}}`))
+				return
+			}
+			w.Write([]byte(`{"id":130,"title":"Big Album","upc":"5099999999999","release_date":"2026-12-25","record_type":"album","artist":{"id":100,"name":"Soon Band"}}`))
 		case "/artist/100/top":
 			w.Write([]byte(`{"data":[{"id":101,"title":"First Single","duration":150,"album":{"id":110,"title":"First Single"},"artist":{"id":100,"name":"Soon Band"}},
 				{"id":102,"title":"Old Song","duration":90,"artist":{"id":100,"name":"Soon Band"}}]}`))

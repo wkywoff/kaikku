@@ -16,6 +16,8 @@ import (
 const (
 	upcomingWaitForDeezer = 30 * 24 * time.Hour
 	upcomingDateSlack     = 7 * 24 * time.Hour
+	upcomingLookEvery     = 10 * time.Minute
+	upcomingLookTime      = 10 * time.Second
 )
 
 func (s *Server) nextUpcoming(ctx context.Context, known, announced *spotify.Upcoming) *spotify.Upcoming {
@@ -25,6 +27,14 @@ func (s *Server) nextUpcoming(ctx context.Context, known, announced *spotify.Upc
 		}
 		return nil
 	}
+	next := s.announcementDetails(ctx, known, announced)
+	if known != nil && known.ID == next.ID {
+		next.UPC, next.DeezerID = known.UPC, known.DeezerID
+	}
+	return next
+}
+
+func (s *Server) announcementDetails(ctx context.Context, known, announced *spotify.Upcoming) *spotify.Upcoming {
 	full, err := s.Spotify.Upcoming(ctx, announced.ID)
 	if err == nil {
 		s.addReleaseLines(ctx, full, known)
@@ -75,15 +85,79 @@ func sameTitleAs(title string) func(string) bool {
 	}
 }
 
-func releasedOnDeezer(u *spotify.Upcoming, albums []deezer.Album) *deezer.Album {
+func releasedOnDeezer(u *spotify.Upcoming, albums []deezer.Album) string {
+	if u.DeezerID != "" {
+		return u.DeezerID
+	}
 	same := sameTitleAs(u.Title)
-	for i, a := range albums {
+	for _, a := range albums {
 		date, err := time.Parse(time.DateOnly, a.ReleaseDate)
 		if err == nil && date.Sub(u.ReleaseAt).Abs() <= upcomingDateSlack && same(a.Title) {
-			return &albums[i]
+			return a.ID
 		}
 	}
-	return nil
+	return ""
+}
+
+func (s *Server) lookOnDeezerSoon(artistID string, u *spotify.Upcoming) {
+	if s.mayLookOnDeezer(artistID, u) {
+		s.inBackground(func() { s.lookOnDeezer(context.Background(), artistID, u) })
+	}
+}
+
+func (s *Server) mayLookOnDeezer(artistID string, u *spotify.Upcoming) bool {
+	now := time.Now()
+	if u.AlbumID == "" || now.Before(u.ReleaseAt) {
+		return false
+	}
+	if last, ok := s.upcomingLooks.Load(artistID); ok && now.Sub(last.(time.Time)) < upcomingLookEvery {
+		return false
+	}
+	s.upcomingLooks.Store(artistID, now)
+	return true
+}
+
+func (s *Server) lookOnDeezer(ctx context.Context, artistID string, u *spotify.Upcoming) string {
+	ctx, cancel := context.WithTimeout(ctx, upcomingLookTime)
+	defer cancel()
+	upc, deezerID, err := s.findByUPC(ctx, u)
+	if err != nil {
+		log.Printf("upcoming of %s: look on Deezer: %v", artistID, err)
+	}
+	if upc == "" {
+		return ""
+	}
+	if _, err := s.DB.Exec(
+		`UPDATE spotify_artists SET upcoming = upcoming || jsonb_build_object('upc', $3::text, 'deezer_id', $4::text)
+		  WHERE deezer_id = $1 AND upcoming->>'id' = $2`, artistID, u.ID, upc, deezerID); err != nil {
+		log.Printf("upcoming of %s: save: %v", artistID, err)
+	}
+	return deezerID
+}
+
+func (s *Server) findByUPC(ctx context.Context, u *spotify.Upcoming) (upc, deezerID string, err error) {
+	upc = u.UPC
+	if upc == "" {
+		upc, err = s.Spotify.UPC(ctx, u.AlbumID)
+		if errors.Is(err, spotify.ErrNotFound) {
+			return "", "", nil
+		}
+		if err != nil || upc == "" {
+			return "", "", err
+		}
+	}
+	album, err := s.Deezer.GetAlbum("upc:" + upc)
+	if goneFromDeezer(err) {
+		return upc, "", nil
+	}
+	if err != nil {
+		return upc, "", err
+	}
+	if !validDeezerID(album.ID) {
+		return upc, "", nil
+	}
+	s.noteReleaseOutsideDiscography(album)
+	return upc, album.ID, nil
 }
 
 type upcomingCard struct {
@@ -129,8 +203,12 @@ func (s *Server) handleUpcoming(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	albums = s.creditedDiscography(id, cloneAlbums(albums))
-	if out := releasedOnDeezer(u, albums); out != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"album_id": out.ID})
+	albumID := releasedOnDeezer(u, albums)
+	if albumID == "" && s.mayLookOnDeezer(id, u) {
+		albumID = s.lookOnDeezer(spotify.Interactive(r.Context()), id, u)
+	}
+	if albumID != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"album_id": albumID})
 		return
 	}
 	s.overlayFor([]*deezer.Artist{&artist}, nil, nil)

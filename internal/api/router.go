@@ -40,6 +40,7 @@ type Server struct {
 
 	Spotify        *spotify.Client
 	spotifyLoading sync.Map
+	upcomingLooks  sync.Map
 
 	FrontendIndex    string
 	UploadQuotaBytes uint64

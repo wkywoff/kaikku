@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -23,7 +24,15 @@ func gid(id string) string {
 }
 
 func (c *Client) ISRC(ctx context.Context, trackID string) (string, error) {
-	if !ValidID(trackID) {
+	return c.externalID(ctx, "track", trackID, "isrc", isrcPattern)
+}
+
+func (c *Client) UPC(ctx context.Context, albumID string) (string, error) {
+	return c.externalID(ctx, "album", albumID, "upc", upcPattern)
+}
+
+func (c *Client) externalID(ctx context.Context, kind, id, wanted string, valid *regexp.Regexp) (string, error) {
+	if !ValidID(id) {
 		return "", ErrNotFound
 	}
 	for attempt := 0; ; attempt++ {
@@ -31,7 +40,7 @@ func (c *Client) ISRC(ctx context.Context, trackID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		req, err := http.NewRequest(http.MethodGet, c.metadata+gid(trackID)+"?market=from_token", nil)
+		req, err := http.NewRequest(http.MethodGet, c.metadata+kind+"/"+gid(id)+"?market=from_token", nil)
 		if err != nil {
 			return "", err
 		}
@@ -61,8 +70,8 @@ func (c *Client) ISRC(ctx context.Context, trackID string) (string, error) {
 			return "", err
 		}
 		for _, x := range meta.ExternalID {
-			if isrc := strings.ToUpper(x.ID); x.Type == "isrc" && isrcPattern.MatchString(isrc) {
-				return isrc, nil
+			if code := strings.ToUpper(x.ID); x.Type == wanted && valid.MatchString(code) {
+				return code, nil
 			}
 		}
 		return "", nil

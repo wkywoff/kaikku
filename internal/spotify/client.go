@@ -15,7 +15,7 @@ import (
 const (
 	siteRoot     = "https://open.spotify.com"
 	queryURL     = "https://api-partner.spotify.com/pathfinder/v2/query"
-	metadataURL  = "https://spclient.wg.spotify.com/metadata/4/track/"
+	metadataURL  = "https://spclient.wg.spotify.com/metadata/4/"
 	browserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 	plainAgent   = "curl/8.5.0"
 	requestGap   = time.Second

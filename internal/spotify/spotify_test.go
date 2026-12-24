@@ -131,6 +131,9 @@ func newFake(t *testing.T) *fakeSpotify {
 		}
 		w.Write([]byte(f.reply(req.OperationName, req.Variables)))
 	})
+	mux.HandleFunc("/metadata/4/album/4a92a47b13cf44e4a164c903a98e0817", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"name":"SAME AS ME","external_id":[{"type":"upc","id":"708208765638"}]}`))
+	})
 	mux.HandleFunc("/metadata/4/track/", func(w http.ResponseWriter, r *http.Request) {
 		f.metadata.Add(1)
 		if f.expired.Load() > 0 {
@@ -232,7 +235,7 @@ func newFake(t *testing.T) *fakeSpotify {
 }
 
 func (f *fakeSpotify) client() *Client {
-	return NewWithBaseURLs(f.srv.URL, f.srv.URL+"/query", f.srv.URL+"/metadata/4/track/", 0)
+	return NewWithBaseURLs(f.srv.URL, f.srv.URL+"/query", f.srv.URL+"/metadata/4/", 0)
 }
 
 func TestArtist_FromWebPlayerQuery(t *testing.T) {
@@ -637,6 +640,18 @@ func TestDayOfLocalMidnight(t *testing.T) {
 		}
 		if got := dayOfLocalMidnight(at, c.zone); got != c.want {
 			t.Errorf("%s in %q = %q, want %q", c.at, c.zone, got, c.want)
+		}
+	}
+}
+
+func TestUPC(t *testing.T) {
+	c := newFake(t).client()
+	if upc, err := c.UPC(context.Background(), "2gIrM8TCFoW03qJZUSCYC3"); err != nil || upc != "708208765638" {
+		t.Errorf("UPC = %q, %v", upc, err)
+	}
+	for _, id := range []string{"0000000000000000000000", "bad"} {
+		if _, err := c.UPC(context.Background(), id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", id, err)
 		}
 	}
 }

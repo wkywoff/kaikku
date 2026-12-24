@@ -110,8 +110,10 @@ on Deezer by title and length and play; the rest are gray. An album that comes
 out at midnight local time shows only its date, one that comes out everywhere
 at once shows the time too. The lines under the track list give the official
 date, as on any release. The announcement gives way to a Deezer release with
-the same title dated within a week of it; if Deezer doesn't have one, it stays
-for 30 days after the release.
+the same title dated within a week of it, or to the one with the UPC Spotify
+shows after the release, asked for at most every 10 minutes when someone opens
+the page: Deezer may have the album before it lists it for the artist; if
+Deezer doesn't have one, it stays for 30 days after the release.
 
 Album pages show how many times each song was played on Spotify, the album's
 © and ℗ lines, and Spotify's label name instead of Deezer's, which is often

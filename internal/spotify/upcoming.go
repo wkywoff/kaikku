@@ -17,6 +17,8 @@ type Upcoming struct {
 	LocalDay  string          `json:"local_day,omitempty"`
 	Day       string          `json:"day,omitempty"`
 	AlbumID   string          `json:"album_id,omitempty"`
+	UPC       string          `json:"upc,omitempty"`
+	DeezerID  string          `json:"deezer_id,omitempty"`
 	Label     string          `json:"label,omitempty"`
 	Copyright []string        `json:"copyright_lines,omitempty"`
 	Tracks    []UpcomingTrack `json:"tracks,omitempty"`

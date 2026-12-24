@@ -100,6 +100,9 @@ func TestUpcoming_CardAndPreview(t *testing.T) {
 		t.Errorf("artists of a song not out yet = %s", got)
 	}
 
+	if n := f.sp.upcLookups.Load(); n != 0 {
+		t.Errorf("%d UPC lookups before the release", n)
+	}
 	call(t, f.router, "GET", "/api/discover/artists/50/upcoming", f.token, "", http.StatusNotFound)
 	call(t, f.router, "GET", "/api/discover/artists/bad/upcoming", f.token, "", http.StatusBadRequest)
 }
@@ -169,5 +172,45 @@ func TestUpcoming_LabelWhenTheAlbumQueryFails(t *testing.T) {
 	f.refreshSoon(t)
 	if c := f.card(t); c == nil || c.Label != "" || !slices.Equal(c.Copyright, []string{"© 2027 Label"}) {
 		t.Errorf("without the album, the announcement's own line is enough: %+v", c)
+	}
+}
+
+func TestUpcoming_FoundByUPCBeforeTheArtistListHasIt(t *testing.T) {
+	f := newUpcomingServer(t, time.Now().Add(-time.Hour))
+	later := func() { f.srv.upcomingLooks.Delete("100") }
+	look := func(what string, wantLookups int32) {
+		t.Helper()
+		if f.card(t) == nil {
+			t.Errorf("%s: the card is gone", what)
+		}
+		if n := f.sp.upcLookups.Load(); n != wantLookups {
+			t.Errorf("%s: %d UPC lookups, want %d", what, n, wantLookups)
+		}
+	}
+	look("Spotify keeps the UPC closed", 1)
+	look("opened again at once", 1)
+	f.sp.soonUPC = "5099999999999"
+	later()
+	look("Deezer doesn't have it", 2)
+
+	f.soonByUPC = true
+	if p := f.preview(t); p.AlbumID != "" {
+		t.Errorf("asked Deezer again within 10 minutes: %+v", p)
+	}
+	later()
+	if p := f.preview(t); p.AlbumID != "130" {
+		t.Errorf("preview = %+v, want the album on Deezer", p)
+	}
+	if n := f.sp.upcLookups.Load(); n != 2 {
+		t.Errorf("%d UPC lookups: the UPC known before was asked for again", n)
+	}
+	f.refreshSoon(t)
+	var page struct {
+		Upcoming *upcomingCard
+		Albums   []deezer.Album
+	}
+	json.Unmarshal(call(t, f.router, "GET", "/api/discover/artists/100", f.token, "", http.StatusOK), &page)
+	if page.Upcoming != nil || !slices.ContainsFunc(page.Albums, func(a deezer.Album) bool { return a.ID == "130" }) {
+		t.Errorf("card %+v, albums %+v; want the album in the discography instead of the card", page.Upcoming, page.Albums)
 	}
 }

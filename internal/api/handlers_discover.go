@@ -183,8 +183,12 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	withTopPlays(top, spotifyTop)
 	s.playsFromAlbums(top, func(t deezer.Track) bool { return t.Plays == 0 })
 	upcoming := s.announcedBy(id)
-	if upcoming != nil && releasedOnDeezer(upcoming, albums) != nil {
-		upcoming = nil
+	if upcoming != nil {
+		if releasedOnDeezer(upcoming, albums) != "" {
+			upcoming = nil
+		} else {
+			s.lookOnDeezerSoon(id, upcoming)
+		}
 	}
 	s.overlayFor([]*deezer.Artist{&artist}, albumPtrs(albums), nil)
 	s.addListeners([]*deezer.Artist{&artist})
