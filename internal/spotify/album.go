@@ -16,6 +16,7 @@ type Album struct {
 	ID        string
 	Name      string
 	Label     string
+	Day       string
 	Copyright []string
 	Tracks    []AlbumTrack
 }
@@ -49,9 +50,13 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 		var r struct {
 			Data struct {
 				AlbumUnion struct {
-					Typename  string `json:"__typename"`
-					Name      string `json:"name"`
-					Label     string `json:"label"`
+					Typename string `json:"__typename"`
+					Name     string `json:"name"`
+					Label    string `json:"label"`
+					Date     struct {
+						ISOString string `json:"isoString"`
+						Precision string `json:"precision"`
+					} `json:"date"`
 					Copyright struct {
 						Items []struct {
 							Text string `json:"text"`
@@ -89,6 +94,9 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 		}
 		if page == 0 {
 			a.Name, a.Label = u.Name, strings.TrimSpace(u.Label)
+			if u.Date.Precision == "DAY" {
+				a.Day, _, _ = strings.Cut(u.Date.ISOString, "T")
+			}
 			for _, line := range u.Copyright.Items {
 				if text := copyrightLine(line.Type, line.Text); text != "" {
 					a.Copyright = append(a.Copyright, text)

@@ -109,6 +109,13 @@ export function isOut(release, now = new Date()) {
   return upcomingMoment(release) <= now;
 }
 
+export function upcomingDay(release) {
+  if (release.day) return release.day;
+  const d = upcomingMoment(release);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function upcomingDate(release, lang = 'ru', now = new Date()) {
   const d = upcomingMoment(release);
   const thisYear = d.getFullYear() === now.getFullYear();

@@ -103,14 +103,15 @@ its album); the list shows it once: same ISRC, or same title and length (±3 s).
 
 An album announced on Spotify shows on the artist page before Deezer has it
 ("Coming soon", in place of the latest release), with a preview page at
-`/artist/<id>/upcoming`: cover, date and track list. The announcement arrives
-with the artist's daily numbers and its songs take one more query
-(`spotify_artists.upcoming`). Songs already out as singles are found on Deezer
-by title and length and play; the rest are gray. An album that comes out at
-midnight local time shows only its date, one that comes out everywhere at once
-shows the time too. The announcement gives way to a Deezer release with the
-same title dated within a week of it; if Deezer doesn't have one, it stays for
-30 days after the release.
+`/artist/<id>/upcoming`: cover, date, track list and label. The announcement
+arrives with the artist's daily numbers and its songs and label take two more
+queries (`spotify_artists.upcoming`). Songs already out as singles are found
+on Deezer by title and length and play; the rest are gray. An album that comes
+out at midnight local time shows only its date, one that comes out everywhere
+at once shows the time too. The lines under the track list give the official
+date, as on any release. The announcement gives way to a Deezer release with
+the same title dated within a week of it; if Deezer doesn't have one, it stays
+for 30 days after the release.
 
 Album pages show how many times each song was played on Spotify, the album's
 © and ℗ lines, and Spotify's label name instead of Deezer's, which is often

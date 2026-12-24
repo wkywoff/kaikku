@@ -15,7 +15,10 @@ type Upcoming struct {
 	CoverURL  string          `json:"cover,omitempty"`
 	ReleaseAt time.Time       `json:"release_at"`
 	LocalDay  string          `json:"local_day,omitempty"`
-	Copyright string          `json:"copyright,omitempty"`
+	Day       string          `json:"day,omitempty"`
+	AlbumID   string          `json:"album_id,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	Copyright []string        `json:"copyright_lines,omitempty"`
 	Tracks    []UpcomingTrack `json:"tracks,omitempty"`
 }
 
@@ -45,6 +48,7 @@ type announcement struct {
 	} `json:"releaseDate"`
 	Timezone string `json:"timezone"`
 	Content  struct {
+		URI       string `json:"uri"`
 		Name      string `json:"name"`
 		Type      string `json:"type"`
 		Copyright string `json:"copyright"`
@@ -83,7 +87,10 @@ func (a *announcement) upcoming() *Upcoming {
 	}
 	u := &Upcoming{
 		ID: id, Title: a.Content.Name, Type: recordTypes[a.Content.Type], CoverURL: a.cover(),
-		ReleaseAt: releaseAt, LocalDay: dayOfLocalMidnight(releaseAt, a.Timezone), Copyright: strings.TrimSpace(a.Content.Copyright),
+		ReleaseAt: releaseAt, LocalDay: dayOfLocalMidnight(releaseAt, a.Timezone), AlbumID: idOf("album", a.Content.URI),
+	}
+	if line := strings.TrimSpace(a.Content.Copyright); line != "" {
+		u.Copyright = []string{line}
 	}
 	if u.Type == "" {
 		u.Type = "album"

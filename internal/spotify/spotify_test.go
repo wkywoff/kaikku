@@ -174,7 +174,7 @@ func newFake(t *testing.T) *fakeSpotify {
 			return `{"data":{"artistUnion":{"__typename":"NotFound"}}}`
 		case op == opUpcoming && vars["uri"] == "spotify:prerelease:"+sameAsMe:
 			return fmt.Sprintf(`{"data":{"lookup":[{"data":{"__typename":"PreRelease","uri":"spotify:prerelease:%s","releaseDate":{"isoString":"2026-12-24T21:00:00Z"},"timezone":"Asia/Hong_Kong",
-				"preReleaseContent":{"name":"SAME AS ME","type":"ALBUM","copyright":"© ℗ 2026 AGONY",
+				"preReleaseContent":{"uri":"spotify:album:2gIrM8TCFoW03qJZUSCYC3","name":"SAME AS ME","type":"ALBUM","copyright":"© ℗ 2026 AGONY",
 					"coverArt":{"sources":[{"url":"https://evil.example/image/ab67616d00001e02fa54f144aaaa31359fca2e1e"},{"url":"https://i.scdn.co/image/ab67616d00001e02fa54f144aaaa31359fca2e1e"}]},
 					"tracks":{"items":[
 						{"name":"SLEDS","duration":{"totalMilliseconds":165210},"contentRating":{"label":"EXPLICIT"},"artists":{"items":[
@@ -216,7 +216,7 @@ func newFake(t *testing.T) *fakeSpotify {
 			for i := 1; i <= 50; i++ {
 				items = append(items, fmt.Sprintf(`{"track":{"uri":"spotify:track:4iXXkaKSvO0A6gu9pC5I2O","name":"Song %d","playcount":"%d","discNumber":1,"trackNumber":%d,"duration":{"totalMilliseconds":345000}}}`, i, 1000+i, i))
 			}
-			return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY","label":" AGONY ",
+			return `{"data":{"albumUnion":{"__typename":"Album","name":"KILL YOUR FAMILY","label":" AGONY ","date":{"isoString":"2021-10-29T00:00:00Z","precision":"DAY"},
 				"copyright":{"items":[{"text":"2021 AGONY","type":"C"},{"text":"℗ 2021 AGONY","type":"P"}]},
 				"tracksV2":{"totalCount":51,"items":[` + strings.Join(items, ",") + `]}}}}`
 		case op == opAlbum:
@@ -391,7 +391,7 @@ func TestAlbum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Name != "KILL YOUR FAMILY" || a.Label != "AGONY" || !slices.Equal(a.Copyright, []string{"© 2021 AGONY", "℗ 2021 AGONY"}) || len(a.Tracks) != 51 {
+	if a.Name != "KILL YOUR FAMILY" || a.Label != "AGONY" || a.Day != "2021-10-29" || !slices.Equal(a.Copyright, []string{"© 2021 AGONY", "℗ 2021 AGONY"}) || len(a.Tracks) != 51 {
 		t.Fatalf("album = %+v (%d tracks)", a.Copyright, len(a.Tracks))
 	}
 	if first, last := a.Tracks[0], a.Tracks[50]; first.Plays != 1001 || first.Number != 1 || first.Duration != 345000 || last.Number != 51 || last.Plays != 7 {
@@ -601,7 +601,7 @@ func TestUpcoming(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.CoverURL != "https://i.scdn.co/image/ab67616d0000b273fa54f144aaaa31359fca2e1e" || u.Copyright != "© ℗ 2026 AGONY" || !u.ReleaseAt.Equal(out) || u.LocalDay != "" {
+	if u.CoverURL != "https://i.scdn.co/image/ab67616d0000b273fa54f144aaaa31359fca2e1e" || !slices.Equal(u.Copyright, []string{"© ℗ 2026 AGONY"}) || u.AlbumID != "2gIrM8TCFoW03qJZUSCYC3" || !u.ReleaseAt.Equal(out) || u.LocalDay != "" {
 		t.Errorf("album = %+v", u)
 	}
 	want := []UpcomingTrack{

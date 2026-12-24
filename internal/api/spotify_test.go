@@ -36,6 +36,7 @@ const (
 	spFour     = "9FourSongsFourSongsFou"
 	spSoon     = "1SoonSoonSoonSoonSoon1"
 	spSoonPre  = "2PrePrePrePrePrePreP22"
+	spSoonAlb  = "3SoonAlbumSoonAlbumSo3"
 )
 
 type fakeSpotifyArtist struct {
@@ -64,6 +65,7 @@ type fakeSpotify struct {
 	metadata       atomic.Int32
 	announced      string
 	announcedSongs string
+	noSoonAlbum    bool
 	down           atomic.Bool
 	failing        atomic.Bool
 	beforeNotFound func()
@@ -207,6 +209,13 @@ func newFakeSpotify(t *testing.T) *fakeSpotify {
 			case "spotify:album:9FixedFixedFixedFixed9":
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Fixed","tracksV2":{"totalCount":1,"items":[
 					{"track":{"uri":"spotify:track:9","name":"Right Song","playcount":"77","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":150000}}}]}}}}`))
+			case "spotify:album:" + spSoonAlb:
+				if f.noSoonAlbum {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Big Album","label":"Big Label","date":{"isoString":"2027-01-22T00:00:00Z","precision":"DAY"},"copyright":{"items":[{"text":"2027 Label","type":"C"},{"text":"2027 Studio","type":"P"}]},
+					"tracksV2":{"totalCount":0,"items":[]}}}}`))
 			case "spotify:album:" + spAlbum2:
 				w.Write([]byte(`{"data":{"albumUnion":{"__typename":"Album","name":"Second Album","tracksV2":{"totalCount":1,"items":[
 					{"track":{"uri":"spotify:track:4OnlyOnlyOnlyOnlyOnly4","name":"Only","playcount":"42","discNumber":1,"trackNumber":1,"duration":{"totalMilliseconds":120000}}}]}}}}`))

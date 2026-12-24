@@ -4,6 +4,7 @@ import { messages } from '../src/lib/i18n.js';
 import {
   isOut,
   upcomingDate,
+  upcomingDay,
   albumArtists,
   plural,
   tracksCount,
@@ -57,12 +58,18 @@ test('announced release: one moment for everyone shows its time, local midnight 
   const evening = { release_at: new Date(2026, 11, 24, 23, 0).toISOString() };
   assert.equal(upcomingDate(evening, 'ru', now), '24 декабря, 23:00');
   assert.equal(upcomingDate(evening, 'en', now).replace(/\s/g, ' '), 'December 24, 11:00 PM');
+  assert.equal(upcomingDay(evening), '2026-12-24');
   assert.equal(isOut(evening, now), false);
   assert.equal(isOut(evening, new Date(2026, 11, 24, 23, 0)), true);
+
+  const moscowMidnight = { ...evening, day: '2026-12-25' };
+  assert.equal(upcomingDay(moscowMidnight), '2026-12-25');
+  assert.equal(upcomingDate(moscowMidnight, 'ru', now), '24 декабря, 23:00');
 
   const midnight = { release_at: '2027-01-21T16:00:00Z', local_day: '2027-01-22' };
   assert.equal(upcomingDate(midnight, 'en', now), 'January 22, 2027');
   assert.match(upcomingDate(midnight, 'ru', now), /^22 января 2027/);
+  assert.equal(upcomingDay(midnight), '2027-01-22');
   assert.equal(isOut(midnight, new Date(2027, 0, 21, 23, 59)), false);
   assert.equal(isOut(midnight, new Date(2027, 0, 22)), true);
 });

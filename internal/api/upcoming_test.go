@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,8 @@ const soonCover = "https://i.scdn.co/image/ab67616d0000b273fa54f144aaaa31359fca2
 
 func (f *spotifyFixture) announce(releaseAt time.Time) {
 	f.sp.announced = fmt.Sprintf(`{"__typename":"PreRelease","uri":"spotify:prerelease:%s","releaseDate":{"isoString":%q},
-		"preReleaseContent":{"name":"Big Album","type":"ALBUM","coverArt":{"sources":[{"url":%q}]}}}`,
-		spSoonPre, releaseAt.UTC().Format(time.RFC3339), soonCover)
+		"preReleaseContent":{"uri":"spotify:album:%s","name":"Big Album","type":"ALBUM","coverArt":{"sources":[{"url":%q}]}}}`,
+		spSoonPre, releaseAt.UTC().Format(time.RFC3339), spSoonAlb, soonCover)
 	song := func(name string, ms int, artists ...string) string {
 		var by []string
 		for _, id := range artists {
@@ -78,7 +79,7 @@ func TestUpcoming_CardAndPreview(t *testing.T) {
 	}
 
 	p := f.preview(t)
-	if p.Upcoming == nil || p.Upcoming.Copyright != "© 2027 Label" || p.Artist.Name != "Soon Band" || len(p.Tracks) != 5 {
+	if p.Upcoming == nil || p.Upcoming.Label != "Big Label" || p.Upcoming.Day != "2027-01-22" || !slices.Equal(p.Upcoming.Copyright, []string{"© 2027 Label", "℗ 2027 Studio"}) || p.Artist.Name != "Soon Band" || len(p.Tracks) != 5 {
 		t.Fatalf("preview = %+v", p)
 	}
 	var ids, places []string
@@ -153,5 +154,20 @@ func TestUpcoming_KeepsTheTracklistWhenItsQueryFails(t *testing.T) {
 	f.refreshSoon(t)
 	if p := f.preview(t); len(p.Tracks) != 5 || time.Until(p.Upcoming.ReleaseAt) < 71*time.Hour {
 		t.Errorf("preview = %+v", p)
+	}
+}
+
+func TestUpcoming_LabelWhenTheAlbumQueryFails(t *testing.T) {
+	releaseAt := time.Now().Add(48 * time.Hour)
+	f := newUpcomingServer(t, releaseAt)
+	f.sp.noSoonAlbum = true
+	f.refreshSoon(t)
+	if c := f.card(t); c == nil || c.Label != "Big Label" || c.Day != "2027-01-22" || len(c.Copyright) != 2 {
+		t.Errorf("a failed query dropped the label known before: %+v", c)
+	}
+	f.db.Exec(`UPDATE spotify_artists SET upcoming = NULL WHERE deezer_id = '100'`)
+	f.refreshSoon(t)
+	if c := f.card(t); c == nil || c.Label != "" || !slices.Equal(c.Copyright, []string{"© 2027 Label"}) {
+		t.Errorf("without the album, the announcement's own line is enough: %+v", c)
 	}
 }

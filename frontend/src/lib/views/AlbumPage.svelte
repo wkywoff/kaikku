@@ -17,13 +17,14 @@
   import { shareItem } from '../share.js';
   import { savedAlbumIds, toggleSaveAlbum } from '../stores/collection.js';
   import { rowFromDeezerTrack } from '../rows.js';
-  import { recordTypeLabel, tracksCount, longDuration, year, longDate } from '../format.js';
+  import { recordTypeLabel, tracksCount, longDuration, year } from '../format.js';
   import Hero from '../components/Hero.svelte';
   import HeroActions from '../components/HeroActions.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import PlayButton from '../components/PlayButton.svelte';
   import TrackList from '../components/TrackList.svelte';
   import CoverLightbox from '../components/CoverLightbox.svelte';
+  import ReleaseFooter from '../components/ReleaseFooter.svelte';
   import MoreAlbums from '../components/MoreAlbums.svelte';
   import AlbumVersions from '../components/AlbumVersions.svelte';
   import { setRouteTitle } from '../stores/title.js';
@@ -270,13 +271,7 @@
         ownEditable={!!(album.own && album.editable)}
         on:changed={reload}
       />
-      {#if longDate(album.releaseDate, $lang) || album.label || album.copyright?.length}
-        <footer class="release muted">
-          {#if longDate(album.releaseDate, $lang)}<div>{longDate(album.releaseDate, $lang)}</div>{/if}
-          {#if album.label}<div class="small">{$t('album.label', { label: album.label })}</div>{/if}
-          {#each album.copyright || [] as line}<div class="small">{line}</div>{/each}
-        </footer>
-      {/if}
+      <ReleaseFooter date={album.releaseDate} label={album.label} copyright={album.copyright} />
     </div>
     {#if album.versions?.length}
       <AlbumVersions versions={album.versions} explicit={album.explicit} />
@@ -343,12 +338,5 @@
   }
   .save.saved {
     color: var(--ok);
-  }
-  .small {
-    font-size: 13px;
-  }
-  .release {
-    padding: 32px 12px 0;
-    font-size: 14px;
   }
 </style>

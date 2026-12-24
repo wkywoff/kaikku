@@ -8,13 +8,14 @@
   import { setRouteTitle } from '../stores/title.js';
   import { libraryState, refresh, playRows, isCurrentRow } from '../library.js';
   import { rowFromDeezerTrack } from '../rows.js';
-  import { isOut, longDuration, recordTypeLabel, tracksCount, upcomingDate } from '../format.js';
+  import { isOut, longDuration, recordTypeLabel, tracksCount, upcomingDate, upcomingDay } from '../format.js';
   import Hero from '../components/Hero.svelte';
   import HeroActions from '../components/HeroActions.svelte';
   import PlayButton from '../components/PlayButton.svelte';
   import TrackList from '../components/TrackList.svelte';
   import CoverLightbox from '../components/CoverLightbox.svelte';
   import EmptyState from '../components/EmptyState.svelte';
+  import ReleaseFooter from '../components/ReleaseFooter.svelte';
   import MoreAlbums from '../components/MoreAlbums.svelte';
   import Skeleton from '../components/Skeleton.svelte';
 
@@ -91,9 +92,7 @@
       {:else}
         <EmptyState title={$t('upcoming.noTracks')} />
       {/if}
-      {#if album.copyright}
-        <footer class="release muted">{album.copyright}</footer>
-      {/if}
+      <ReleaseFooter date={upcomingDay(album)} label={album.label} copyright={album.copyright} />
     </div>
     <MoreAlbums {artist} />
   </div>
@@ -119,9 +118,5 @@
   }
   .muted-meta {
     color: rgba(255, 255, 255, 0.7);
-  }
-  .release {
-    padding: 32px 12px 0;
-    font-size: 13px;
   }
 </style>

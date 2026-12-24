@@ -27,6 +27,7 @@ func (s *Server) nextUpcoming(ctx context.Context, known, announced *spotify.Upc
 	}
 	full, err := s.Spotify.Upcoming(ctx, announced.ID)
 	if err == nil {
+		s.addReleaseLines(ctx, full, known)
 		return full
 	}
 	if !errors.Is(err, spotify.ErrNotFound) {
@@ -34,12 +35,28 @@ func (s *Server) nextUpcoming(ctx context.Context, known, announced *spotify.Upc
 	}
 	next := *announced
 	if known != nil && known.ID == next.ID {
-		next.Copyright, next.Tracks = known.Copyright, known.Tracks
+		next.AlbumID, next.Label, next.Copyright, next.Tracks = known.AlbumID, known.Label, known.Copyright, known.Tracks
 		if known.ReleaseAt.Equal(next.ReleaseAt) {
-			next.LocalDay = known.LocalDay
+			next.LocalDay, next.Day = known.LocalDay, known.Day
 		}
 	}
 	return &next
+}
+
+func (s *Server) addReleaseLines(ctx context.Context, u, known *spotify.Upcoming) {
+	album, err := s.Spotify.Album(ctx, u.AlbumID)
+	if err == nil {
+		u.Label, u.Copyright, u.Day = album.Label, album.Copyright, album.Day
+		return
+	}
+	log.Printf("spotify announcement %s: album %s: %v", u.ID, u.AlbumID, err)
+	if known == nil || known.ID != u.ID || known.Label == "" {
+		return
+	}
+	u.Label, u.Copyright = known.Label, known.Copyright
+	if known.ReleaseAt.Equal(u.ReleaseAt) {
+		u.Day = known.Day
+	}
 }
 
 func (s *Server) announcedBy(artistID string) *spotify.Upcoming {
@@ -75,14 +92,19 @@ type upcomingCard struct {
 	CoverURL   string    `json:"cover_url"`
 	ReleaseAt  time.Time `json:"release_at"`
 	LocalDay   string    `json:"local_day,omitempty"`
-	Copyright  string    `json:"copyright,omitempty"`
+	Day        string    `json:"day,omitempty"`
+	Label      string    `json:"label,omitempty"`
+	Copyright  []string  `json:"copyright,omitempty"`
 }
 
 func upcomingCardOf(u *spotify.Upcoming) *upcomingCard {
 	if u == nil {
 		return nil
 	}
-	return &upcomingCard{Title: u.Title, RecordType: u.Type, CoverURL: u.CoverURL, ReleaseAt: u.ReleaseAt, LocalDay: u.LocalDay, Copyright: u.Copyright}
+	return &upcomingCard{
+		Title: u.Title, RecordType: u.Type, CoverURL: u.CoverURL, ReleaseAt: u.ReleaseAt, LocalDay: u.LocalDay,
+		Day: u.Day, Label: u.Label, Copyright: u.Copyright,
+	}
 }
 
 func (s *Server) handleUpcoming(w http.ResponseWriter, r *http.Request) {
