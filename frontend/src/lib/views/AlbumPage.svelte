@@ -94,7 +94,6 @@
         releaseDate: a.release_date,
         label: a.label,
         copyright: a.copyright || [],
-        durationSec: a.duration_sec,
         href: paths.album(a.id),
         hidden: !!a.hidden,
         explicit: !!a.explicit,
@@ -150,7 +149,7 @@
       artists: album.artists.map((a) => a.name).join(', '),
     }));
   }
-  $: totalSec = album?.durationSec || rows.reduce((s, r) => s + (r.durationMs || 0) / 1000, 0);
+  $: totalSec = rows.reduce((s, r) => s + (r.durationMs || 0) / 1000, 0);
 
   $: playingHere = isContext($playingContext, 'album', $navStore.id);
 
