@@ -1466,3 +1466,26 @@ test('a double tap does not pause a song whose link is in but whose sound is not
   player.toggle();
   assert.equal(el.paused, true);
 });
+
+test('a paused song whose stream breaks stays paused, and Play goes on from the same spot', async () => {
+  settings.set('crossfade', false);
+  await player.playQueue([{ id: 'rest1', title: 'One' }, { id: 'rest2', title: 'Two' }], 0);
+  const el = elementWith('rest1');
+  el.duration = 200;
+  el.currentTime = 50;
+  el.dispatch('timeupdate');
+  player.toggle();
+  const asked = streamedUrls.length;
+  el.dispatch('error');
+  await pass(5);
+  assert.equal(streamedUrls.length, asked);
+  assert.equal(stateOf().isPlaying, false);
+  assert.equal(stateOf().index, 0);
+
+  await player.toggle();
+  assert.equal(streamedUrls.length, asked + 1);
+  el.currentTime = 0;
+  el.dispatch('loadedmetadata');
+  assert.equal(el.currentTime, 50);
+  assert.equal(stateOf().isPlaying, true);
+});

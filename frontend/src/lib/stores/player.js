@@ -446,10 +446,18 @@ function createPlayerStore() {
     fadeStarted = false;
   }
 
+  function parkPaused() {
+    const at = position();
+    settled = true;
+    restoredPending = true;
+    state.update((x) => ({ ...x, currentTime: at, isPlaying: false, isLoading: false }));
+  }
+
   async function handlePlaybackError() {
     const s = get(state);
     const track = s.queue[s.index];
     if (!track) return;
+    if (elements[activeSlot].paused) return parkPaused();
     if (retriedTrack === track) return trackFailed(track);
     retriedTrack = track;
     await loadTrack(track, position(), loadAuto);
