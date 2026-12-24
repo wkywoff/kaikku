@@ -29,6 +29,7 @@ export function swipeTrack(node, handlers) {
   };
   const blocked = (d) => (d < 0 && handlers.canNext === false) || (d > 0 && handlers.canPrev === false);
   const onStart = (e) => {
+    swallowClick = false;
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
     if (t.clientX < EDGE) return;
