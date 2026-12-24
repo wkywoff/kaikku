@@ -1332,3 +1332,45 @@ test('a song skipped to is not counted as played while its link is on the way', 
     player.setHooks({ onPlayed: null });
   }
 });
+
+test('a song goes on from where its link broke, and the song picked after it starts from zero', async () => {
+  settings.set('crossfade', false);
+  await player.playQueue([{ id: 'spot1', title: 'One' }, { id: 'spot2', title: 'Two' }], 0);
+  const el = elementWith('spot1');
+  el.duration = 200;
+  el.currentTime = 90;
+  el.dispatch('timeupdate');
+  el.dispatch('error');
+  await pass(5);
+  el.currentTime = 0;
+  el.dispatch('timeupdate');
+  assert.equal(stateOf().currentTime, 90, 'the bar does not jump to zero while the song loads again');
+  el.dispatch('loadedmetadata');
+  assert.equal(el.currentTime, 90);
+
+  el.dispatch('playing');
+  el.dispatch('error');
+  await pass(5);
+  await player.next();
+  el.currentTime = 0;
+  el.dispatch('loadedmetadata');
+  assert.equal(el.currentTime, 0);
+});
+
+test('a seek made while the link is on the way is kept', async () => {
+  let release;
+  held.set('seek1', new Promise((r) => (release = r)));
+  try {
+    const going = player.playQueue([{ id: 'seek1', title: 'One' }], 0);
+    await pass();
+    player.seek(42);
+    release();
+    await going;
+    const el = elementWith('seek1');
+    el.currentTime = 0;
+    el.dispatch('loadedmetadata');
+    assert.equal(el.currentTime, 42);
+  } finally {
+    held.delete('seek1');
+  }
+});
