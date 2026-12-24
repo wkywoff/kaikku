@@ -26,6 +26,18 @@ func userIDOf(t *testing.T, router http.Handler, token string) string {
 	return me.ID
 }
 
+func TestWrapped_LastYearStillTakesLatePlays(t *testing.T) {
+	_, router, token, srv := newTestServer(t)
+	key := "wrapped:" + userIDOf(t, router, token) + ":%d:UTC"
+	for back, want := range []time.Duration{wrappedCurrentTTL, wrappedCurrentTTL, wrappedPastTTL} {
+		year := time.Now().UTC().Year() - back
+		call(t, router, "GET", fmt.Sprintf("/api/me/wrapped?year=%d", year), token, "", http.StatusOK)
+		if left := time.Until(srv.cache.m[fmt.Sprintf(key, year)].exp); left > want || left < want-time.Minute {
+			t.Errorf("%d is cached for %v, want %v", year, left, want)
+		}
+	}
+}
+
 func TestWrapped(t *testing.T) {
 	db, router, token := newTestRouter(t)
 	db.Exec(`TRUNCATE plays`)

@@ -450,6 +450,74 @@ func TestSubsonicScrobbleAndLyrics(t *testing.T) {
 	}
 }
 
+func TestSubsonicScrobble_OfflinePlays(t *testing.T) {
+	db, router, token, _, _ := newLastfmTestServer(t)
+	call(t, router, "POST", "/api/me/lastfm", token, `{"token":"tok"}`, http.StatusOK)
+	c := newSubClient(t, router, token)
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d).Truncate(time.Millisecond) }
+	ms := func(at time.Time) string { return strconv.FormatInt(at.UnixMilli(), 10) }
+	times := func(query string) []time.Time {
+		t.Helper()
+		rows, err := db.Query(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []time.Time
+		for rows.Next() {
+			var at time.Time
+			if err := rows.Scan(&at); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, at)
+		}
+		return out
+	}
+	same := func(got []time.Time, want ...time.Time) bool { return slices.EqualFunc(got, want, time.Time.Equal) }
+	const plays = `SELECT played_at FROM plays ORDER BY id`
+
+	weekend, month := ago(3*24*time.Hour), ago(20*24*time.Hour)
+	for range 2 {
+		c.get("scrobble", url.Values{"id": {"t12345", "t12345"}, "time": {ms(weekend), ms(month)}})
+	}
+	if got := times(plays); !same(got, weekend, month) {
+		t.Errorf("plays = %v, want each once at %v and %v", got, weekend, month)
+	}
+	if got := times(`SELECT played_at FROM lastfm_queue`); !same(got, weekend.Truncate(time.Second)) {
+		t.Errorf("queued for Last.fm = %v, want only the one from %v", got, weekend)
+	}
+
+	db.Exec(`TRUNCATE plays`)
+	soon := ago(-20 * time.Second)
+	for range 2 {
+		c.get("scrobble", url.Values{"id": {"t12345"}, "time": {ms(soon)}})
+	}
+	if got := times(plays); !same(got, soon) {
+		t.Errorf("clock 20 s ahead: plays = %v, want one at %v", got, soon)
+	}
+
+	noon := ago(2 * time.Hour)
+	for _, unknown := range []string{"t404", "junk"} {
+		db.Exec(`TRUNCATE plays`)
+		for range 2 {
+			if code := subErrorCode(t, c.raw("scrobble", url.Values{"f": {"json"}, "id": {unknown, "t501"}, "time": {ms(noon), ms(noon)}})); code != subErrNotFound {
+				t.Errorf("a batch with %s: code %d, want %d", unknown, code, subErrNotFound)
+			}
+		}
+		if got := times(plays); !same(got, noon) {
+			t.Errorf("after a batch with %s = %v, want the other song once at %v", unknown, got, noon)
+		}
+	}
+
+	for name, sent := range map[string]string{"clock ahead": ms(ago(-2 * time.Minute)), "seconds": strconv.FormatInt(time.Now().Unix(), 10), "garbage": "yesterday"} {
+		db.Exec(`TRUNCATE plays`)
+		c.get("scrobble", url.Values{"id": {"t12345"}, "time": {sent}})
+		if got := times(plays); len(got) != 1 || time.Since(got[0]) < 0 || time.Since(got[0]) > time.Minute {
+			t.Errorf("%s: plays = %v, want one now", name, got)
+		}
+	}
+}
+
 func TestSubsonicPlaylists(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	owner := newSubClient(t, router, token)

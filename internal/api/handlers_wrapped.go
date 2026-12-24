@@ -103,7 +103,7 @@ func (s *Server) wrappedFor(w http.ResponseWriter, r *http.Request) (*wrappedSta
 		}
 	}
 	ttl := wrappedPastTTL
-	if year == now.Year() {
+	if year >= now.Year()-1 {
 		ttl = wrappedCurrentTTL
 	}
 	stats, err := cached(&s.cache, "wrapped:"+userID+":"+strconv.Itoa(year)+":"+loc.String(), ttl, func() (*wrappedStats, error) {

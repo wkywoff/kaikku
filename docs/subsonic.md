@@ -27,7 +27,8 @@ logins are counted per username, as on the site.
   public playlists.
 - **Stars**: starring a song likes it on the site, and the other way round.
 - **Plays**: plays from apps count in your history and mixes (not on
-  Last.fm: only the site scrobbles there).
+  Last.fm: only the site scrobbles there). Plays an app sends later, after
+  you listened offline, keep the time they were played.
 - **Lyrics**: synced where available (`songLyrics`).
 - **Streaming**: always the same AAC `.m4a`; tracks that aren't downloaded
   yet stream while the server downloads them. `format` and `maxBitRate` are

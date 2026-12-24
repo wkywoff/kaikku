@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -181,10 +182,12 @@ func subsonicScrobble(c *subCtx) error {
 	}
 	times := c.params("time")
 	submission := c.param("submission") != "false"
+	var failed error
 	for i, id := range ids {
 		kind, raw := parseSubID(id)
 		if kind != subTrack || !validCatalogID(raw) {
-			return subFail(subErrNotFound, "no such song: "+id)
+			failed = cmp.Or(failed, subFail(subErrNotFound, "no such song: "+id))
+			continue
 		}
 		if !submission {
 			if err := c.call(c.s.handleNowPlaying, "POST", "/", nil, map[string]string{"deezer_id": raw}, nil); err != nil {
@@ -192,20 +195,32 @@ func subsonicScrobble(c *subCtx) error {
 			}
 			continue
 		}
-		started := time.Now().Unix()
+		var ms int64
 		if i < len(times) {
-			if ms, err := strconv.ParseInt(times[i], 10, 64); err == nil && ms > 0 {
-				started = ms / 1000
-			}
+			ms, _ = strconv.ParseInt(times[i], 10, 64)
 		}
-		if err := c.call(c.s.handleRecordPlay, "POST", "/", nil, map[string]any{"deezer_id": raw}, nil); err != nil {
-			return err
-		}
-		if err := c.call(c.s.handleScrobble, "POST", "/", nil, map[string]any{"deezer_id": raw, "started_at": started}, nil); err != nil {
-			return err
-		}
+		failed = cmp.Or(failed, c.submitPlay(raw, playedAt(ms)))
+	}
+	if failed != nil {
+		return failed
 	}
 	return c.ok("", nil)
+}
+
+func (c *subCtx) submitPlay(songID string, at time.Time) error {
+	var play struct {
+		ID int64 `json:"id"`
+	}
+	if err := c.call(c.s.handleRecordPlay, "POST", "/", nil, map[string]any{"deezer_id": songID, "played_at": at.UnixMilli()}, &play); err != nil {
+		return err
+	}
+	if play.ID == 0 || time.Since(at) > lastfmMaxAge {
+		return nil
+	}
+	if err := c.call(c.s.handleScrobble, "POST", "/", nil, map[string]any{"deezer_id": songID, "started_at": at.Unix()}, nil); err != nil {
+		log.Printf("subsonic scrobble %s: %v", songID, err)
+	}
+	return nil
 }
 
 type subLyricsLine struct {
