@@ -717,6 +717,7 @@ func (s *Server) deleteOwn(albumID, libraryID, trackID string) ([]string, error)
 			`DELETE FROM saved_albums WHERE deezer_id = $1`,
 			`UPDATE plays SET context_id = '', meta = meta || '{"album_id": "", "album": "", "cover_url": ""}'
 			  WHERE context_kind = 'album' AND context_id = $1`,
+			`UPDATE albums SET version_of = NULL WHERE version_of = $1`,
 			`DELETE FROM albums WHERE deezer_id = $1`,
 		} {
 			if _, err := tx.Exec(q, albumID); err != nil {

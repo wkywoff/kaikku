@@ -33,6 +33,7 @@ type albumOverride struct {
 	from        []string
 	hidden      bool
 	versionOf   string
+	mainGone    bool
 }
 
 type trackOverride struct {
@@ -88,8 +89,10 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 
 	if rows, err := s.DB.Query(
 		`SELECT deezer_id, id, edited, title, coalesce(to_char(released_at, 'YYYY-MM-DD'), ''), coalesce(record_type, ''),
-		        cover_custom, cover_key, artist_ids, credits_from, hidden OR draft, coalesce(version_of, '')
-		   FROM albums WHERE deezer_id = ANY($1)`,
+		        cover_custom, cover_key, artist_ids, credits_from, hidden OR draft, coalesce(version_of, ''),
+		        coalesce(version_of, '') LIKE 'k%'
+		        AND NOT EXISTS (SELECT 1 FROM albums m WHERE m.deezer_id = a.version_of AND NOT m.draft)
+		   FROM albums a WHERE deezer_id = ANY($1)`,
 		pq.Array(albumIDs)); err == nil {
 		for rows.Next() {
 			var dz string
@@ -97,7 +100,7 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 			var custom bool
 			var cover sql.NullString
 			if rows.Scan(&dz, &ov.libraryID, &ov.edited, &ov.title, &ov.releaseDate, &ov.recordType, &custom, &cover,
-				pq.Array(&ov.artists), pq.Array(&ov.from), &ov.hidden, &ov.versionOf) != nil {
+				pq.Array(&ov.artists), pq.Array(&ov.from), &ov.hidden, &ov.versionOf, &ov.mainGone) != nil {
 				continue
 			}
 			if custom && cover.Valid {
@@ -314,7 +317,7 @@ func (o *overlay) album(a *deezer.Album) {
 	}
 	a.LibraryID = ov.libraryID
 	a.Hidden = ov.hidden
-	a.VersionOf = ov.versionOf
+	a.VersionOf, a.MainGone = ov.versionOf, ov.mainGone
 	if ov.edited {
 		a.Title = ov.title
 		a.ReleaseDate = ov.releaseDate
@@ -469,7 +472,9 @@ func showHidden(r *http.Request) bool {
 
 func visibleAlbums(r *http.Request, albums []deezer.Album) []deezer.Album {
 	show := showHidden(r)
-	return slices.DeleteFunc(albums, func(a deezer.Album) bool { return a.VersionOf != "" || a.Hidden && !show })
+	return slices.DeleteFunc(albums, func(a deezer.Album) bool {
+		return a.VersionOf != "" && !a.MainGone || a.Hidden && !show
+	})
 }
 
 func visibleTracks(r *http.Request, tracks []deezer.Track) []deezer.Track {

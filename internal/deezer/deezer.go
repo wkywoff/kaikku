@@ -115,6 +115,7 @@ type Album struct {
 	Explicit      bool        `json:"explicit,omitempty"`
 	Hidden        bool        `json:"hidden,omitempty"`
 	VersionOf     string      `json:"version_of,omitempty"`
+	MainGone      bool        `json:"-"`
 }
 
 type deezerArtistRef struct {

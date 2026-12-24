@@ -292,6 +292,68 @@ func TestUploads_VersionOfWithdrawnRelease(t *testing.T) {
 	}
 }
 
+func TestUploads_VersionIsListedWhenItsMainReleaseIsNot(t *testing.T) {
+	db, router, admin, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	listener := invitedUser(t, router, admin, "ears-version")
+	call(t, router, "PUT", "/api/me/artists/1", listener, "", http.StatusNoContent)
+	save := func(id, track, title, versionOf string, published bool) {
+		t.Helper()
+		call(t, router, "PUT", "/api/uploads/releases/"+id, admin, fmt.Sprintf(`{"title":%q,"artists":["1"],"record_type":"album","release_date":%q,
+			"tracks":[{"id":%q,"title":"Song"}],"version_of":%q,"published":%t}`, title, daysAgo(3), track, versionOf, published), http.StatusOK)
+	}
+	main, mainTracks := newDraft(t, db, router, admin, 1)
+	deluxe, deluxeTracks := newDraft(t, db, router, admin, 1)
+	save(main, mainTracks[0], "Night", "", true)
+	save(deluxe, deluxeTracks[0], "Night Deluxe", main, true)
+
+	expect := func(when, listed string) {
+		t.Helper()
+		for _, path := range []string{"/api/discover/artists/1", "/api/discover/artists/1/albums", "/api/me/releases", "/api/search?q=night"} {
+			var page struct{ Albums []pageAlbum }
+			getJSON(t, router, path, listener, false, &page)
+			own := slices.DeleteFunc(albumIDs(page.Albums), validDeezerID)
+			if !slices.Equal(own, []string{listed}) {
+				t.Errorf("%s: %s lists %v, want %s", when, path, own, listed)
+			}
+		}
+	}
+	expect("both published", main)
+	save(main, mainTracks[0], "Night", "", false)
+	expect("main release withdrawn", deluxe)
+	save(main, mainTracks[0], "Night", "", true)
+	expect("main release published again", main)
+	call(t, router, "DELETE", "/api/uploads/releases/"+main, admin, "", http.StatusNoContent)
+	expect("main release deleted", deluxe)
+	var links int
+	db.QueryRow(`SELECT count(*) FROM albums WHERE version_of IS NOT NULL`).Scan(&links)
+	if links != 0 {
+		t.Error("the version still points to the deleted release")
+	}
+}
+
+func TestMigration_VersionsOfDeletedReleases(t *testing.T) {
+	db, _, _, _ := newTestServer(t)
+	kept, orphan, catalog := seedOwnRelease(t, db, "", false), seedOwnRelease(t, db, "", false), seedOwnRelease(t, db, "", false)
+	main := seedOwnRelease(t, db, "", true)
+	for album, versionOf := range map[string]string{kept.album: main.album, orphan.album: "k999999", catalog.album: "9"} {
+		if _, err := db.Exec(`UPDATE albums SET version_of = $2 WHERE deezer_id = $1`, album, versionOf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migration, err := os.ReadFile("../../migrations/0061_versions_of_deleted_releases.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	linked := mustIDs(db, `SELECT deezer_id FROM albums WHERE version_of IS NOT NULL`)
+	if want := []string{kept.album, catalog.album}; !sameSet(linked, want) {
+		t.Errorf("still versions: %v, want %v", linked, want)
+	}
+}
+
 func TestUploads_OtherTracks(t *testing.T) {
 	db, router, admin, srv := newTestServer(t)
 	srv.StorageDir = t.TempDir()
