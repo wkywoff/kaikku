@@ -42,8 +42,6 @@
 
   const BESIDE_POPULAR_MIN = 1000;
   const SIDE_BY_SIDE_MIN = 1500;
-  const HIGHLIGHT_WIDTH = 324;
-  const HIGHLIGHTS_THAT_FIT = 2;
   const NOTHING_LIKED = { tracks: [], albums: [] };
 
   let artist = null;
@@ -139,8 +137,7 @@
   $: upcomingLabel = upcoming
     ? [recordTypeLabel(upcoming.record_type, $lang), upcomingOut ? $t('upcoming.waiting') : upcomingDate(upcoming, $lang)].join(' • ')
     : '';
-  $: highlights = [upcoming, likedLabel, latest].filter(Boolean).length;
-  $: sideBySideMin = SIDE_BY_SIDE_MIN + Math.max(highlights - HIGHLIGHTS_THAT_FIT, 0) * HIGHLIGHT_WIDTH;
+  $: highlights = !!(upcoming || latest || likedLabel);
   $: following = !!artist && $followedIds.has(artist.id);
 
   function artistMenu(e) {
@@ -209,18 +206,9 @@
 
   <div class="page-pad sections">
     {#if top.length || highlights}
-      <div class="lead" class:beside={top.length && leadWidth >= BESIDE_POPULAR_MIN} class:side-by-side={top.length && leadWidth >= sideBySideMin} bind:clientWidth={leadWidth}>
+      <div class="lead" class:beside={top.length && leadWidth >= BESIDE_POPULAR_MIN} class:side-by-side={top.length && leadWidth >= SIDE_BY_SIDE_MIN} bind:clientWidth={leadWidth}>
         {#if highlights}
           <div class="highlights">
-            {#if upcoming}
-              <ArtistHighlight
-                href={paths.upcoming(artist.id)}
-                label={$t(upcomingOut ? 'upcoming.out' : 'upcoming.soon')}
-                title={upcoming.title}
-                subtitle={upcomingLabel}
-                image={upcoming.cover_url}
-              />
-            {/if}
             {#if likedLabel}
               <ArtistHighlight
                 href={paths.artistLiked(artist.id)}
@@ -231,7 +219,15 @@
                 liked
               />
             {/if}
-            {#if latest}
+            {#if upcoming}
+              <ArtistHighlight
+                href={paths.upcoming(artist.id)}
+                label={$t(upcomingOut ? 'upcoming.out' : 'upcoming.soon')}
+                title={upcoming.title}
+                subtitle={upcomingLabel}
+                image={upcoming.cover_url}
+              />
+            {:else if latest}
               <ArtistHighlight
                 href={paths.album(latest.id)}
                 label={$t('artist.latestRelease')}
