@@ -364,6 +364,45 @@ func TestUploads_OtherTracks(t *testing.T) {
 	}
 }
 
+func TestUploads_LinkedSongThatFailedToLoadStays(t *testing.T) {
+	db, router, admin, _ := newTestServer(t)
+	listener := invitedUser(t, router, admin, "ears-unloaded")
+	id, tracks := newDraft(t, db, router, admin, 1)
+	path := "/api/uploads/releases/" + id
+	own := `{"id":"` + tracks[0] + `","title":"Own","disc":2}`
+	call(t, router, "PUT", path, admin, `{"title":"Mix","tracks":[{"id":"12345","disc":1},`+own+`]}`, http.StatusOK)
+	if _, err := db.Exec(`UPDATE albums SET tracklist = '{12345,404,999999,`+tracks[0]+`}', tracklist_discs = '{1,1,2,2}', draft = false WHERE deezer_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	type row struct {
+		ID, Title string
+		Other     bool
+		Disc      int
+	}
+	var st struct{ Tracks []row }
+	json.Unmarshal(call(t, router, "GET", path, admin, "", http.StatusOK), &st)
+	want := []row{{"12345", "Test Song", true, 1}, {"404", "404", true, 1}, {"999999", "999999", true, 2}, {tracks[0], "Own", false, 2}}
+	if !slices.Equal(st.Tracks, want) {
+		t.Fatalf("editor = %+v, want %+v", st.Tracks, want)
+	}
+	var page struct{ Tracks []tracklistTrack }
+	getJSON(t, router, "/api/discover/albums/"+id, listener, false, &page)
+	if got, want := trackIDs(page.Tracks), "12345 "+tracks[0]+" "; got != want {
+		t.Errorf("a listener sees %s, want %s", got, want)
+	}
+
+	json.Unmarshal(call(t, router, "PUT", path, admin, `{"title":"Renamed","tracks":[{"id":"404","disc":1},{"id":"12345","disc":1},{"id":"999999","disc":2},`+own+`]}`, http.StatusOK), &st)
+	want[0], want[1] = want[1], want[0]
+	if !slices.Equal(st.Tracks, want) {
+		t.Errorf("after a save = %+v, want %+v", st.Tracks, want)
+	}
+	if got := mustIDs(db, `SELECT unnest(tracklist) FROM albums WHERE deezer_id = $1`, id); !slices.Equal(got, []string{"404", "12345", "999999", tracks[0]}) {
+		t.Errorf("saved tracklist = %v", got)
+	}
+	call(t, router, "PUT", path, admin, `{"title":"Renamed","tracks":[{"id":"999998","disc":1},`+own+`]}`, http.StatusBadRequest)
+}
+
 func TestUploads_Discs(t *testing.T) {
 	db, router, admin, srv := newTestServer(t)
 	id, tracks := newDraft(t, db, router, admin, 3)

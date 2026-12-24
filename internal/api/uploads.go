@@ -58,7 +58,7 @@ func (s *Server) releaseByID(w http.ResponseWriter, r *http.Request, id string) 
 
 func editorViewer(r *http.Request) viewer {
 	v := viewerOf(r)
-	v.adminMode = true
+	v.adminMode, v.editing = true, true
 	return v
 }
 
@@ -285,7 +285,12 @@ func (s *Server) handleSaveRelease(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "save failed", err)
 		return
 	}
-	other, err := s.otherTracks(viewerOf(r), rel.id, req.Tracks, have)
+	linked, err := idsIn(s.DB, `SELECT unnest(tracklist) FROM albums WHERE id = $1`, rel.libraryID)
+	if err != nil {
+		serverError(w, r, "save failed", err)
+		return
+	}
+	other, err := s.otherTracks(viewerOf(r), rel.id, req.Tracks, have, linked)
 	if err != nil {
 		writeSaveError(w, r, err)
 		return
@@ -447,7 +452,7 @@ func saveOwnTrack(tx *sql.Tx, id, title string, explicit bool, artists []string)
 	return err
 }
 
-func (s *Server) otherTracks(v viewer, releaseID string, tracks []releaseTrackEdit, have []string) (map[string]bool, error) {
+func (s *Server) otherTracks(v viewer, releaseID string, tracks []releaseTrackEdit, have, linked []string) (map[string]bool, error) {
 	other := map[string]bool{}
 	seen := map[string]bool{}
 	for _, t := range tracks {
@@ -456,6 +461,10 @@ func (s *Server) otherTracks(v viewer, releaseID string, tracks []releaseTrackEd
 		}
 		seen[t.ID] = true
 		if slices.Contains(have, t.ID) {
+			continue
+		}
+		if slices.Contains(linked, t.ID) {
+			other[t.ID] = true
 			continue
 		}
 		if !validCatalogID(t.ID) {

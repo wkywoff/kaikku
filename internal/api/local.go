@@ -20,6 +20,7 @@ type viewer struct {
 	userID    string
 	admin     bool
 	adminMode bool
+	editing   bool
 }
 
 func viewerOf(r *http.Request) viewer {
@@ -128,11 +129,15 @@ func (s *Server) arrangeOwn(v viewer, a *deezer.Album, own []deezer.Track, list 
 			continue
 		}
 		t, err := s.catalogTrack(v, id)
-		if err != nil {
-			if !errors.Is(err, errNotFound) {
-				log.Printf("tracklist of %s: track %s: %v", a.ID, id, err)
-			}
+		if errors.Is(err, errNotFound) {
 			continue
+		}
+		if err != nil {
+			log.Printf("tracklist of %s: track %s: %v", a.ID, id, err)
+			if !v.editing {
+				continue
+			}
+			t = unloadedTrack(id)
 		}
 		t.Album, t.CoverURL, t.DiscNo = a.Title, a.CoverURL, disc
 		out = append(out, *t)
@@ -149,6 +154,10 @@ func (s *Server) arrangeOwn(v viewer, a *deezer.Album, own []deezer.Track, list 
 		out[i].TrackNo = next[out[i].DiscNo]
 	}
 	return out
+}
+
+func unloadedTrack(id string) *deezer.Track {
+	return &deezer.Track{ID: id, Title: id, Contributors: []deezer.ArtistRef{{}}}
 }
 
 func (s *Server) localAlbumCards(ids []string) ([]deezer.Album, error) {
