@@ -702,6 +702,98 @@ func TestSubsonicReplacePlaylist_ChangedDuringTheLookup(t *testing.T) {
 	}
 }
 
+func TestSubsonicUpdatePlaylist_RefusedChangesNothing(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	owner := newSubClient(t, router, token)
+	stranger := newSubClient(t, router, invitedUser(t, router, token, "update-stranger"))
+
+	for _, c := range []struct {
+		why    string
+		who    *subClient
+		change url.Values
+		code   int
+	}{
+		{"Deezer fails on the new song", owner, url.Values{"songIndexToRemove": {"0"}, "songIdToAdd": {"t999999"}}, subErrGeneric},
+		{"the new song is gone from Deezer", owner, url.Values{"songIndexToRemove": {"0"}, "songIdToAdd": {"t404"}}, subErrNotFound},
+		{"one index is out of range", owner, url.Values{"songIndexToRemove": {"0", "3"}}, subErrNotFound},
+		{"a stranger removes a song", stranger, url.Values{"songIndexToRemove": {"0"}}, subErrNotFound},
+		{"a stranger adds a song", stranger, url.Values{"songIdToAdd": {"t888"}}, subErrNotFound},
+	} {
+		id := owner.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t888", "t501"}})["playlist"].(map[string]any)["id"].(string)
+		owner.get("updatePlaylist", url.Values{"playlistId": {id}, "public": {"true"}})
+		before := playlistItems(t, db, id)
+		c.change.Set("f", "json")
+		c.change.Set("playlistId", id)
+		for range 3 {
+			if code := subErrorCode(t, c.who.raw("updatePlaylist", c.change)); code != c.code {
+				t.Errorf("%s: code %d, want %d", c.why, code, c.code)
+			}
+		}
+		if got := playlistItems(t, db, id); !slices.Equal(got, before) {
+			t.Errorf("%s: left %v, want %v", c.why, songsOf(got), songsOf(before))
+		}
+	}
+}
+
+func TestSubsonicUpdatePlaylist_RemovesTheRowsTheAppNamed(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	id := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t501"}})["playlist"].(map[string]any)["id"].(string)
+	for _, q := range []string{
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) VALUES ($1, 3, '404', '{"id":"404","title":"Gone from Deezer"}')`,
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) SELECT $1, 4, deezer_id, meta FROM playlist_items WHERE deezer_id = '12345'`,
+		`UPDATE playlist_items SET added_at = now() - interval '1 year' WHERE playlist_id = $1`,
+		`DELETE FROM ingest_jobs WHERE $1 <> ''`,
+	} {
+		if _, err := db.Exec(q, strings.TrimPrefix(id, subPlaylist)); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	call(t, router, "PUT", "/api/albums/deezer/77/hidden", token, `{"hidden":true}`, http.StatusOK)
+	before := playlistItems(t, db, id)
+
+	c.get("updatePlaylist", url.Values{"playlistId": {id}, "songIndexToRemove": {"0", "1", "0"}, "songIdToAdd": {"t404", "t888"}})
+	after := playlistItems(t, db, id)
+	if want := []string{"501", "12345", "404", "888"}; !slices.Equal(songsOf(after), want) {
+		t.Fatalf("songs = %v, want %v", songsOf(after), want)
+	}
+	if after[0] != before[1] || after[1] != before[3] {
+		t.Errorf("rows that stay changed: %v, were %v", after[:2], before)
+	}
+	if after[2].meta != before[2].meta || after[3].addedBy != userIDOf(t, router, token) {
+		t.Errorf("added = %+v", after[2:])
+	}
+	if refs := mustIDs(db, `SELECT source_ref FROM ingest_jobs`); !slices.Equal(refs, []string{"deezer:888"}) {
+		t.Errorf("queued downloads = %v, want only the new song", refs)
+	}
+
+	c.get("updatePlaylist", url.Values{"playlistId": {id}, "songIndexToRemove": {"1"}})
+	if got := playlistItems(t, db, id); !slices.Equal(got, []playlistItem{after[0], after[1], after[3]}) {
+		t.Errorf("after removing one more: %v, want it gone and the rest untouched", got)
+	}
+}
+
+func TestSubsonicUpdatePlaylist_ChangedDuringTheLookup(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	c := newSubClient(t, router, token)
+	id := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t888", "t501"}})["playlist"].(map[string]any)["id"].(string)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/track/700", func(w http.ResponseWriter, r *http.Request) {
+		db.Exec(`DELETE FROM playlist_items WHERE deezer_id = '888'`)
+		db.Exec(`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) VALUES ($1, 4, '12346', '{"id":"12346","title":"From a friend"}')`,
+			strings.TrimPrefix(id, subPlaylist))
+		w.Write([]byte(`{"id":700,"title":"New Song","duration":100,"artist":{"id":1,"name":"Test Artist"},"album":{"id":9,"title":"Test Album"}}`))
+	})
+	dz := httptest.NewServer(mux)
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+
+	c.get("updatePlaylist", url.Values{"playlistId": {id}, "songIndexToRemove": {"0"}, "songIdToAdd": {"t700"}})
+	if got := songsOf(playlistItems(t, db, id)); !slices.Equal(got, []string{"501", "12346", "700"}) {
+		t.Errorf("songs = %v, want a friend's removal and addition kept", got)
+	}
+}
+
 func TestSubsonicRadio(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	c := newSubClient(t, router, token)

@@ -128,7 +128,7 @@ func (c *subCtx) addSongs(playlistID string, ids []string) error {
 	return nil
 }
 
-func (c *subCtx) replaceSongs(playlistID string, songs []string) error {
+func (c *subCtx) editSongs(playlistID string, edit func(v viewer) error) error {
 	p, err := c.s.visiblePlaylist(c.userID, playlistID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.CanEdit {
 		return subFail(subErrNotFound, "playlist not found")
@@ -136,7 +136,7 @@ func (c *subCtx) replaceSongs(playlistID string, songs []string) error {
 	if err != nil {
 		return err
 	}
-	err = c.s.replacePlaylistSongs(viewerOf(c.r), playlistID, songs)
+	err = edit(viewerOf(c.r))
 	if errors.Is(err, errNotFound) || goneFromDeezer(err) {
 		return subFail(subErrNotFound, "song not found")
 	}
@@ -153,7 +153,7 @@ func subsonicCreatePlaylist(c *subCtx) error {
 		if id, err = c.catalogParam("playlistId", subPlaylist); err != nil {
 			return err
 		}
-		if err := c.replaceSongs(id, songs); err != nil {
+		if err := c.editSongs(id, func(v viewer) error { return c.s.replacePlaylistSongs(v, id, songs) }); err != nil {
 			return err
 		}
 	} else {
@@ -177,11 +177,6 @@ func subsonicCreatePlaylist(c *subCtx) error {
 	return c.ok("playlist", p)
 }
 
-func (c *subCtx) removeItem(playlistID string, item int64) error {
-	return c.call(c.s.handleRemoveFromPlaylist, "DELETE", "/",
-		map[string]string{"id": playlistID, "item": strconv.FormatInt(item, 10)}, nil, nil)
-}
-
 func subsonicUpdatePlaylist(c *subCtx) error {
 	id, err := c.catalogParam("playlistId", subPlaylist)
 	if err != nil {
@@ -202,10 +197,11 @@ func subsonicUpdatePlaylist(c *subCtx) error {
 			return err
 		}
 	}
-	add, err := c.songIDs("songIdToAdd")
+	songs, err := c.songIDs("songIdToAdd")
 	if err != nil {
 		return err
 	}
+	var removed []int64
 	if remove := c.params("songIndexToRemove"); len(remove) > 0 {
 		_, items, err := c.playlist(id)
 		if err != nil {
@@ -216,13 +212,13 @@ func subsonicUpdatePlaylist(c *subCtx) error {
 			if err != nil || i < 0 || i >= len(items) {
 				return subFail(subErrNotFound, "no song at index "+s)
 			}
-			if err := c.removeItem(id, items[i].ItemID); err != nil {
-				return err
-			}
+			removed = append(removed, items[i].ItemID)
 		}
 	}
-	if err := c.addSongs(id, add); err != nil {
-		return err
+	if len(removed)+len(songs) > 0 {
+		if err := c.editSongs(id, func(v viewer) error { return c.s.changePlaylistSongs(v, id, removed, songs) }); err != nil {
+			return err
+		}
 	}
 	return c.ok("", nil)
 }

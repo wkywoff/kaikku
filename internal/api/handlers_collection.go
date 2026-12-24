@@ -649,6 +649,39 @@ type playlistRow struct {
 	song, meta string
 }
 
+func (s *Server) playlistSnapshots(v viewer, playlistID string, songs []string) (metas map[string]string, added []string, err error) {
+	rows, err := s.DB.Query(`SELECT deezer_id, meta FROM playlist_items WHERE playlist_id = $1 AND deezer_id = ANY($2)`, playlistID, pq.Array(songs))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	metas = map[string]string{}
+	for rows.Next() {
+		var song, meta string
+		if err := rows.Scan(&song, &meta); err != nil {
+			return nil, nil, err
+		}
+		metas[song] = meta
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	for _, song := range songs {
+		if _, known := metas[song]; !known {
+			metas[song] = ""
+			added = append(added, song)
+		}
+	}
+	found, err := s.songSnapshots(v, added)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, song := range added {
+		metas[song] = found[i]
+	}
+	return metas, added, nil
+}
+
 func playlistRows(q querier, playlistID string) ([]playlistRow, error) {
 	rows, err := q.Query(`SELECT id, deezer_id, meta FROM playlist_items WHERE playlist_id = $1 ORDER BY position, id`, playlistID)
 	if err != nil {
@@ -701,29 +734,10 @@ func (s *Server) replacePlaylistSongs(v viewer, playlistID string, songs []strin
 	for _, it := range items {
 		shown[it.ItemID] = !it.Hidden
 	}
-	rows, err := playlistRows(s.DB, playlistID)
+	metas, added, err := s.playlistSnapshots(v, playlistID, songs)
 	if err != nil {
 		return err
 	}
-	metas := map[string]string{}
-	for _, row := range rows {
-		metas[row.song] = row.meta
-	}
-	var added []string
-	for _, song := range songs {
-		if _, known := metas[song]; !known {
-			metas[song] = ""
-			added = append(added, song)
-		}
-	}
-	found, err := s.songSnapshots(v, added)
-	if err != nil {
-		return err
-	}
-	for i, song := range added {
-		metas[song] = found[i]
-	}
-
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -732,7 +746,8 @@ func (s *Server) replacePlaylistSongs(v viewer, playlistID string, songs []strin
 	if err := tx.QueryRow(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`, playlistID).Scan(new(int)); err != nil {
 		return err
 	}
-	if rows, err = playlistRows(tx, playlistID); err != nil {
+	rows, err := playlistRows(tx, playlistID)
+	if err != nil {
 		return err
 	}
 	list, dropped := arrangePlaylist(rows, songs, metas, shown)
@@ -757,6 +772,44 @@ func (s *Server) replacePlaylistSongs(v viewer, playlistID string, songs []strin
 		   FROM unnest($3::bigint[], $4::text[], $5::text[]) WITH ORDINALITY AS n(id, song, meta, position)
 		  WHERE n.id = 0`,
 		playlistID, v.userID, pq.Array(ids), pq.Array(ordered), pq.Array(snapshots)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, playlistID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.downloadTracks(v.userID, added...)
+	return nil
+}
+
+func (s *Server) changePlaylistSongs(v viewer, playlistID string, removed []int64, songs []string) error {
+	metas, added, err := s.playlistSnapshots(v, playlistID, songs)
+	if err != nil {
+		return err
+	}
+	snapshots := make([]string, len(songs))
+	for i, song := range songs {
+		snapshots[i] = metas[song]
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`, playlistID).Scan(new(int)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM playlist_items WHERE playlist_id = $1 AND id = ANY($2)`, playlistID, pq.Array(removed)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by)
+		 SELECT $1::uuid, last.position + n.position, n.song, n.meta::jsonb, $2::uuid
+		   FROM (SELECT coalesce(max(position), 0) AS position FROM playlist_items WHERE playlist_id = $1::uuid) last,
+		        unnest($3::text[], $4::text[]) WITH ORDINALITY AS n(song, meta, position)`,
+		playlistID, v.userID, pq.Array(songs), pq.Array(snapshots)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, playlistID); err != nil {
