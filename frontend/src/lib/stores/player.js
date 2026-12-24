@@ -119,6 +119,7 @@ function createPlayerStore() {
   let preloadedForIndex = null;
   let preloadReady = false;
   let fadeStarted = false;
+  let transition = 0;
   let retriedTrack = null;
   let loadAuto = false;
   let skipsInRow = 0;
@@ -309,8 +310,10 @@ function createPlayerStore() {
     const targetVolume = s.volume * trackGain(inactive);
 
     const nextEl = elements[inactive];
+    const own = ++transition;
     nextEl.currentTime = 0;
     nextEl.play().catch((e) => {
+      if (own !== transition) return;
       console.error('crossfade start failed', e);
       nextEl.pause();
       inactiveGain.gain.cancelScheduledValues(ctxTime());
@@ -370,8 +373,10 @@ function createPlayerStore() {
     const nextEl = elements[inactive];
     gains[inactive].gain.cancelScheduledValues(ctxTime());
     gains[inactive].gain.value = get(state).volume * trackGain(inactive);
+    const own = ++transition;
     nextEl.currentTime = 0;
     nextEl.play().catch((e) => {
+      if (own !== transition) return;
       console.error('gapless start failed', e);
       nextEl.pause();
       gains[inactive].gain.value = 0;
@@ -426,6 +431,7 @@ function createPlayerStore() {
     preloadedForIndex = null;
     preloadReady = false;
     fadeStarted = false;
+    transition++;
     listening.newPlay();
     loadAuto = true;
 
@@ -460,6 +466,7 @@ function createPlayerStore() {
     preloadedForIndex = null;
     preloadReady = false;
     fadeStarted = false;
+    transition++;
   }
 
   function parkPaused() {

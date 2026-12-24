@@ -1672,3 +1672,32 @@ test('the volume set during a crossfade applies to the incoming song', async () 
   assert.deepEqual(calls.filter(([kind]) => kind === 'linearRampToValueAtTime').map(([, value]) => value), [0.25]);
   player.setVolume(1);
 });
+
+test('a pause while the next song still buffers does not leave it silent', async () => {
+  settings.set('crossfade', false);
+  player.setVolume(1);
+  await player.playQueue([{ id: 'slow1', title: 'One' }, { id: 'slow2', title: 'Two' }], 0);
+  const el = elementWith('slow1');
+  el.duration = 200;
+  el.currentTime = 195;
+  el.dispatch('timeupdate');
+  await pass(5);
+  const next = elementWith('slow2');
+  let interrupt;
+  const play = next.play;
+  next.play = function () {
+    play.call(this);
+    return new Promise((_, reject) => (interrupt = reject));
+  };
+  el.finish();
+  next.play = play;
+  assert.equal(stateOf().index, 1);
+
+  player.toggle();
+  interrupt(new DOMException('interrupted by pause()', 'AbortError'));
+  await pass();
+  player.toggle();
+  assert.equal(next.paused, false);
+  const gain = FakeAudioContext.first.gainNodes[FakeAudio.instances.indexOf(next)].gain;
+  assert.equal(gain.value, 1);
+});
