@@ -420,7 +420,10 @@ function createPlayerStore() {
       return;
     }
     let nextIndex = followingIndex(s);
-    if (nextIndex === null && autoplayOn() && (await extendWithAutoplay())) {
+    if (nextIndex === null && autoplayOn()) {
+      const seq = loadSeq;
+      await extendWithAutoplay();
+      if (seq !== loadSeq) return;
       s = get(state);
       nextIndex = followingIndex(s);
     }
@@ -800,7 +803,12 @@ function createPlayerStore() {
 
   async function next() {
     let i = followingIndex(get(state));
-    if (i === null && autoplayOn() && (await extendWithAutoplay())) i = followingIndex(get(state));
+    if (i === null && autoplayOn()) {
+      const seq = loadSeq;
+      await extendWithAutoplay();
+      if (seq !== loadSeq) return;
+      i = followingIndex(get(state));
+    }
     if (i !== null) await goTo(i, true);
   }
 

@@ -1820,3 +1820,25 @@ test('a song added while the last one fades into the first one plays next', asyn
     player.cycleRepeat();
   }
 });
+
+test('a song picked while autoplay looks for more is not replaced', async () => {
+  settings.set('crossfade', false);
+  settings.set('autoplay', true);
+  let found;
+  player.setHooks({ autoplay: () => new Promise((r) => (found = r)) });
+  try {
+    for (const leave of [(el) => el.finish(), () => player.next()]) {
+      await player.playQueue([{ id: 'auto1', title: 'One' }, { id: 'auto2', title: 'Two' }], 1);
+      leave(elementWith('auto2'));
+      await pass();
+      await player.jumpTo(0);
+      found([{ id: 'auto3', title: 'Three' }]);
+      await pass(5);
+      assert.equal(stateOf().index, 0);
+      assert.equal(stateOf().queue.length, 3);
+    }
+  } finally {
+    settings.set('autoplay', false);
+    player.setHooks({ autoplay: null });
+  }
+});
