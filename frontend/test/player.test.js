@@ -1374,3 +1374,28 @@ test('a seek made while the link is on the way is kept', async () => {
     held.delete('seek1');
   }
 });
+
+test('Play after a song failed to start tries that song again, not the one before it', async () => {
+  settings.set('crossfade', false);
+  failingLinks.add('again2');
+  try {
+    await player.playQueue([{ id: 'again1', title: 'Before' }, missing('again2')], 0);
+    const el = elementWith('again1');
+    el.currentTime = 120;
+    el.dispatch('timeupdate');
+    await player.jumpTo(1);
+    assert.equal(stateOf().isPlaying, false);
+    el.dispatch('timeupdate');
+    assert.equal(stateOf().currentTime, 0, 'the position of the song before does not leak in');
+
+    failingLinks.delete('again2');
+    await player.toggle();
+    assert.ok(el.src.includes('again2'));
+    assert.equal(stateOf().isPlaying, true);
+    el.currentTime = 0;
+    el.dispatch('loadedmetadata');
+    assert.equal(el.currentTime, 0);
+  } finally {
+    failingLinks.delete('again2');
+  }
+});

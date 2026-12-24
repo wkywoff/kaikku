@@ -455,6 +455,8 @@ function createPlayerStore() {
   async function trackFailed(track, err = null) {
     const notFound = err?.data?.reason === 'not_found';
     const text = translate(get(lang), notFound ? 'player.notFound' : 'player.failed', { title: track.title });
+    restoredPending = true;
+    updateMediaSession(track);
     state.update((x) => ({ ...x, error: text, isPlaying: false, isLoading: false }));
     toast(text, 'error', notFound ? 6000 : undefined);
     if (!loadAuto || skipsInRow >= MAX_SKIPS) return;
@@ -632,6 +634,7 @@ function createPlayerStore() {
     const s = get(state);
     const track = s.queue[s.index];
     if (!track) return Promise.resolve();
+    retriedTrack = null;
     return loadTrack(track, s.currentTime).catch((e) => {
       console.error('restore failed', e);
       state.update((x) => ({ ...x, isLoading: false }));
