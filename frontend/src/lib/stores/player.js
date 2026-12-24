@@ -69,12 +69,15 @@ function createPlayerStore() {
   const queueOf = (s) => ({ queue: s.queue, index: s.index, unshuffled });
 
   let restoredPending = !!saved;
+  let onAir = null;
+  const inElement = () => onAir !== null && onAir === currentEntry();
 
   let hooks = { onPlayed: null, onListened: null, autoplay: null, onTrackStart: null, onScrobble: null };
-  const listening = createListenTracker(
-    () => hooks,
-    () => get(state).queue[get(state).index],
-  );
+  const currentEntry = () => {
+    const s = get(state);
+    return s.queue[s.index];
+  };
+  const listening = createListenTracker(() => hooks, currentEntry);
   let autoplayPending = null;
   let autoplayFailedAfter = null;
 
@@ -180,7 +183,7 @@ function createPlayerStore() {
 
   function attachElementListeners(el, slot) {
     el.addEventListener('timeupdate', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       state.update((s) => ({ ...s, currentTime: el.currentTime }));
       sleepTimer.check();
       listening.tick(el);
@@ -195,12 +198,12 @@ function createPlayerStore() {
       skipsInRow = 0;
     });
     el.addEventListener('loadedmetadata', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       state.update((s) => ({ ...s, duration: el.duration }));
     });
     for (const type of ['playing', 'pause', 'seeked', 'durationchange']) {
       el.addEventListener(type, () => {
-        if (slot === activeSlot) updatePositionState(el);
+        if (slot === activeSlot && inElement()) updatePositionState(el);
       });
     }
     el.addEventListener('play', () => {
@@ -216,19 +219,19 @@ function createPlayerStore() {
       setPlaybackState('paused');
     });
     el.addEventListener('waiting', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       state.update((s) => ({ ...s, isLoading: true }));
     });
     el.addEventListener('canplay', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       state.update((s) => ({ ...s, isLoading: false }));
     });
     el.addEventListener('ended', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       handleActiveEnded();
     });
     el.addEventListener('error', () => {
-      if (slot !== activeSlot) return;
+      if (slot !== activeSlot || !inElement()) return;
       handlePlaybackError();
     });
   }
@@ -406,6 +409,7 @@ function createPlayerStore() {
     loadAuto = true;
 
     const track = get(state).queue[newIndex];
+    onAir = track;
     hooks.onTrackStart?.(track);
     state.update((x) => ({
       ...x,
@@ -468,6 +472,7 @@ function createPlayerStore() {
     ensureContext();
     endSleepFade();
     restoredPending = false;
+    onAir = null;
     if (resumeAt === 0) listening.newPlay();
     if (audioContext?.state === 'suspended') {
       try {
@@ -478,7 +483,13 @@ function createPlayerStore() {
     }
     cancelPendingCrossfade();
 
-    state.update((s) => ({ ...s, isLoading: true, error: null }));
+    state.update((s) => ({
+      ...s,
+      isLoading: true,
+      error: null,
+      currentTime: resumeAt,
+      duration: track.durationMs ? track.durationMs / 1000 : s.duration,
+    }));
     hooks.onTrackStart?.(track);
     let source;
     try {
@@ -492,6 +503,7 @@ function createPlayerStore() {
     if (seq !== loadSeq) return;
     const { url, gainDb } = source;
     const el = elements[activeSlot];
+    onAir = track;
     el.src = url;
     slotGainDb[activeSlot] = gainDb || 0;
     gains[activeSlot].gain.value = get(state).volume * trackGain(activeSlot);
@@ -612,6 +624,7 @@ function createPlayerStore() {
     setSleepTimer(null);
     unshuffled = null;
     restoredPending = false;
+    onAir = null;
     state.update((s) => ({ ...s, queue: [], index: -1, isPlaying: false, isLoading: false, currentTime: 0, duration: 0, error: null }));
     clearTrack();
   }
@@ -658,7 +671,7 @@ function createPlayerStore() {
 
   async function prev({ always = false } = {}) {
     const s = get(state);
-    const el = restoredPending ? null : elements[activeSlot];
+    const el = !restoredPending && inElement() ? elements[activeSlot] : null;
     if (el && el.currentTime > 3 && !(always && s.index > 0)) {
       el.currentTime = 0;
       return;
@@ -787,8 +800,7 @@ function createPlayerStore() {
   }
 
   function position() {
-    const el = elements[activeSlot];
-    return el && !restoredPending ? el.currentTime : get(state).currentTime;
+    return !restoredPending && inElement() ? elements[activeSlot].currentTime : get(state).currentTime;
   }
 
   const smoothTime = createSmoothTime(state, position);

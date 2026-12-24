@@ -63,6 +63,7 @@ class FakeAudioContext {
     this.state = 'running';
     this.gainCalls = [];
     this.gainNodes = [];
+    FakeAudioContext.first ??= this;
     FakeAudioContext.last = this;
   }
   createMediaElementSource() {
@@ -1290,4 +1291,44 @@ test('a swipe back always goes to the previous song, the button restarts after 3
   await player.prev({ always: true });
   player.subscribe((v) => (s = v))();
   assert.equal(s.index, 0, 'свайп — к предыдущему');
+});
+
+const stateOf = () => {
+  let s;
+  player.subscribe((v) => (s = v))();
+  return s;
+};
+const pass = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const elementWith = (id) => FakeAudio.instances.find((e) => e.src.includes(id));
+
+test('a song skipped to is not counted as played while its link is on the way', async () => {
+  settings.set('crossfade', false);
+  const played = [];
+  player.setHooks({ onPlayed: (e) => played.push(e.id) });
+  let release;
+  held.set('skip2', new Promise((r) => (release = r)));
+  try {
+    await player.playQueue([{ id: 'skip1', title: 'One' }, { id: 'skip2', title: 'Two' }, { id: 'skip3', title: 'Three' }], 0);
+    const el = elementWith('skip1');
+    el.duration = 200;
+    el.currentTime = 100;
+    el.dispatch('timeupdate');
+    const going = player.next();
+    await pass();
+    el.currentTime = 101;
+    el.dispatch('timeupdate');
+    assert.deepEqual(played, ['skip1']);
+    assert.equal(stateOf().currentTime, 0, 'the new song shows its own position');
+    assert.equal(player.position(), 0);
+
+    el.dispatch('ended');
+    await pass();
+    assert.equal(stateOf().index, 1, 'the end of the old song does not move past the chosen one');
+    release();
+    await going;
+    assert.ok(el.src.includes('skip2'));
+  } finally {
+    held.delete('skip2');
+    player.setHooks({ onPlayed: null });
+  }
 });
