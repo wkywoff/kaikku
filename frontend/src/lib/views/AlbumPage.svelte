@@ -11,7 +11,7 @@
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playRows, playingContext, isContext, queueRow } from '../library.js';
+  import { refresh, playRows, playingContext, isContext, queueRows } from '../library.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { toast } from '../stores/toast.js';
   import { shareItem } from '../share.js';
@@ -171,7 +171,7 @@
         label: $t('menu.addToQueue'),
         icon: ListEnd,
         onClick: () => {
-          rows.forEach(queueRow);
+          queueRows(rows);
           toast($t('menu.queued'));
         },
       },

@@ -1842,3 +1842,23 @@ test('a song picked while autoplay looks for more is not replaced', async () => 
     player.setHooks({ autoplay: null });
   }
 });
+
+test('adding an album to the queue saves the queue once', async () => {
+  const { queueRows } = await import('../src/lib/library.js');
+  settings.set('crossfade', false);
+  await player.playQueue([{ id: 'bulk0', title: 'Zero' }], 0);
+  const { setItem } = localStorage;
+  let writes = 0;
+  localStorage.setItem = (key, value) => {
+    if (key === 'kaikku_queue') writes++;
+    setItem(key, value);
+  };
+  try {
+    queueRows(Array.from({ length: 300 }, (_, i) => ({ deezerId: `bulk${i + 1}`, title: `Song ${i + 1}`, artists: [] })));
+  } finally {
+    localStorage.setItem = setItem;
+  }
+  assert.equal(writes, 1);
+  assert.equal(stateOf().queue.length, 301);
+  assert.equal(stateOf().queue[300].title, 'Song 300');
+});

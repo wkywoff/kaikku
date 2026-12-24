@@ -5,7 +5,7 @@
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playRows, playingContext, isContext, queueRow, syncContext } from '../library.js';
+  import { refresh, playRows, playingContext, isContext, queueRows, syncContext } from '../library.js';
   import { refreshPlaylists } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import { rowFromCollectionTrack, filterRows } from '../rows.js';
@@ -104,7 +104,7 @@
         label: $t('menu.addToQueue'),
         icon: ListEnd,
         onClick: () => {
-          rows.forEach(queueRow);
+          queueRows(rows);
           toast($t('menu.queued'));
         },
       });

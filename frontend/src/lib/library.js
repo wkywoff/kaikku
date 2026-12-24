@@ -107,6 +107,10 @@ export function queueRow(row) {
   player.addToQueue(playerEntry(row, trackIdOf(row)));
 }
 
+export function queueRows(rows) {
+  player.appendToQueue(rows.map((row) => playerEntry(row, trackIdOf(row))));
+}
+
 export function playNextRow(row) {
   player.playNext(playerEntry(row, trackIdOf(row)));
 }

@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { paths, navigate } from './stores/nav.js';
 import { playlists, savedAlbumIds, followedIds, toggleSaveAlbum, toggleFollow, addToPlaylist, createPlaylist } from './stores/collection.js';
 import { toast } from './stores/toast.js';
-import { refresh, queueRow, playArtistRadio, mixRow } from './library.js';
+import { refresh, queueRows, playArtistRadio, mixRow } from './library.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
 import { shareItem, linkItems } from './share.js';
 import ListPlus from '@lucide/svelte/icons/list-plus';
@@ -41,7 +41,7 @@ function queueItem(load) {
     onClick: () =>
       load()
         .then((rows) => {
-          rows.forEach(queueRow);
+          queueRows(rows);
           toast(tr('menu.queued'));
         })
         .catch(report),
