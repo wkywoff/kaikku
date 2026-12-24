@@ -1727,3 +1727,67 @@ test('a late link of a removed song is not played under the title of the next on
     held.delete('lateX');
   }
 });
+
+async function nearTheEnd(id, next) {
+  settings.set('crossfade', false);
+  await player.playQueue([{ id, title: id }, next], 0);
+  const el = elementWith(id);
+  el.duration = 200;
+  let time = 191;
+  return {
+    el,
+    ticks: async (n) => {
+      for (let i = 0; i < n; i++) {
+        el.currentTime = time += 0.25;
+        el.dispatch('timeupdate');
+        await new Promise((r) => setImmediate(r));
+      }
+    },
+  };
+}
+const requestsFor = (id) => streamedUrls.filter((url) => url.includes(id)).length;
+
+test('a next song that cannot be prepared is asked for a few times, not on every tick', async (t) => {
+  failingLinks.add('busy2');
+  notFoundLinks.add('gone2');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  try {
+    const busy = await nearTheEnd('busy1', missing('busy2'));
+    await busy.ticks(4);
+    assert.equal(requestsFor('busy2'), 1);
+    for (let i = 0; i < 6; i++) {
+      t.mock.timers.tick(3000);
+      await busy.ticks(2);
+    }
+    assert.equal(requestsFor('busy2'), 3);
+
+    const gone = await nearTheEnd('gone1', missing('gone2'));
+    await gone.ticks(4);
+    t.mock.timers.tick(3000);
+    await gone.ticks(4);
+    assert.equal(requestsFor('gone2'), 1, 'a song that is not on YouTube is not asked for twice');
+  } finally {
+    failingLinks.delete('busy2');
+    notFoundLinks.delete('gone2');
+  }
+});
+
+test('a prepared song whose audio breaks is prepared again before the current one ends', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { el, ticks } = await nearTheEnd('fix1', missing('fix2'));
+  await ticks(1);
+  const next = elementWith('fix2');
+  next.dispatch('error');
+  await ticks(2);
+  assert.equal(requestsFor('fix2'), 1);
+  t.mock.timers.tick(3000);
+  await ticks(1);
+  assert.equal(requestsFor('fix2'), 2);
+
+  next.dispatch('error');
+  el.finish();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(stateOf().index, 1);
+  assert.equal(requestsFor('fix2'), 3, 'a broken song is not started, its link is asked for anew');
+  assert.ok(el.src.includes('fix2'));
+});

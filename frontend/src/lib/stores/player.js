@@ -33,6 +33,9 @@ const GAPLESS_PRELOAD_SECONDS = 10;
 const GAPLESS_SCHEDULE_SECONDS = 1.2;
 const GAPLESS_LEAD = 0.005;
 
+const PRELOAD_TRIES = 3;
+const PRELOAD_RETRY_MS = 3000;
+
 const DOUBLE_TAP_MS = 1000;
 const LINK_TIMEOUT_MS = 15000;
 const PREPARED_LINK_MS = 5 * 60000;
@@ -118,6 +121,7 @@ function createPlayerStore() {
   let activeSlot = 0;
   let preloadedForIndex = null;
   let preloadReady = false;
+  let preloadTrouble = null;
   let fadeStarted = false;
   let transition = 0;
   let retriedTrack = null;
@@ -245,9 +249,23 @@ function createPlayerStore() {
       handleActiveEnded();
     });
     el.addEventListener('error', () => {
-      if (slot !== activeSlot || !inElement()) return;
-      handlePlaybackError();
+      if (slot !== activeSlot) preparedSongFailed();
+      else if (inElement()) handlePlaybackError();
     });
+  }
+
+  function preloadFailed(track, final) {
+    const tries = preloadTrouble?.track === track ? preloadTrouble.tries + 1 : 1;
+    preloadTrouble = { track, tries, until: final || tries >= PRELOAD_TRIES ? Infinity : Date.now() + PRELOAD_RETRY_MS };
+    preloadedForIndex = null;
+    preloadReady = false;
+  }
+
+  function preparedSongFailed() {
+    if (!preloadReady) return;
+    const track = get(state).queue[preloadedForIndex];
+    cancelPendingCrossfade();
+    preloadFailed(track, false);
   }
 
   async function maybeStartPreload(activeEl) {
@@ -266,11 +284,12 @@ function createPlayerStore() {
     }
     if (nextIndex === s.index) return;
     if (preloadedForIndex === nextIndex) return;
+    const nextTrack = s.queue[nextIndex];
+    if (preloadTrouble?.track === nextTrack && Date.now() < preloadTrouble.until) return;
 
     preloadedForIndex = nextIndex;
     preloadReady = false;
     const own = transition;
-    const nextTrack = s.queue[nextIndex];
     try {
       const source = await resolveSource(nextTrack);
       if (directAudio) {
@@ -287,8 +306,8 @@ function createPlayerStore() {
       el.load();
       preloadReady = true;
     } catch (e) {
-      if (own === transition) preloadedForIndex = null;
-      console.error('crossfade preload failed', e);
+      console.error('preparing the next song failed', e);
+      if (own === transition) preloadFailed(nextTrack, e.status >= 400 && e.status < 500);
     }
   }
 
@@ -559,6 +578,7 @@ function createPlayerStore() {
     restoredPending = false;
     onAir = null;
     startAt = 0;
+    preloadTrouble = null;
     if (resumeAt === 0) listening.newPlay();
     if (audioContext?.state === 'suspended') {
       try {
