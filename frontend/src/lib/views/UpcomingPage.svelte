@@ -6,7 +6,7 @@
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { setRouteTitle } from '../stores/title.js';
-  import { libraryState, refresh, playRows, isCurrentRow } from '../library.js';
+  import { playRows, isCurrentRow } from '../library.js';
   import { rowFromDeezerTrack } from '../rows.js';
   import { isOut, longDuration, recordTypeLabel, tracksCount, upcomingDate, upcomingDay } from '../format.js';
   import Hero from '../components/Hero.svelte';
@@ -41,7 +41,6 @@
       rows = data.tracks.map((tr) => ({ ...rowFromDeezerTrack(tr), pending: !tr.id }));
       album = data.upcoming;
       tint.from(album.cover_url);
-      refresh(rows.map((r) => r.deezerId));
     } catch (e) {
       if (artistId === $navStore.id) error = e.message;
     }
@@ -52,7 +51,7 @@
   $: totalSec = rows.every((r) => r.durationMs) ? rows.reduce((sum, r) => sum + r.durationMs / 1000, 0) : 0;
   $: length = [tracksCount(rows.length, $lang), totalSec && longDuration(totalSec, $lang)].filter(Boolean).join(', ');
   $: playable = rows.some((r) => !r.pending);
-  $: playingHere = rows.some((r) => isCurrentRow(r, $nowPlaying, $libraryState));
+  $: playingHere = rows.some((r) => isCurrentRow(r, $nowPlaying));
 
   function onPlay() {
     if (playingHere) return player.toggle();

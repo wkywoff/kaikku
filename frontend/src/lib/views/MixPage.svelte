@@ -6,7 +6,7 @@
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { setRouteTitle, APP_NAME } from '../stores/title.js';
-  import { refresh, playRows, playingContext, isContext, mixRow } from '../library.js';
+  import { playRows, playingContext, isContext, mixRow } from '../library.js';
   import { createPlaylist } from '../stores/collection.js';
   import { tracksCount, longDuration } from '../format.js';
   import { mixTitle, mixDescription, mixHue, mixColor } from '../mixes.js';
@@ -38,7 +38,6 @@
       const data = await api.mix(id);
       mix = data.mix;
       rows = data.tracks.map(mixRow);
-      refresh(rows.map((r) => r.deezerId));
     } catch (e) {
       if (e.status === 404) {
         missing = true;

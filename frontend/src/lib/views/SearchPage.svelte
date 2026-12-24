@@ -10,7 +10,7 @@
   import { api } from '../api.js';
   import { navStore, paths, link, lastSearch } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
+  import { playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { toast } from '../stores/toast.js';
   import { recordTypeLabel, year } from '../format.js';
@@ -61,7 +61,6 @@
     const cached = cache.get(q);
     results = cached || null;
     loading = !cached;
-    if (cached) refresh(cached.tracks.map((t) => t.id));
     const controller = new AbortController();
     inflight = controller;
     try {
@@ -69,7 +68,6 @@
       if (my !== seq) return;
       cache.set(q, fresh);
       results = fresh;
-      refresh(fresh.tracks.map((t) => t.id));
     } catch (e) {
       if (my === seq && e.name !== 'AbortError') error = e.message;
     } finally {

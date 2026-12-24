@@ -1876,3 +1876,18 @@ test('Play on a whole list moves past a song that cannot be played', async () =>
     failingLinks.delete('whole1');
   }
 });
+
+test('radio starts with one request before the link of its first song', async () => {
+  const { playArtistRadio } = await import('../src/lib/library.js');
+  radioTracks.direct = [{ id: 'dir1', title: 'One', artist: 'A', artist_id: '7' }, { id: 'dir2', title: 'Two', artist: 'A', artist_id: '7' }];
+  const asked = [];
+  const real = global.fetch;
+  await withFetch(
+    (url) => {
+      asked.push(url);
+      return real(url);
+    },
+    () => playArtistRadio('direct'),
+  );
+  assert.deepEqual(asked.slice(0, 2), ['/api/discover/artists/direct/radio', `/api/stream/deezer/${stateOf().queue[stateOf().index].deezerId}/url`]);
+});

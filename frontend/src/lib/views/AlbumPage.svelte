@@ -11,7 +11,7 @@
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playRows, playingContext, isContext, queueRows } from '../library.js';
+  import { playRows, playingContext, isContext, queueRows } from '../library.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { toast } from '../stores/toast.js';
   import { shareItem } from '../share.js';
@@ -138,7 +138,6 @@
     album = data.album;
     rows = data.rows;
     tint.from(album.coverUrl);
-    refresh(rows.map((r) => r.deezerId));
   }
 
   $: saved = !!album?.deezerId && $savedAlbumIds.has(album.deezerId);

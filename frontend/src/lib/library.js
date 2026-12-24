@@ -1,36 +1,18 @@
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import { api } from './api.js';
 import { player, select } from './stores/player.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
 import { canEdit, me } from './stores/me.js';
 
-export const libraryState = writable({});
-
-export async function refresh(ids) {
-  const unique = [...new Set(ids.filter(Boolean))];
-  if (unique.length === 0) return;
-  try {
-    const found = await api.ingestLookup(unique);
-    const known = {};
-    for (const id of unique) if (found[id]?.track_id) known[id] = { trackId: found[id].track_id };
-    if (Object.keys(known).length) libraryState.update((m) => ({ ...m, ...known }));
-  } catch {
-  }
-}
-
-export function trackIdOf(row, state = get(libraryState)) {
-  return row.libraryTrackId || (row.deezerId && state[row.deezerId]?.trackId) || null;
-}
-
-export function isCurrentRow(row, current, state = get(libraryState)) {
+export function isCurrentRow(row, current) {
   if (!current) return false;
   if (current.deezerId && row.deezerId === current.deezerId) return true;
-  return !!current.id && trackIdOf(row, state) === current.id;
+  return !!current.id && row.libraryTrackId === current.id;
 }
 
-export function playerEntry(row, trackId, context = null) {
+export function playerEntry(row, context = null) {
   return {
-    id: trackId,
+    id: row.libraryTrackId || null,
     deezerId: row.deezerId || null,
     title: row.title,
     artists: row.artists || [],
@@ -45,16 +27,14 @@ export function playerEntry(row, trackId, context = null) {
 }
 
 export function playRows(rows, index, context = null, { chosen = index !== null } = {}) {
-  const state = get(libraryState);
   const entries = [];
   let start = -1;
   const skipHidden = !get(canEdit);
   rows.forEach((r, i) => {
-    const id = trackIdOf(r, state);
-    if (!id && !r.deezerId) return;
+    if (!r.libraryTrackId && !r.deezerId) return;
     if (r.hidden && skipHidden) return;
     if (i === index) start = entries.length;
-    entries.push(playerEntry(r, id, context));
+    entries.push(playerEntry(r, context));
   });
   if (index === null) start = entries.length ? null : -1;
   if (start === -1) return;
@@ -68,8 +48,7 @@ export function isContext(ctx, kind, id = '') {
 }
 
 export function syncContext(kind, id, rows) {
-  const state = get(libraryState);
-  dropContext((ctx) => isContext(ctx, kind, id), (entry) => rows.some((r) => isCurrentRow(r, entry, state)));
+  dropContext((ctx) => isContext(ctx, kind, id), (entry) => rows.some((r) => isCurrentRow(r, entry)));
 }
 
 export function syncLikedContext(ids) {
@@ -87,7 +66,6 @@ export async function playFrom(kind, id, loadRows) {
   if (isContext(s.queue[s.index]?.context, kind, id)) return player.toggle();
   const rows = await loadRows();
   if (!rows.length) return;
-  await refresh(rows.map((r) => r.deezerId));
   return playRows(rows, null, { kind, id }, { chosen: false });
 }
 
@@ -104,15 +82,15 @@ export const playMix = (id) => playFrom('mix', id, async () => (await api.mix(id
 export const mixRow = (tr) => ({ ...rowFromDeezerTrack(tr), trackNo: null, discNo: null });
 
 export function queueRow(row) {
-  player.addToQueue(playerEntry(row, trackIdOf(row)));
+  player.addToQueue(playerEntry(row));
 }
 
 export function queueRows(rows) {
-  player.appendToQueue(rows.map((row) => playerEntry(row, trackIdOf(row))));
+  player.appendToQueue(rows.map((row) => playerEntry(row)));
 }
 
 export function playNextRow(row) {
-  player.playNext(playerEntry(row, trackIdOf(row)));
+  player.playNext(playerEntry(row));
 }
 
 export function rowFromEntry(entry) {
@@ -136,9 +114,7 @@ export function mainArtistId(entry) {
 
 async function radioRows(artistId, exclude = new Set()) {
   const { tracks } = await api.artistRadio(artistId);
-  const rows = tracks.map((tr) => rowFromDeezerTrack(tr)).filter((r) => !exclude.has(r.deezerId));
-  await refresh(rows.map((r) => r.deezerId));
-  return rows;
+  return tracks.map((tr) => rowFromDeezerTrack(tr)).filter((r) => !exclude.has(r.deezerId));
 }
 
 export async function playWithSimilar(row) {
@@ -149,8 +125,7 @@ export async function playWithSimilar(row) {
   const rows = await similar;
   const s = get(player);
   if (!rows.length || s.queue.length !== 1 || s.queue[0].deezerId !== row.deezerId) return;
-  const state = get(libraryState);
-  return player.appendToQueue(rows.map((r) => playerEntry(r, trackIdOf(r, state), context)));
+  return player.appendToQueue(rows.map((r) => playerEntry(r, context)));
 }
 
 export async function playArtistRadio(artistId, firstRow = null) {
@@ -189,7 +164,6 @@ player.setHooks({
     const artistId = mainArtistId(last);
     if (!artistId) return [];
     const rows = await radioRows(artistId, new Set(queue.map((e) => e.deezerId).filter(Boolean)));
-    const state = get(libraryState);
-    return rows.map((r) => playerEntry(r, trackIdOf(r, state), { kind: 'artist', id: artistId }));
+    return rows.map((r) => playerEntry(r, { kind: 'artist', id: artistId }));
   },
 });

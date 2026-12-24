@@ -5,7 +5,7 @@
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
-  import { refresh, playRows, playingContext, isContext } from '../library.js';
+  import { playRows, playingContext, isContext } from '../library.js';
   import { likedIds } from '../stores/collection.js';
   import { me } from '../stores/me.js';
   import { rowFromCollectionTrack, filterRows } from '../rows.js';
@@ -35,7 +35,6 @@
     try {
       const data = await api.likedTracks();
       all = data.tracks.map(rowFromCollectionTrack);
-      refresh(all.map((r) => r.deezerId));
     } catch (e) {
       error = e.message;
     } finally {

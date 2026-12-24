@@ -5,7 +5,7 @@
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playRows, playingContext, isContext, queueRows, syncContext } from '../library.js';
+  import { playRows, playingContext, isContext, queueRows, syncContext } from '../library.js';
   import { refreshPlaylists } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import { rowFromCollectionTrack, filterRows } from '../rows.js';
@@ -65,7 +65,6 @@
       rows = data.tracks.map(rowFromCollectionTrack);
       syncContext('playlist', playlist.id, rows);
       tint.from(playlist.covers[0] || null);
-      refresh(rows.map((r) => r.deezerId));
     } catch (e) {
       if (my === seq) error = e.message.includes('not found') ? $t('playlist.notFound') : e.message;
     } finally {

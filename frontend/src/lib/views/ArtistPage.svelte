@@ -11,7 +11,7 @@
   import { lang, settings } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { refresh, playRows, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
+  import { playRows, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
   import { likedIds, savedAlbumIds, followedIds, collectionLoaded, toggleFollow } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import Radio from '@lucide/svelte/icons/radio';
@@ -115,7 +115,6 @@
     setRouteTitle(`artist:${$navStore.id}`, artist.name);
     top = (data.top || []).map((tr) => ({ ...rowFromDeezerTrack(tr), trackNo: null, discNo: null }));
     tint.from(artist.picture_url);
-    refresh(top.map((r) => r.deezerId));
   }
 
   const byDate = (x, y) => (y.release_date || '').localeCompare(x.release_date || '');

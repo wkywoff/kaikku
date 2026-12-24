@@ -5,7 +5,7 @@
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { setRouteTitle } from '../stores/title.js';
-  import { refresh, playRows, playArtistTop, playingContext, isContext } from '../library.js';
+  import { playRows, playArtistTop, playingContext, isContext } from '../library.js';
   import { rowFromDeezerTrack } from '../rows.js';
   import { tagTitle, mixHue, mixColor } from '../mixes.js';
   import { artistMenuItems } from '../cardMenu.js';
@@ -34,7 +34,6 @@
     .genre(slug)
     .then((p) => {
       page = p;
-      refresh([...p.own, ...p.tracks].map((tr) => tr.id));
     })
     .catch((e) => {
       if (e.status === 404) {

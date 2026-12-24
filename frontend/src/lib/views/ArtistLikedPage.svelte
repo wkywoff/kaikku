@@ -13,7 +13,7 @@
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { setRouteTitle } from '../stores/title.js';
   import { toast } from '../stores/toast.js';
-  import { refresh, playRows, playingContext, isContext, playAlbum } from '../library.js';
+  import { playRows, playingContext, isContext, playAlbum } from '../library.js';
   import { likedIds, savedAlbumIds, collectionLoaded } from '../stores/collection.js';
   import { rowFromCollectionTrack } from '../rows.js';
   import { recordTypeLabel, year } from '../format.js';
@@ -65,7 +65,6 @@
     artist = data.artist;
     albums = data.albums;
     tracks = data.tracks.map(rowFromCollectionTrack);
-    refresh(tracks.map((r) => r.deezerId));
   }
 
   $: songs = $collectionLoaded ? tracks.filter((r) => $likedIds.has(r.deezerId)) : tracks;

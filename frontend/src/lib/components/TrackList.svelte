@@ -6,7 +6,7 @@
   import { link, fromHistory, paths } from '../stores/nav.js';
   import { settings, lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
-  import { libraryState, playRows, playWithSimilar, isCurrentRow } from '../library.js';
+  import { playRows, playWithSimilar, isCurrentRow } from '../library.js';
   import { likedIds, toggleLike } from '../stores/collection.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { trackMenuItems, trackMenuHeader } from '../trackMenu.js';
@@ -139,7 +139,7 @@
 
   function play(i) {
     if (unavailable(rows[i])) return;
-    if (isCurrentRow(rows[i], current, $libraryState)) player.toggle();
+    if (isCurrentRow(rows[i], current)) player.toggle();
     else if (playSimilar) playWithSimilar(rows[i]);
     else if (queue) playRows(queue, Math.max(queue.indexOf(rows[i]), 0), context);
     else playRows(rows, i, context);
@@ -308,7 +308,7 @@
   {/if}
 
   {#each rows as row, i (row.itemId || row.deezerId || row.libraryTrackId || i)}
-    {@const playing = isCurrentRow(row, current, $libraryState)}
+    {@const playing = isCurrentRow(row, current)}
     {@const liked = !!row.deezerId && $likedIds.has(row.deezerId)}
     {#if multiDisc && (i === 0 || (rows[i - 1].discNo || 1) !== (row.discNo || 1))}
       <div class="disc">{$t('tracks.disc', { n: row.discNo || 1 })}</div>

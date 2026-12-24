@@ -5,7 +5,7 @@
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { sized } from '../imageproxy.js';
-  import { refresh, playRows, playAlbum } from '../library.js';
+  import { playRows, playAlbum } from '../library.js';
   import { createPlaylist } from '../stores/collection.js';
   import { rowFromDeezerTrack } from '../rows.js';
   import { plural, longDate, wrappedSeasonYear, wrappedYearChoices } from '../format.js';
@@ -80,10 +80,8 @@
     return d ? `${days} ${hours}` : hours;
   }
 
-  async function playTop() {
-    if (!rows.length) return;
-    await refresh(rows.map((r) => r.deezerId));
-    playRows(rows, null, null);
+  function playTop() {
+    if (rows.length) playRows(rows, null, null);
   }
 
   async function saveTop() {

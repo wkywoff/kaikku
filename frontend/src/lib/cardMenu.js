@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { paths, navigate } from './stores/nav.js';
 import { playlists, savedAlbumIds, followedIds, toggleSaveAlbum, toggleFollow, addToPlaylist, createPlaylist } from './stores/collection.js';
 import { toast } from './stores/toast.js';
-import { refresh, queueRows, playArtistRadio, mixRow } from './library.js';
+import { queueRows, playArtistRadio, mixRow } from './library.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
 import { shareItem, linkItems } from './share.js';
 import ListPlus from '@lucide/svelte/icons/list-plus';
@@ -19,19 +19,12 @@ import Radio from '@lucide/svelte/icons/radio';
 
 const report = (e) => toast(e.message, 'error');
 
-async function loaded(load) {
-  const rows = await load();
-  await refresh(rows.map((r) => r.deezerId));
-  return rows;
+async function albumRows(id) {
+  const { album, tracks } = await api.discoverAlbum(id);
+  return tracks.map((tr) => rowFromDeezerTrack(tr, album));
 }
-
-const albumRows = (id) =>
-  loaded(async () => {
-    const { album, tracks } = await api.discoverAlbum(id);
-    return tracks.map((tr) => rowFromDeezerTrack(tr, album));
-  });
-const playlistRows = (id) => loaded(async () => (await api.getPlaylist(id)).tracks.map(rowFromCollectionTrack));
-const mixRows = (id) => loaded(async () => (await api.mix(id)).tracks.map(mixRow));
+const playlistRows = async (id) => (await api.getPlaylist(id)).tracks.map(rowFromCollectionTrack);
+const mixRows = async (id) => (await api.mix(id)).tracks.map(mixRow);
 
 function queueItem(load) {
   const tr = get(t);

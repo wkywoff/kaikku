@@ -100,7 +100,6 @@ export const api = {
   lyrics: (deezerId) => request(`/lyrics/${enc(deezerId)}`),
 
   search: (q, { signal } = {}) => request(`/search?q=${enc(q)}`, { signal }),
-  ingestLookup: (deezerTrackIds) => request(`/ingest/lookup?ids=${deezerTrackIds.map(enc).join(',')}`),
 
   collection: () => request('/me/collection'),
   likedTracks: () => request('/me/liked'),
