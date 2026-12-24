@@ -1489,3 +1489,117 @@ test('a paused song whose stream breaks stays paused, and Play goes on from the 
   assert.equal(el.currentTime, 50);
   assert.equal(stateOf().isPlaying, true);
 });
+
+const withFetch = async (fake, run) => {
+  const real = global.fetch;
+  global.fetch = fake;
+  try {
+    await run();
+  } finally {
+    global.fetch = real;
+  }
+};
+const noNetwork = async () => {
+  throw new TypeError('Failed to fetch');
+};
+const apiRestarting = async () => ({ headers: new Headers(), ok: false, status: 502, json: async () => JSON.parse('<html>') });
+const networkIsBack = () => windowListeners.online.forEach((back) => back());
+
+test('a connection lost between songs is waited out on the same song', async () => {
+  settings.set('crossfade', false);
+  for (const [name, outage] of [['net', noNetwork], ['api', apiRestarting]]) {
+    await player.playQueue([1, 2, 3, 4, 5, 6].map((n) => ({ id: `${name}${n}`, title: `${name}${n}` })), 0);
+    const el = elementWith(`${name}1`);
+    await withFetch(outage, async () => {
+      el.finish();
+      await pass(20);
+    });
+    assert.equal(stateOf().index, 1, 'no song is skipped');
+    assert.equal(stateOf().isPlaying, false);
+    assert.equal(stateOf().isLoading, true);
+    assert.equal(stateOf().error, null);
+
+    networkIsBack();
+    await pass(5);
+    assert.equal(stateOf().index, 1);
+    assert.ok(el.src.includes(`${name}2`));
+    assert.equal(stateOf().isPlaying, true);
+  }
+});
+
+test('pausing while the player waits for the connection keeps it quiet', async () => {
+  await player.playQueue([{ id: 'hush1', title: 'One' }, { id: 'hush2', title: 'Two' }], 0);
+  const el = elementWith('hush1');
+  await withFetch(noNetwork, async () => {
+    el.finish();
+    await pass(10);
+  });
+  player.pause();
+  assert.equal(stateOf().isLoading, false);
+  assert.equal(mediaSession.playbackState, 'paused');
+  networkIsBack();
+  await pass(5);
+  assert.equal(stateOf().isPlaying, false);
+
+  await player.toggle();
+  assert.ok(el.src.includes('hush2'));
+  assert.equal(stateOf().isPlaying, true);
+});
+
+test('after three minutes without a connection the player gives up and stays on the song', async (t) => {
+  await player.playQueue([{ id: 'far1', title: 'One' }, { id: 'far2', title: 'Two' }, { id: 'far3', title: 'Three' }], 0);
+  const el = elementWith('far1');
+  const settle = () => new Promise((r) => setImmediate(r));
+  let asked = 0;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  await withFetch(
+    () => {
+      asked++;
+      return noNetwork();
+    },
+    async () => {
+      el.finish();
+      await settle();
+      for (let i = 0; i < 30 && stateOf().isLoading; i++) {
+        t.mock.timers.tick(15000);
+        await settle();
+      }
+    },
+  );
+  t.mock.timers.reset();
+  assert.equal(stateOf().isLoading, false);
+  assert.ok(stateOf().error);
+  assert.equal(stateOf().index, 1);
+  assert.ok(asked <= 16, `${asked} requests`);
+
+  await player.toggle();
+  assert.ok(el.src.includes('far2'), 'Play tries the song again');
+});
+
+test('a song that waited for hours does not start by itself, nor after the sleep timer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const lose = async (id) => {
+    await player.playQueue([{ id: `${id}1`, title: 'One' }, { id: `${id}2`, title: 'Two' }], 0);
+    await withFetch(noNetwork, async () => {
+      elementWith(`${id}1`).finish();
+      await pass(5);
+    });
+    assert.equal(stateOf().isLoading, true);
+    assert.equal(mediaSession.metadata.title, 'Two', 'the lock screen names the song that waits');
+  };
+  await lose('hours');
+  t.mock.timers.tick(4 * 3600000);
+  networkIsBack();
+  await pass(5);
+  assert.equal(stateOf().isPlaying, false);
+  assert.equal(stateOf().isLoading, false);
+
+  player.setSleepTimer(0.0005);
+  await lose('sleep');
+  t.mock.timers.tick(1000);
+  await pass(60);
+  assert.equal(stateOf().isLoading, false);
+  networkIsBack();
+  await pass(5);
+  assert.equal(stateOf().isPlaying, false);
+});

@@ -117,6 +117,7 @@ export const messages = {
     'side.aboutArtist': 'Об исполнителе',
     'player.failed': 'Не удалось включить «{title}»',
     'player.notFound': '«{title}» не нашёлся на YouTube — пропускаем',
+    'player.waiting': 'Нет связи с сервером — продолжим, когда она появится',
 
     'queue.title': 'Очередь',
     'queue.next': 'Далее',
@@ -939,6 +940,7 @@ export const messages = {
     'side.aboutArtist': 'About the artist',
     'player.failed': 'Couldn’t play “{title}”',
     'player.notFound': '“{title}” wasn’t found on YouTube — skipping',
+    'player.waiting': 'No connection to the server — the music goes on when it’s back',
 
     'queue.title': 'Queue',
     'queue.next': 'Next up',

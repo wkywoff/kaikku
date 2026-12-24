@@ -182,8 +182,8 @@ export const api = {
   getArtist: (id) => request(`/artists/${enc(id)}`),
   getAlbum: (id) => request(`/albums/${enc(id)}`),
 
-  streamUrl: (trackId) => request(`/tracks/${enc(trackId)}/stream-url`),
-  deezerStream: (deezerTrackId) => request(`/stream/deezer/${enc(deezerTrackId)}/url`),
+  streamUrl: (trackId, { signal } = {}) => request(`/tracks/${enc(trackId)}/stream-url`, { signal }),
+  deezerStream: (deezerTrackId, { signal } = {}) => request(`/stream/deezer/${enc(deezerTrackId)}/url`, { signal }),
 
   updateArtist: (id, fields) => request(`/artists/${enc(id)}`, { method: 'PUT', body: fields }),
   updateAlbum: (id, fields) => request(`/albums/${enc(id)}`, { method: 'PUT', body: fields }),

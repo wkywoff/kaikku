@@ -23,6 +23,7 @@ import { setPlaybackState, showTrack, updatePositionState, clearTrack } from './
 import { createSleepTimer } from './player/sleep.js';
 import { createSmoothTime } from './player/smooth.js';
 import { select } from './player/select.js';
+import { OUTAGE_PATIENCE_MS, retryDelay, unreachable } from './player/outage.js';
 
 const QUEUE_SAVE_INTERVAL_MS = 5000;
 
@@ -33,6 +34,7 @@ const GAPLESS_SCHEDULE_SECONDS = 1.2;
 const GAPLESS_LEAD = 0.005;
 
 const DOUBLE_TAP_MS = 1000;
+const LINK_TIMEOUT_MS = 15000;
 
 export const directAudio = appleTouch;
 
@@ -98,8 +100,12 @@ function createPlayerStore() {
       saveQueuePosition(get(state));
       listening.flush();
     });
+    window.addEventListener('online', reconnect);
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && listening.flush());
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') listening.flush();
+        else reconnect();
+      });
     }
   }
 
@@ -123,16 +129,17 @@ function createPlayerStore() {
       track.source = null;
       return source;
     }
+    const signal = AbortSignal.timeout?.(LINK_TIMEOUT_MS);
     if (track.id) {
       try {
-        const { url, gain_db } = await api.streamUrl(track.id);
+        const { url, gain_db } = await api.streamUrl(track.id, { signal });
         return { url, gainDb: gain_db };
       } catch (e) {
         if (e.status !== 404 || !track.deezerId) throw e;
         track.id = null;
       }
     }
-    const r = await api.deezerStream(track.deezerId);
+    const r = await api.deezerStream(track.deezerId, { signal });
     if (r.track_id) track.id = r.track_id;
     return { url: r.url, gainDb: r.gain_db };
   }
@@ -458,7 +465,7 @@ function createPlayerStore() {
     const track = s.queue[s.index];
     if (!track) return;
     if (elements[activeSlot].paused) return parkPaused();
-    if (retriedTrack === track) return trackFailed(track);
+    if (retriedTrack === track) return navigator.onLine === false ? waitForServer(track) : trackFailed(track);
     retriedTrack = track;
     await loadTrack(track, position(), loadAuto);
   }
@@ -479,6 +486,39 @@ function createPlayerStore() {
     await goTo(nextIndex, true);
   }
 
+  let outage = null;
+
+  function waitForServer(track) {
+    outage ??= { track, since: Date.now(), tries: 0, timer: null };
+    if (outOfPatience()) return giveUp();
+    if (outage.tries === 0) toast(translate(get(lang), 'player.waiting'));
+    outage.timer = setTimeout(reconnect, retryDelay(outage.tries++));
+    restoredPending = true;
+    state.update((x) => ({ ...x, isPlaying: false, isLoading: true }));
+    updateMediaSession(track);
+    setPlaybackState('paused');
+  }
+
+  const outOfPatience = () => Date.now() - outage.since >= OUTAGE_PATIENCE_MS;
+
+  function giveUp() {
+    const { track } = outage;
+    endOutage();
+    loadAuto = false;
+    return trackFailed(track);
+  }
+
+  function reconnect() {
+    if (!outage || !restoredPending) return;
+    if (outOfPatience()) giveUp();
+    else loadTrack(outage.track, get(state).currentTime, loadAuto);
+  }
+
+  function endOutage() {
+    clearTimeout(outage?.timer);
+    outage = null;
+  }
+
   const updateMediaSession = (track) => showTrack(track, { play: resume, pause, prev, next, seek });
 
   let loadSeq = 0;
@@ -487,7 +527,13 @@ function createPlayerStore() {
 
   async function loadTrack(track, resumeAt = 0, auto = false) {
     const seq = ++loadSeq;
-    requestedAt = Date.now();
+    const retrying = outage?.track === track;
+    if (retrying) {
+      clearTimeout(outage.timer);
+    } else {
+      endOutage();
+      requestedAt = Date.now();
+    }
     loadAuto = auto;
     settled = false;
     if (!auto) skipsInRow = 0;
@@ -513,7 +559,7 @@ function createPlayerStore() {
       currentTime: resumeAt,
       duration: track.durationMs ? track.durationMs / 1000 : s.duration,
     }));
-    hooks.onTrackStart?.(track);
+    if (!retrying) hooks.onTrackStart?.(track);
     let source;
     try {
       source = await resolveSource(track);
@@ -521,9 +567,16 @@ function createPlayerStore() {
       if (seq !== loadSeq) return;
       console.error('stream link failed', e);
       elements[activeSlot].pause();
+      if (unreachable(e)) return waitForServer(track);
+      endOutage();
       return trackFailed(track, e);
     }
     if (seq !== loadSeq) return;
+    if (retrying) {
+      endOutage();
+      retriedTrack = null;
+      hooks.onTrackStart?.(track);
+    }
     const { url, gainDb } = source;
     const el = elements[activeSlot];
     onAir = track;
@@ -633,8 +686,9 @@ function createPlayerStore() {
   const linkPending = () => onAir === null && !restoredPending && !!currentEntry();
 
   function stopLoading() {
-    if (!linkPending()) return;
+    if (!outage && !linkPending()) return;
     loadSeq++;
+    endOutage();
     settled = true;
     restoredPending = true;
     state.update((x) => ({ ...x, isLoading: false, isPlaying: false }));
@@ -650,6 +704,7 @@ function createPlayerStore() {
 
   function clear() {
     loadSeq++;
+    endOutage();
     cancelPendingCrossfade();
     for (const el of elements) el?.pause();
     endSleepFade();
@@ -681,7 +736,7 @@ function createPlayerStore() {
 
   function toggle({ cancel = false } = {}) {
     if (!settled && Date.now() - requestedAt < DOUBLE_TAP_MS) return;
-    if (linkPending()) return cancel ? pause() : resume();
+    if (outage || linkPending()) return cancel ? pause() : resume();
     if (restoredPending) return playRestored();
     const el = elements[activeSlot];
     if (!el) return;
@@ -785,7 +840,7 @@ function createPlayerStore() {
   let sleepFade = null;
 
   function fadeOutAndPause() {
-    if (linkPending()) return pause();
+    if (outage || linkPending()) return pause();
     const el = elements[activeSlot];
     if (!el || el.paused) return;
     cancelPendingCrossfade();
