@@ -44,7 +44,7 @@ export function playerEntry(row, trackId, context = null) {
   };
 }
 
-export function playRows(rows, index, context = null, { chosen = true } = {}) {
+export function playRows(rows, index, context = null, { chosen = index !== null } = {}) {
   const state = get(libraryState);
   const entries = [];
   let start = -1;

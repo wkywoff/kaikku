@@ -1862,3 +1862,17 @@ test('adding an album to the queue saves the queue once', async () => {
   assert.equal(stateOf().queue.length, 301);
   assert.equal(stateOf().queue[300].title, 'Song 300');
 });
+
+test('Play on a whole list moves past a song that cannot be played', async () => {
+  const { playRows } = await import('../src/lib/library.js');
+  settings.set('crossfade', false);
+  failingLinks.add('whole1');
+  try {
+    await playRows([{ deezerId: 'whole1', title: 'One' }, { deezerId: 'whole2', title: 'Two' }], null, { kind: 'album', id: '5' });
+    await pass(10);
+    assert.equal(stateOf().index, 1);
+    assert.equal(stateOf().isPlaying, true);
+  } finally {
+    failingLinks.delete('whole1');
+  }
+});
