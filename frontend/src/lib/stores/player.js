@@ -35,6 +35,7 @@ const GAPLESS_LEAD = 0.005;
 
 const DOUBLE_TAP_MS = 1000;
 const LINK_TIMEOUT_MS = 15000;
+const PREPARED_LINK_MS = 5 * 60000;
 
 export const directAudio = appleTouch;
 
@@ -127,7 +128,7 @@ function createPlayerStore() {
     if (track.source) {
       const source = track.source;
       track.source = null;
-      return source;
+      if (!(source.until < Date.now())) return source;
     }
     const signal = AbortSignal.timeout?.(LINK_TIMEOUT_MS);
     if (track.id) {
@@ -264,14 +265,18 @@ function createPlayerStore() {
     }
     if (nextIndex === s.index) return;
     if (preloadedForIndex === nextIndex) return;
-    if (directAudio) return;
 
     preloadedForIndex = nextIndex;
     preloadReady = false;
     const nextTrack = s.queue[nextIndex];
     try {
-      const { url, gainDb } = await resolveSource(nextTrack);
+      const source = await resolveSource(nextTrack);
+      if (directAudio) {
+        nextTrack.source = { ...source, until: Date.now() + PREPARED_LINK_MS };
+        return;
+      }
       if (preloadedForIndex !== nextIndex) return;
+      const { url, gainDb } = source;
       const inactive = inactiveSlot();
       slotGainDb[inactive] = gainDb || 0;
       const el = elements[inactive];

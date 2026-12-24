@@ -91,3 +91,42 @@ test('on iPhone the player plays straight from <audio>: no Web Audio, no preload
   assert.equal(other.playCalls, 0);
   assert.equal(el.volume, 1, 'громкость полная');
 });
+
+test('on iPhone the link of the next song is ready before the current one ends', async (t) => {
+  const asked = [];
+  const real = global.fetch;
+  global.fetch = async (url) => {
+    asked.push(String(url));
+    return real(url);
+  };
+  const requests = (id) => asked.filter((url) => url.includes(id)).length;
+  const settle = () => new Promise((r) => setImmediate(r));
+  const [el, other] = FakeAudio.instances;
+  const playTo = async (time) => {
+    el.duration = 200;
+    el.currentTime = time;
+    el.dispatch('timeupdate');
+    await settle();
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  try {
+    await player.playQueue([{ id: 'b1', title: 'B1' }, { id: 'b2', title: 'B2' }, { id: 'b3', title: 'B3' }], 0);
+    await playTo(185);
+    assert.equal(requests('b2'), 0, 'not earlier than 10 s before the end');
+    for (const time of [191, 192, 193]) await playTo(time);
+    assert.equal(requests('b2'), 1);
+    el.finish();
+    await settle();
+    assert.ok(el.src.includes('b2'));
+    assert.equal(requests('b2'), 1, 'the ready link is used');
+    assert.equal(other.src, '', 'the second element stays unused');
+
+    await playTo(195);
+    t.mock.timers.tick(6 * 60000);
+    el.finish();
+    await settle();
+    assert.equal(requests('b3'), 2, 'a link that waited too long is asked for again');
+  } finally {
+    global.fetch = real;
+  }
+});
