@@ -11,7 +11,7 @@
   import { lang, settings } from '../stores/settings.js';
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { libraryState, refresh, playRows, trackIdOf, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
+  import { refresh, playRows, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
   import { likedIds, savedAlbumIds, followedIds, collectionLoaded, toggleFollow } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import Radio from '@lucide/svelte/icons/radio';
@@ -159,8 +159,7 @@
 
   function onPlay() {
     if (playingHere) return player.toggle();
-    const first = top.findIndex((r) => trackIdOf(r, $libraryState));
-    playRows(top, $shuffleOn ? null : first >= 0 ? first : null, { kind: 'artist', id: artist.id, title: artist.name });
+    playRows(top, null, { kind: 'artist', id: artist.id, title: artist.name });
   }
 </script>
 
