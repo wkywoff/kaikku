@@ -1399,3 +1399,70 @@ test('Play after a song failed to start tries that song again, not the one befor
     failingLinks.delete('again2');
   }
 });
+
+test('pause pressed while a link is on the way keeps the song from starting', async () => {
+  settings.set('crossfade', false);
+  let release;
+  held.set('calm2', new Promise((r) => (release = r)));
+  try {
+    await player.playQueue([{ id: 'calm1', title: 'One' }, { id: 'calm2', title: 'Two' }], 0);
+    const el = elementWith('calm1');
+    const going = player.next();
+    await pass();
+    player.pause();
+    release();
+    await going;
+    assert.equal(stateOf().isPlaying, false);
+    assert.equal(stateOf().isLoading, false);
+    assert.equal(el.paused, true);
+    assert.equal(mediaSession.playbackState, 'paused');
+
+    await player.toggle();
+    assert.ok(el.src.includes('calm2'));
+    assert.equal(stateOf().isPlaying, true);
+  } finally {
+    held.delete('calm2');
+  }
+});
+
+test('a press on a page does not cancel a song on its way, the button of the player does', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const press = async (id, wait, options) => {
+    let release;
+    held.set(id, new Promise((r) => (release = r)));
+    const going = player.playQueue([{ id, title: id }], 0);
+    await pass();
+    t.mock.timers.tick(wait);
+    player.toggle(options);
+    release();
+    await going;
+    held.delete(id);
+    return stateOf().isPlaying;
+  };
+  assert.equal(await press('tap1', 300), true);
+  assert.equal(await press('tap2', 1500), true);
+  assert.equal(await press('tap3', 300, { cancel: true }), true, 'a double tap');
+  assert.equal(await press('tap4', 1500, { cancel: true }), false);
+  assert.equal(mediaSession.metadata.title, 'tap4', 'the lock screen names the song that Play will start');
+});
+
+test('a double tap does not pause a song whose link is in but whose sound is not', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await player.playQueue([{ id: 'tap5', title: 'Before' }], 0);
+  const el = elementWith('tap5');
+  const play = el.play;
+  let sound;
+  el.play = function () {
+    play.call(this);
+    return new Promise((r) => (sound = r));
+  };
+  const going = player.playQueue([{ id: 'tap6', title: 'Next' }], 0);
+  await pass(5);
+  el.play = play;
+  player.toggle();
+  assert.equal(el.paused, false);
+  sound();
+  await going;
+  player.toggle();
+  assert.equal(el.paused, true);
+});

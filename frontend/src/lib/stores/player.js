@@ -32,6 +32,8 @@ const GAPLESS_PRELOAD_SECONDS = 10;
 const GAPLESS_SCHEDULE_SECONDS = 1.2;
 const GAPLESS_LEAD = 0.005;
 
+const DOUBLE_TAP_MS = 1000;
+
 export const directAudio = appleTouch;
 
 function crossfadeSeconds() {
@@ -414,6 +416,7 @@ function createPlayerStore() {
     const track = get(state).queue[newIndex];
     onAir = track;
     startAt = 0;
+    settled = true;
     hooks.onTrackStart?.(track);
     state.update((x) => ({
       ...x,
@@ -455,6 +458,7 @@ function createPlayerStore() {
   async function trackFailed(track, err = null) {
     const notFound = err?.data?.reason === 'not_found';
     const text = translate(get(lang), notFound ? 'player.notFound' : 'player.failed', { title: track.title });
+    settled = true;
     restoredPending = true;
     updateMediaSession(track);
     state.update((x) => ({ ...x, error: text, isPlaying: false, isLoading: false }));
@@ -470,10 +474,14 @@ function createPlayerStore() {
   const updateMediaSession = (track) => showTrack(track, { play: resume, pause, prev, next, seek });
 
   let loadSeq = 0;
+  let requestedAt = 0;
+  let settled = false;
 
   async function loadTrack(track, resumeAt = 0, auto = false) {
     const seq = ++loadSeq;
+    requestedAt = Date.now();
     loadAuto = auto;
+    settled = false;
     if (!auto) skipsInRow = 0;
     ensureContext();
     endSleepFade();
@@ -518,9 +526,11 @@ function createPlayerStore() {
     updateMediaSession(track);
     try {
       await el.play();
+      if (seq === loadSeq) settled = true;
       skipsInRow = 0;
     } catch (e) {
       if (seq !== loadSeq || e?.name === 'AbortError') return;
+      settled = true;
       state.update((x) => ({ ...x, isLoading: false }));
     }
   }
@@ -612,7 +622,20 @@ function createPlayerStore() {
     await loadTrack(s.queue[idx]);
   }
 
+  const linkPending = () => onAir === null && !restoredPending && !!currentEntry();
+
+  function stopLoading() {
+    if (!linkPending()) return;
+    loadSeq++;
+    settled = true;
+    restoredPending = true;
+    state.update((x) => ({ ...x, isLoading: false, isPlaying: false }));
+    updateMediaSession(currentEntry());
+    setPlaybackState('paused');
+  }
+
   function pause() {
+    stopLoading();
     if (elements[activeSlot]) elements[activeSlot].pause();
     endSleepFade();
   }
@@ -643,11 +666,14 @@ function createPlayerStore() {
 
   function resume() {
     if (restoredPending) return playRestored();
+    if (linkPending()) return;
     endSleepFade();
     if (elements[activeSlot]) elements[activeSlot].play();
   }
 
-  function toggle() {
+  function toggle({ cancel = false } = {}) {
+    if (!settled && Date.now() - requestedAt < DOUBLE_TAP_MS) return;
+    if (linkPending()) return cancel ? pause() : resume();
     if (restoredPending) return playRestored();
     const el = elements[activeSlot];
     if (!el) return;
@@ -751,6 +777,7 @@ function createPlayerStore() {
   let sleepFade = null;
 
   function fadeOutAndPause() {
+    if (linkPending()) return pause();
     const el = elements[activeSlot];
     if (!el || el.paused) return;
     cancelPendingCrossfade();

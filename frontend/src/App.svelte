@@ -188,7 +188,7 @@
     if (el instanceof HTMLElement && (el.isContentEditable || el.closest(`${TEXT_FIELDS}, [aria-modal="true"]`))) return;
     e.preventDefault();
     spaceHeld = true;
-    if (!e.repeat) player.toggle();
+    if (!e.repeat) player.toggle({ cancel: true });
   }
   function onGlobalKeyUp(e) {
     if (!isSpace(e) || !spaceHeld) return;

@@ -245,7 +245,7 @@
         <button class="icon-btn skip" on:click={() => player.prev()} title={$t('player.prev')} aria-label={$t('player.prev')}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 4.5v15M19 5.1v13.8a.8.8 0 0 1-1.25.66L8.6 12.66a.8.8 0 0 1 0-1.32l9.15-6.9A.8.8 0 0 1 19 5.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
         </button>
-        <PlayButton variant="white" size={56} playing={s.isPlaying} loading={s.isLoading && !s.isPlaying} label={s.isPlaying ? $t('player.pause') : $t('player.play')} on:click={() => player.toggle()} />
+        <PlayButton variant="white" size={56} playing={s.isPlaying} loading={s.isLoading && !s.isPlaying} label={s.isPlaying ? $t('player.pause') : $t('player.play')} on:click={() => player.toggle({ cancel: true })} />
         <button class="icon-btn skip" on:click={() => player.next()} disabled={!player.canGoNext(s, $settings.autoplay)} title={$t('player.next')} aria-label={$t('player.next')}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M18 4.5v15M5 5.1v13.8a.8.8 0 0 0 1.25.66l9.15-6.9a.8.8 0 0 0 0-1.32l-9.15-6.9A.8.8 0 0 0 5 5.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
         </button>
