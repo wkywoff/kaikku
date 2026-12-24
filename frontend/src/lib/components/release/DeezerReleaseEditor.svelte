@@ -99,7 +99,7 @@
 
   async function loadTracks() {
     try {
-      const { tracks } = await api.discoverAlbum(id);
+      const { tracks } = await api.albumForEditor(id);
       const next = tracks.map((tr) => rowFromCatalog(tr, id));
       await Promise.all(
         next.filter(isBonus).map(async (r) => {

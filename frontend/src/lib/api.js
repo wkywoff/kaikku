@@ -164,6 +164,7 @@ export const api = {
 
   discoverArtist: (id) => request(`/discover/artists/${enc(id)}`),
   discoverAlbum: (id) => request(`/discover/albums/${enc(id)}`),
+  albumForEditor: (id) => request(`/discover/albums/${enc(id)}?edit=1`),
   upcomingRelease: (artistId) => request(`/discover/artists/${enc(artistId)}/upcoming`),
   discoverArtistAlbums: (id) => request(`/discover/artists/${enc(id)}/albums`),
   discoverTrack: (id) => request(`/discover/tracks/${enc(id)}`),

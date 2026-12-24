@@ -246,7 +246,9 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	tracks, discs, err := s.albumTracks(viewerOf(r), album)
+	v := viewerOf(r)
+	v.editing = v.adminMode && r.URL.Query().Get("edit") == "1"
+	tracks, discs, err := s.albumTracks(v, album)
 	if err != nil {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return

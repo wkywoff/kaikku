@@ -60,6 +60,13 @@ test('an upload answered with 401 logs out', async () => {
   assert.equal(get(auth), null);
 });
 
+test('only the release editor asks for songs that failed to load', async () => {
+  fetched = [];
+  await api.discoverAlbum('77');
+  await api.albumForEditor('77');
+  assert.deepEqual(fetched, ['/api/discover/albums/77', '/api/discover/albums/77?edit=1']);
+});
+
 test('ids are encoded in every path', async () => {
   fetched = [];
   sent = [];

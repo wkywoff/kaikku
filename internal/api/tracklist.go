@@ -1,7 +1,9 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -20,12 +22,43 @@ func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Tra
 	if err != nil {
 		return nil, nil, err
 	}
-	var list, from []string
-	if s.DB.QueryRow(`SELECT tracklist, tracklist_from FROM albums WHERE deezer_id = $1 AND tracklist IS NOT NULL`, album.ID).
-		Scan(pq.Array(&list), pq.Array(&from)) != nil {
-		return tracks, nil, nil
+	list, from, err := s.savedTracklist(album.ID)
+	if err != nil || list == nil {
+		return tracks, nil, err
 	}
-	return s.arrangeTracks(v, tracks, list, from), replacedDiscs(tracks, list, from), nil
+	arranged, err := s.arrangeTracks(v, tracks, list, from)
+	return arranged, replacedDiscs(tracks, list, from), err
+}
+
+func (s *Server) savedTracklist(albumID string) (list, from []string, err error) {
+	err = s.DB.QueryRow(`SELECT tracklist, tracklist_from FROM albums WHERE deezer_id = $1 AND tracklist IS NOT NULL`, albumID).
+		Scan(pq.Array(&list), pq.Array(&from))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	return list, from, err
+}
+
+func withDeezerAdditions(tracks []deezer.Track, list, from []string) []string {
+	ids := slices.Clone(list)
+	for _, t := range tracks {
+		if !slices.Contains(list, t.ID) && !slices.Contains(from, t.ID) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
+func (s *Server) tracklistIDs(album *deezer.Album) ([]string, error) {
+	tracks, err := s.Deezer.GetAlbumTracks(album, 200)
+	if err != nil {
+		return nil, err
+	}
+	list, from, err := s.savedTracklist(album.ID)
+	if err != nil {
+		return nil, err
+	}
+	return withDeezerAdditions(tracks, list, from), nil
 }
 
 func replacedDiscs(tracks []deezer.Track, list, from []string) map[string]int {
@@ -72,20 +105,21 @@ func replacedDiscs(tracks []deezer.Track, list, from []string) map[string]int {
 	return out
 }
 
-func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []string) []deezer.Track {
+func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []string) ([]deezer.Track, error) {
 	known := make(map[string]deezer.Track, len(tracks)+len(list))
 	for _, t := range tracks {
 		known[t.ID] = t
 	}
 	kaikku, err := s.localTracks(v, slices.DeleteFunc(slices.Clone(list), func(id string) bool { return !isLocalID(id) }))
 	if err != nil {
-		log.Printf("tracklist: kaikku tracks: %v", err)
+		return nil, err
 	}
 	for _, t := range kaikku {
 		known[t.ID] = t
 	}
-	out := make([]deezer.Track, 0, len(list))
-	for _, id := range list {
+	ids := withDeezerAdditions(tracks, list, from)
+	out := make([]deezer.Track, 0, len(ids))
+	for _, id := range ids {
 		if t, ok := known[id]; ok {
 			out = append(out, t)
 			continue
@@ -96,16 +130,14 @@ func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []str
 		t, err := s.Deezer.GetTrack(id)
 		if err != nil {
 			log.Printf("tracklist: track %s: %v", id, err)
-			continue
+			if !v.editing {
+				continue
+			}
+			t = unloadedTrack(id)
 		}
 		out = append(out, *t)
 	}
-	for _, t := range tracks {
-		if !slices.Contains(list, t.ID) && !slices.Contains(from, t.ID) {
-			out = append(out, t)
-		}
-	}
-	return out
+	return out, nil
 }
 
 func renumber(tracks []deezer.Track, albumID string, discs map[string]int) {
@@ -147,8 +179,12 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 	for i, t := range tracks {
 		from[i] = t.ID
 	}
+	saved, _, err := s.savedTracklist(albumDeezerID)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
-		if slices.Contains(from, id) {
+		if slices.Contains(from, id) || slices.Contains(saved, id) {
 			continue
 		}
 		if isLocalID(id) {
@@ -195,20 +231,12 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	v := viewerOf(r)
-	tracks, _, err := s.albumTracks(v, album)
+	ids, err := s.tracklistIDs(album)
 	if err != nil {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return
 	}
-	ids := make([]string, len(tracks))
-	at := -1
-	for i, t := range tracks {
-		ids[i] = t.ID
-		if t.ID == req.Track {
-			at = i
-		}
-	}
+	at := slices.Index(ids, req.Track)
 	if at < 0 {
 		writeError(w, http.StatusBadRequest, "the track is not on this release")
 		return
@@ -218,7 +246,7 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ids[at] = req.With
-	if err := s.saveTracklist(v, dz, ids); err != nil {
+	if err := s.saveTracklist(viewerOf(r), dz, ids); err != nil {
 		writeSaveError(w, r, err)
 		return
 	}
@@ -306,13 +334,9 @@ func (s *Server) addBonusTrack(w http.ResponseWriter, r *http.Request, album *de
 }
 
 func (s *Server) appendToTracklist(v viewer, album *deezer.Album, trackID string) error {
-	tracks, _, err := s.albumTracks(v, album)
+	ids, err := s.tracklistIDs(album)
 	if err != nil {
 		return err
-	}
-	ids := make([]string, 0, len(tracks)+1)
-	for _, t := range tracks {
-		ids = append(ids, t.ID)
 	}
 	return s.saveTracklist(v, album.ID, append(ids, trackID))
 }

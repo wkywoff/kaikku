@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,7 +93,10 @@ func TestAlbumTracklist_ReorderAndReplace(t *testing.T) {
 func TestArrangeTracks_DeezerAddedTracksGoLast(t *testing.T) {
 	_, _, _, srv := newTestServer(t)
 	own := []deezer.Track{{ID: "501"}, {ID: "502"}, {ID: "503"}}
-	got := srv.arrangeTracks(viewer{}, own, []string{"502", "501"}, []string{"501", "502"})
+	got, err := srv.arrangeTracks(viewer{}, own, []string{"502", "501"}, []string{"501", "502"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ids := ""
 	for _, t := range got {
 		ids += t.ID + " "
@@ -296,6 +300,71 @@ func TestAlbumTracklist_UploadedBonusTrack(t *testing.T) {
 	if n != 0 {
 		t.Error("the deleted bonus track is still stored")
 	}
+}
+
+func TestAlbumTracklist_SongThatFailedToLoadStays(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	author := invitedUser(t, router, token, "draft-author")
+	draft := seedOwnRelease(t, db, userIDOf(t, router, author), true).tracks[0]
+	var id string
+	if err := json.Unmarshal(postJSON(router, "/api/albums/deezer/77/claim", "", token).Body.Bytes(), &struct{ ID *string }{&id}); err != nil || id == "" {
+		t.Fatalf("claim: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE albums SET tracklist = $2, tracklist_from = '{501,502}' WHERE id = $1`, id, "{501,999999,404,"+draft+",502}"); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(after string, want ...string) {
+		t.Helper()
+		if got := mustIDs(db, `SELECT unnest(tracklist) FROM albums WHERE id = $1`, id); !slices.Equal(got, want) {
+			t.Fatalf("saved after %s: %v, want %v", after, got, want)
+		}
+	}
+	replace := func(track, with string) {
+		t.Helper()
+		if rec := postJSON(router, "/api/albums/deezer/77/tracklist/replace", `{"track":"`+track+`","with":"`+with+`"}`, token); rec.Code != http.StatusOK {
+			t.Fatalf("replace %s: %d %s", track, rec.Code, rec.Body.String())
+		}
+	}
+
+	replace("501", "888")
+	expect("a replaced song", "888", "999999", "404", draft, "502")
+
+	rec := uploadAudio(router, token, "/api/albums/deezer/77/tracklist/audio?name=Bonus.wav", []byte("RIFF"))
+	var added struct{ Track struct{ ID string } }
+	json.Unmarshal(rec.Body.Bytes(), &added)
+	bonus := added.Track.ID
+	if rec.Code != http.StatusCreated || bonus == "" {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	expect("an uploaded song", "888", "999999", "404", draft, "502", bonus)
+
+	var editor struct{ Tracks []tracklistTrack }
+	getJSON(t, router, "/api/discover/albums/77?edit=1", token, true, &editor)
+	if got, want := trackIDs(editor.Tracks), "888 999999 404 "+draft+" 502 "+bonus+" "; got != want || editor.Tracks[1].Title != "999999" {
+		t.Errorf("the editor gets %+v, want %s", editor.Tracks, want)
+	}
+	for who, get := range map[string]struct {
+		path, token string
+		adminMode   bool
+	}{
+		"admin mode": {"/api/discover/albums/77", token, true},
+		"a listener": {"/api/discover/albums/77?edit=1", author, false},
+	} {
+		var page struct{ Tracks []tracklistTrack }
+		getJSON(t, router, get.path, get.token, get.adminMode, &page)
+		if got, want := trackIDs(page.Tracks), "888 "+draft+" 502 "+bonus+" "; got != want {
+			t.Errorf("%s: the page has %s, want %s", who, got, want)
+		}
+	}
+
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["502","404","999999","`+draft+`","888","`+bonus+`"]}`, http.StatusOK)
+	expect("a new order", "502", "404", "999999", draft, "888", bonus)
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["502","999998"]}`, http.StatusBadRequest)
+
+	replace("999999", "501")
+	expect("the unloaded song replaced", "502", "404", "501", draft, "888", bonus)
 }
 
 func TestAlbumTracklist_BonusTrackOutsideTheTracklistIsNotFound(t *testing.T) {
