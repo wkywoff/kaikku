@@ -674,11 +674,17 @@ function createPlayerStore() {
     return insert([{ ...track, upNext: true }], afterUpNext);
   }
 
+  const upcomingEntry = () => {
+    const s = get(state);
+    return s.queue[followingIndex(s)];
+  };
+
   function insert(entries, place) {
     const q = insertEntries(queueOf(get(state)), entries, place);
-    if (preloadedForIndex !== null && q.at <= preloadedForIndex) cancelPendingCrossfade();
+    const before = upcomingEntry();
     unshuffled = q.unshuffled;
     state.update((x) => ({ ...x, queue: q.queue }));
+    if (upcomingEntry() !== before) cancelPendingCrossfade();
     return Promise.resolve();
   }
 

@@ -16,6 +16,7 @@ class FakeAudio {
   }
   set src(v) {
     this._src = v;
+    this.paused = true;
   }
   get src() {
     return this._src;
@@ -1790,4 +1791,32 @@ test('a prepared song whose audio breaks is prepared again before the current on
   assert.equal(stateOf().index, 1);
   assert.equal(requestsFor('fix2'), 3, 'a broken song is not started, its link is asked for anew');
   assert.ok(el.src.includes('fix2'));
+});
+
+test('a song added while the last one fades into the first one plays next', async () => {
+  settings.set('crossfade', true);
+  settings.set('crossfadeSeconds', 4);
+  player.cycleRepeat();
+  assert.equal(stateOf().repeat, 'all');
+  try {
+    await player.playQueue([{ id: 'wrap1', title: 'One' }, { id: 'wrap2', title: 'Two' }], 1);
+    const out = elementWith('wrap2');
+    out.duration = 200;
+    for (const time of [193, 197]) {
+      out.currentTime = time;
+      out.dispatch('timeupdate');
+      await pass(5);
+    }
+    assert.equal(elementWith('wrap1').paused, false, 'the fade has started');
+    await player.addToQueue({ id: 'wrap3', title: 'Three' });
+    out.dispatch('timeupdate');
+    await pass(5);
+    out.dispatch('timeupdate');
+    out.finish();
+    assert.equal(stateOf().index, 2);
+    assert.equal(elementWith('wrap3').paused, false);
+  } finally {
+    player.cycleRepeat();
+    player.cycleRepeat();
+  }
 });
