@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"strconv"
 
 	"kaikku/internal/deezer"
@@ -126,6 +128,21 @@ func (c *subCtx) addSongs(playlistID string, ids []string) error {
 	return nil
 }
 
+func (c *subCtx) replaceSongs(playlistID string, songs []string) error {
+	p, err := c.s.visiblePlaylist(c.userID, playlistID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.CanEdit {
+		return subFail(subErrNotFound, "playlist not found")
+	}
+	if err != nil {
+		return err
+	}
+	err = c.s.replacePlaylistSongs(viewerOf(c.r), playlistID, songs)
+	if errors.Is(err, errNotFound) || goneFromDeezer(err) {
+		return subFail(subErrNotFound, "song not found")
+	}
+	return err
+}
+
 func subsonicCreatePlaylist(c *subCtx) error {
 	songs, err := c.songIDs("songId")
 	if err != nil {
@@ -136,14 +153,8 @@ func subsonicCreatePlaylist(c *subCtx) error {
 		if id, err = c.catalogParam("playlistId", subPlaylist); err != nil {
 			return err
 		}
-		_, items, err := c.playlist(id)
-		if err != nil {
+		if err := c.replaceSongs(id, songs); err != nil {
 			return err
-		}
-		for _, it := range items {
-			if err := c.removeItem(id, it.ItemID); err != nil {
-				return err
-			}
 		}
 	} else {
 		name := c.param("name")
@@ -155,9 +166,9 @@ func subsonicCreatePlaylist(c *subCtx) error {
 			return err
 		}
 		id = p.ID
-	}
-	if err := c.addSongs(id, songs); err != nil {
-		return err
+		if err := c.addSongs(id, songs); err != nil {
+			return err
+		}
 	}
 	p, err := c.playlistWithSongs(id)
 	if err != nil {

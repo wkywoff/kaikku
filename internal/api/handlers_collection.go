@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -592,17 +593,10 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !s.editablePlaylist(w, r, userID, id) {
 		return
 	}
-	tracks, err := s.catalogTracks(viewerOf(r), req.DeezerIDs)
-	if err == nil && len(tracks) != len(req.DeezerIDs) {
-		err = errNotFound
-	}
+	metas, err := s.songSnapshots(viewerOf(r), req.DeezerIDs)
 	if err != nil {
 		writeCatalogError(w, "track lookup failed", err)
 		return
-	}
-	metas := make([][]byte, len(tracks))
-	for i, track := range tracks {
-		metas[i], _ = json.Marshal(track)
 	}
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -632,6 +626,147 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 		s.downloadTracks(userID, req.DeezerIDs...)
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"added": len(req.DeezerIDs)})
+}
+
+func (s *Server) songSnapshots(v viewer, ids []string) ([]string, error) {
+	tracks, err := s.catalogTracks(v, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(tracks) != len(ids) {
+		return nil, errNotFound
+	}
+	metas := make([]string, len(tracks))
+	for i, track := range tracks {
+		meta, _ := json.Marshal(track)
+		metas[i] = string(meta)
+	}
+	return metas, nil
+}
+
+type playlistRow struct {
+	id         int64
+	song, meta string
+}
+
+func playlistRows(q querier, playlistID string) ([]playlistRow, error) {
+	rows, err := q.Query(`SELECT id, deezer_id, meta FROM playlist_items WHERE playlist_id = $1 ORDER BY position, id`, playlistID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []playlistRow
+	for rows.Next() {
+		var row playlistRow
+		if err := rows.Scan(&row.id, &row.song, &row.meta); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func arrangePlaylist(now []playlistRow, songs []string, metas map[string]string, shown map[int64]bool) (list []playlistRow, dropped []int64) {
+	rowsOf := map[string][]playlistRow{}
+	for _, row := range now {
+		rowsOf[row.song] = append(rowsOf[row.song], row)
+	}
+	stays := map[int64]bool{}
+	for _, song := range songs {
+		if same := rowsOf[song]; len(same) > 0 {
+			list, rowsOf[song] = append(list, same[0]), same[1:]
+			stays[same[0].id] = true
+		} else {
+			list = append(list, playlistRow{song: song, meta: metas[song]})
+		}
+	}
+	for i, row := range now {
+		switch {
+		case stays[row.id]:
+		case shown[row.id]:
+			dropped = append(dropped, row.id)
+		default:
+			list = slices.Insert(list, min(i, len(list)), row)
+		}
+	}
+	return list, dropped
+}
+
+func (s *Server) replacePlaylistSongs(v viewer, playlistID string, songs []string) error {
+	items, err := s.playlistTracks(playlistID)
+	if err != nil {
+		return err
+	}
+	shown := map[int64]bool{}
+	for _, it := range items {
+		shown[it.ItemID] = !it.Hidden
+	}
+	rows, err := playlistRows(s.DB, playlistID)
+	if err != nil {
+		return err
+	}
+	metas := map[string]string{}
+	for _, row := range rows {
+		metas[row.song] = row.meta
+	}
+	var added []string
+	for _, song := range songs {
+		if _, known := metas[song]; !known {
+			metas[song] = ""
+			added = append(added, song)
+		}
+	}
+	found, err := s.songSnapshots(v, added)
+	if err != nil {
+		return err
+	}
+	for i, song := range added {
+		metas[song] = found[i]
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`, playlistID).Scan(new(int)); err != nil {
+		return err
+	}
+	if rows, err = playlistRows(tx, playlistID); err != nil {
+		return err
+	}
+	list, dropped := arrangePlaylist(rows, songs, metas, shown)
+	ids := make([]int64, len(list))
+	ordered := make([]string, len(list))
+	snapshots := make([]string, len(list))
+	for i, row := range list {
+		ids[i], ordered[i], snapshots[i] = row.id, row.song, row.meta
+	}
+	if _, err := tx.Exec(`DELETE FROM playlist_items WHERE id = ANY($1)`, pq.Array(dropped)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`UPDATE playlist_items i SET position = n.position
+		   FROM unnest($1::bigint[]) WITH ORDINALITY AS n(id, position)
+		  WHERE i.id = n.id`, pq.Array(ids)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by)
+		 SELECT $1::uuid, n.position, n.song, n.meta::jsonb, $2::uuid
+		   FROM unnest($3::bigint[], $4::text[], $5::text[]) WITH ORDINALITY AS n(id, song, meta, position)
+		  WHERE n.id = 0`,
+		playlistID, v.userID, pq.Array(ids), pq.Array(ordered), pq.Array(snapshots)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, playlistID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.downloadTracks(v.userID, added...)
+	return nil
 }
 
 var errPositionsTooClose = errors.New("positions too close")

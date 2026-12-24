@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -503,6 +504,133 @@ func TestSubsonicPlaylists(t *testing.T) {
 	owner.get("deletePlaylist", url.Values{"id": {id}})
 	if code := subErrorCode(t, owner.raw("getPlaylist", url.Values{"f": {"json"}, "id": {id}})); code != subErrNotFound {
 		t.Errorf("deleted playlist: code %d", code)
+	}
+}
+
+type playlistItem struct {
+	id                           int64
+	song, meta, addedAt, addedBy string
+}
+
+func playlistItems(t *testing.T, db *sql.DB, playlistID string) []playlistItem {
+	t.Helper()
+	rows, err := db.Query(`SELECT id, deezer_id, meta::text, added_at::text, coalesce(added_by::text, '')
+		FROM playlist_items WHERE playlist_id = $1 ORDER BY position, id`, strings.TrimPrefix(playlistID, subPlaylist))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []playlistItem
+	for rows.Next() {
+		var it playlistItem
+		if err := rows.Scan(&it.id, &it.song, &it.meta, &it.addedAt, &it.addedBy); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+func songsOf(items []playlistItem) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.song)
+	}
+	return out
+}
+
+func TestSubsonicReplacePlaylist_RefusedChangesNothing(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	owner := newSubClient(t, router, token)
+	stranger := newSubClient(t, router, invitedUser(t, router, token, "replace-stranger"))
+	id := owner.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t888"}})["playlist"].(map[string]any)["id"].(string)
+	owner.get("updatePlaylist", url.Values{"playlistId": {id}, "public": {"true"}})
+	before := playlistItems(t, db, id)
+
+	for _, c := range []struct {
+		who  *subClient
+		song string
+		code int
+	}{
+		{owner, "t999999", subErrGeneric},
+		{owner, "t404", subErrNotFound},
+		{stranger, "t501", subErrNotFound},
+	} {
+		if code := subErrorCode(t, c.who.raw("createPlaylist", url.Values{"f": {"json"}, "playlistId": {id}, "songId": {"t888", c.song}})); code != c.code {
+			t.Errorf("replace with %s: code %d, want %d", c.song, code, c.code)
+		}
+		if got := playlistItems(t, db, id); !slices.Equal(got, before) {
+			t.Fatalf("after a refused replace with %s: %v, want %v", c.song, songsOf(got), songsOf(before))
+		}
+	}
+}
+
+func TestSubsonicReplacePlaylist_SongsThatStayKeepTheirRows(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	friendToken := invitedUser(t, router, token, "replace-friend")
+	friend := newSubClient(t, router, friendToken)
+	owner := newSubClient(t, router, token)
+	id := owner.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t501"}})["playlist"].(map[string]any)["id"].(string)
+	for _, q := range []string{
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) VALUES ($1, 3, '404', '{"id":"404","title":"Gone from Deezer"}')`,
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) SELECT $1, 4, deezer_id, meta FROM playlist_items WHERE deezer_id = '12345'`,
+		`UPDATE playlist_items SET added_at = now() - interval '1 year' WHERE playlist_id = $1`,
+		`INSERT INTO playlist_collaborators (playlist_id, user_id) SELECT $1, id FROM users WHERE username = 'replace-friend'`,
+		`DELETE FROM ingest_jobs WHERE $1 <> ''`,
+	} {
+		if _, err := db.Exec(q, strings.TrimPrefix(id, subPlaylist)); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	call(t, router, "PUT", "/api/albums/deezer/77/hidden", token, `{"hidden":true}`, http.StatusOK)
+	shown := func(p map[string]any) []string { return ids(jsonList(t, p, "playlist", "entry")) }
+	if got := shown(friend.get("getPlaylist", url.Values{"id": {id}})); !slices.Equal(got, []string{"t12345", "t404", "t12345"}) {
+		t.Fatalf("the app sees %v", got)
+	}
+	before := playlistItems(t, db, id)
+
+	got := shown(friend.get("createPlaylist", url.Values{"playlistId": {id}, "songId": {"t404", "t888", "t12345"}}))
+	if !slices.Equal(got, []string{"t404", "t888", "t12345"}) {
+		t.Errorf("the app gets back %v", got)
+	}
+	after := playlistItems(t, db, id)
+	if want := []string{"404", "501", "888", "12345"}; !slices.Equal(songsOf(after), want) {
+		t.Fatalf("songs = %v, want %v with the hidden one still there", songsOf(after), want)
+	}
+	if after[0] != before[2] || after[1] != before[1] || after[3] != before[0] {
+		t.Errorf("rows changed: %v, were %v", after, before)
+	}
+	if after[2].addedBy != userIDOf(t, router, friendToken) || !strings.Contains(after[2].meta, "Feat Song") {
+		t.Errorf("new song = %+v", after[2])
+	}
+	if refs := mustIDs(db, `SELECT source_ref FROM ingest_jobs`); !slices.Equal(refs, []string{"deezer:888"}) {
+		t.Errorf("queued downloads = %v, want only the new song", refs)
+	}
+
+	owner.get("createPlaylist", url.Values{"playlistId": {id}})
+	if got := songsOf(playlistItems(t, db, id)); !slices.Equal(got, []string{"501"}) {
+		t.Errorf("replaced with an empty list: %v, want only the hidden song", got)
+	}
+}
+
+func TestSubsonicReplacePlaylist_ChangedDuringTheLookup(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	owner := newSubClient(t, router, token)
+	id := owner.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t501"}})["playlist"].(map[string]any)["id"].(string)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/track/700", func(w http.ResponseWriter, r *http.Request) {
+		db.Exec(`DELETE FROM playlist_items WHERE deezer_id = '12345'`)
+		db.Exec(`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) VALUES ($1, 3, '888', '{"id":"888","title":"From a friend"}')`,
+			strings.TrimPrefix(id, subPlaylist))
+		w.Write([]byte(`{"id":700,"title":"New Song","duration":100,"artist":{"id":1,"name":"Test Artist"},"album":{"id":9,"title":"Test Album"}}`))
+	})
+	dz := httptest.NewServer(mux)
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+
+	owner.get("createPlaylist", url.Values{"playlistId": {id}, "songId": {"t700", "t12345"}})
+	if got := songsOf(playlistItems(t, db, id)); !slices.Equal(got, []string{"700", "888", "12345"}) {
+		t.Errorf("songs = %v, want the app's two and the one a friend added meanwhile", got)
 	}
 }
 
