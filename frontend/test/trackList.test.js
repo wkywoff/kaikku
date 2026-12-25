@@ -9,7 +9,7 @@ global.history = { state: null, pushState() {}, replaceState() {} };
 global.window = { addEventListener: (type, fn) => (listeners[type] = fn), removeEventListener() {} };
 global.cancelAnimationFrame = () => {};
 
-await import('../src/lib/stores/nav.js');
+const { navigate } = await import('../src/lib/stores/nav.js');
 
 const ROW = 56;
 const songs = (count, more = () => ({})) =>
@@ -47,6 +47,19 @@ test('after "Back" the list is drawn where it was left', async () => {
   assert.ok(drawn.length <= 80, `${drawn.length} rows`);
   assert.equal(above + drawn.length * ROW + below, 5000 * ROW, 'there is room to scroll back to the place');
   assert.equal((await draw(songs(100))).drawn.length, 100, 'a short list is drawn whole');
+});
+
+test('after "Back" only covers around the place that was left load at once', async () => {
+  comeBackTo(140000);
+  const long = await draw(songs(5000));
+  assert.ok(ON_SCREEN.every((i) => long.eager.includes(i)));
+  comeBackTo(0);
+  const middling = await draw(songs(100));
+  assert.ok(middling.eager.length < 40, `${middling.eager.length} covers`);
+  comeBackTo(3000);
+  assert.equal((await draw(songs(50))).eager.length, 50, 'a few songs far down a page may be the ones on screen');
+  navigate('/library');
+  assert.deepEqual((await draw(songs(100))).eager, []);
 });
 
 test('discs are headed where they start, whatever block of rows that falls into', async () => {

@@ -140,6 +140,8 @@
   let drag = null;
 
   const HEADER_PX = 450;
+  const EAGER_PX = 1700;
+  const EAGER_ROWS = 50;
   const HEIGHT_OF = { row: '.row:not(.with-adder)', added: '.row.with-adder', disc: '.disc' };
   const restored = fromHistory();
   const leftAt = (restored && history.state?.scroll) || 0;
@@ -153,6 +155,8 @@
   $: first = blocks.first * BLOCK;
   $: keys = rows.map((row, i) => row.itemId || row.deezerId || row.libraryTrackId || i);
   $: places = new Map(keys.map((key, i) => [key, i]));
+
+  const loadsAtOnce = (i, tops) => restored && (tops.length - 1 <= EAGER_ROWS || Math.abs(tops[i] - leftAt) < EAGER_PX);
 
   function rowHeight(mode) {
     if (mode !== 'compact') return 56;
@@ -409,7 +413,7 @@
 
         <span class="c-title">
           {#if showCover && !viewCompact}
-            {#if row.coverUrl}<img class="cover" src={sized(row.coverUrl, 64)} alt="" loading={restored ? 'eager' : 'lazy'} draggable="false" />{:else}<span class="cover"></span>{/if}
+            {#if row.coverUrl}<img class="cover" src={sized(row.coverUrl, 64)} alt="" loading={loadsAtOnce(i, tops) ? 'eager' : 'lazy'} draggable="false" />{:else}<span class="cover"></span>{/if}
           {/if}
           <span class="text">
             <span class="title-line">
