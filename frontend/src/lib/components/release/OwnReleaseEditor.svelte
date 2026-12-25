@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { recordTypeFor, dateIsChosen, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog, withLast, withoutTwin } from '../../uploads.js';
+  import { recordTypeFor, typeIsChosen, dateIsChosen, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog, withLast, withoutTwin } from '../../uploads.js';
   import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
@@ -111,7 +111,7 @@
     if (unchanged('tracks')) rows = renewRows(rows, saved, { justIn, sepKey });
     if (unchanged('record_type')) {
       recordType = server.record_type;
-      recordTouched = saved.length > 0 && recordType !== recordTypeFor(rows.filter((r) => !r.sep));
+      recordTouched = recordTouched && typeIsChosen(recordType, rows);
     }
   }
 
@@ -272,6 +272,7 @@
     try {
       const release = await api.getRelease(id);
       take(release, current);
+      recordTouched = typeIsChosen(recordType, rows);
       touched.releaseDate = dateIsChosen(release);
     } catch (e) {
       error = e.status === 404 ? $t('upload.notFound') : e.message;

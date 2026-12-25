@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, canReplaceSong, dateIsChosen } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, canReplaceSong, dateIsChosen, typeIsChosen } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -14,6 +14,13 @@ test('recordTypeFor: by count and length, like Spotify', () => {
   assert.equal(recordTypeFor(tracks(7)), 'album');
   assert.equal(recordTypeFor(tracks(2, 16 * min)), 'album');
   assert.equal(recordTypeFor(tracks(5, 7 * min)), 'album');
+});
+
+test('a type other than the songs call for was chosen by hand, also before the first song', () => {
+  assert.equal(typeIsChosen('album', []), true);
+  assert.equal(typeIsChosen('single', []), false, 'what a new draft starts with');
+  assert.equal(typeIsChosen('ep', [...tracks(2), { sep: true }, ...tracks(2, 0)]), false, 'songs still uploading count');
+  assert.equal(typeIsChosen('single', tracks(4)), true);
 });
 
 test('missingForPublish names every gap, and files still uploading', () => {

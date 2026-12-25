@@ -18,6 +18,8 @@ export function recordTypeFor(tracks) {
   return 'album';
 }
 
+export const typeIsChosen = (type, rows) => type !== recordTypeFor(rows.filter((r) => !r.sep));
+
 export function missingForPublish(r) {
   const missing = [];
   if (!r.title?.trim()) missing.push('title');
