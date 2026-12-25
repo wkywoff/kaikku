@@ -528,7 +528,6 @@ func (s *Server) handleFollowedArtists(w http.ResponseWriter, r *http.Request) {
 const (
 	releasesWindow = 30 * 24 * time.Hour
 	releasesLimit  = 20
-	releasesTTL    = 6 * time.Hour
 )
 
 func (s *Server) handleNewReleases(w http.ResponseWriter, r *http.Request) {
@@ -551,17 +550,17 @@ func (s *Server) handleNewReleases(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			err := guard("new releases", func() error {
-				var list []deezer.Album
+				var kept keptReleases
 				if !isLocalID(artist.ID) {
 					var err error
-					list, err = storedCached(s, "albums:"+artist.ID, releasesTTL, func() ([]deezer.Album, error) {
-						return s.Deezer.GetArtistAlbums(artist.ID, artistAlbumsFirstPage)
-					})
-					if err != nil {
+					if kept, err = s.releasesOf(artist.ID); err != nil {
 						return err
 					}
+					if time.Now().After(kept.freshUntil) {
+						incomplete.Store(true)
+					}
 				}
-				lists[i] = s.creditedDiscography(artist.ID, cloneAlbums(list))
+				lists[i] = s.creditedDiscography(artist.ID, cloneAlbums(kept.albums))
 				return nil
 			})
 			if err != nil {

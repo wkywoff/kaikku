@@ -118,6 +118,7 @@ func main() {
 	srv.StartArtistFacts(ctx)
 	srv.StartSpotify(ctx)
 	srv.StartReissues(ctx)
+	srv.StartReleases(ctx)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)

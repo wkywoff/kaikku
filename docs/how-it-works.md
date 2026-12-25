@@ -53,6 +53,10 @@ and count as one song in the mixes. A song that is gone from Deezer keeps
 playing if it was downloaded or its video is known, and its plays, scrobbles
 and lyrics use the saved copy of its details.
 
+The releases of followed artists for "New releases" are asked for in the
+background every few hours (`internal/api/releases.go`), so Home doesn't wait
+for Deezer. If that fails, the last lists are shown, up to a week old.
+
 Deezer withholds lists (discographies, top tracks, search) from IPs in
 countries it doesn't serve, with answers that look like empty results. The API
 asks `/infos` about each way out at start and every 5 minutes, and doesn't send
