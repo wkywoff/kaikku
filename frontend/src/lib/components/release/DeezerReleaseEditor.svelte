@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { createNewArtists, rowFromCatalog, isLinked } from '../../uploads.js';
+  import { createNewArtists, finishRow, rowFromCatalog, isLinked } from '../../uploads.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -249,11 +249,12 @@
   }
 
   function bonusUploaded({ row, result }) {
-    Object.assign(row, rowFromCatalog(result.track, id), { key: row.key });
+    const fresh = rowFromCatalog(result.track, id);
+    finishRow(row, fresh);
     rows = rows;
     patchSaved((was) => ({
       tracklist: [...(was.tracklist || []).filter((tid) => tid !== row.id), row.id],
-      bonus: [...was.bonus.filter((b) => b.id !== row.id), bonusBody(row)],
+      bonus: [...was.bonus.filter((b) => b.id !== row.id), bonusBody(fresh)],
     }));
     clearPageCaches();
   }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -128,6 +128,21 @@ test('the upload queue takes YouTube videos one at a time, like files', async ()
   await finished;
   assert.deepEqual(ran, ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
   assert.ok(q.items.every((i) => i.key.startsWith('y') && i.result?.track));
+});
+
+test('a title typed while the file goes up outlives the end of the upload', () => {
+  const upload = (typed) => {
+    const row = pendingRow({ key: 'f0-01 raw.flac', state: 'queued' }, '01 raw.flac');
+    if (typed !== undefined) row.title = typed;
+    const same = finishRow(row, rowFromCatalog({ id: 'k7', title: 'From the tag', album_id: 'k1', duration_ms: 5000 }, 'k1'));
+    assert.equal(same, row, 'the row on the page is the same one');
+    assert.deepEqual([row.key, row.id, row.durationMs, row.state], ['f0-01 raw.flac', 'k7', 5000, 'done']);
+    return row.title;
+  };
+  assert.equal(upload(), 'From the tag');
+  assert.equal(upload('Typed by hand'), 'Typed by hand');
+  assert.equal(upload(''), '', 'a field that was cleared to type in is not filled in under the cursor');
+  assert.equal(upload('01 raw.flac'), 'From the tag');
 });
 
 test('rowFromCatalog tells this release\'s own songs from linked ones', () => {

@@ -154,6 +154,25 @@ export function createQueue(run, onChange, { maxRetries = 5, wait = (ms) => new 
   };
 }
 
+export const pendingRow = (item, title, durationMs = 0) => ({
+  key: item.key,
+  id: null,
+  title,
+  givenTitle: title,
+  durationMs,
+  explicit: false,
+  artists: null,
+  state: item.state,
+  progress: 0,
+  error: '',
+  open: false,
+});
+
+export function finishRow(row, uploaded) {
+  const typed = row.title !== row.givenTitle;
+  return Object.assign(row, uploaded, { key: row.key, title: typed ? row.title : uploaded.title });
+}
+
 export const artistRef = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
 
 export function rowFromCatalog(tr, albumId) {

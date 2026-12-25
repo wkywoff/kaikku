@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, withSeparators, createNewArtists, rowFromCatalog } from '../../uploads.js';
+  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, withSeparators, createNewArtists, finishRow, rowFromCatalog } from '../../uploads.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -124,9 +124,9 @@
   $: setRouteTitle(`releaseEdit:${id}`, title.trim() || $t('upload.untitled'));
 
   function uploaded(row, { track, tags, cover_url }) {
-    Object.assign(row, rowFrom(track, row));
-    row.title = track.title;
-    server.tracks = [...server.tracks, trackBody(row, track.disc || 1)];
+    const fresh = rowFrom(track);
+    finishRow(row, fresh);
+    server.tracks = [...server.tracks, trackBody(fresh, track.disc || 1)];
     server = server;
     const pre = prefillFromTags({ title, artists }, tags, touched);
     if (pre.title) title = pre.title;

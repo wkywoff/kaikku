@@ -8,7 +8,7 @@
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
   import { trackIdFrom, isShortDeezerLink } from '../../links.js';
-  import { MAX_AUDIO_BYTES, createQueue, discsOf, rowFromCatalog, isLinked } from '../../uploads.js';
+  import { MAX_AUDIO_BYTES, createQueue, discsOf, pendingRow, rowFromCatalog, isLinked } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
   import AudioDrop from './AudioDrop.svelte';
   import LinkField from './LinkField.svelte';
@@ -70,19 +70,6 @@
   }
   $: uploading = rows.some((r) => !r.sep && !r.id && r.state !== 'error');
 
-  const pendingRow = (item, title, durationMs) => ({
-    key: item.key,
-    id: null,
-    title,
-    durationMs,
-    explicit: false,
-    artists: null,
-    state: item.state,
-    progress: 0,
-    error: '',
-    open: false,
-  });
-
   function queued(add, rowOf) {
     const before = queue.items.length;
     add();
@@ -92,7 +79,7 @@
 
   function addFiles(files) {
     const ok = files.filter((file) => file.size <= MAX_AUDIO_BYTES || (toast($t('upload.tooBig', { name: file.name }), 'error'), false));
-    if (ok.length) queued(() => queue.add(ok), (item) => pendingRow(item, item.file.name, 0));
+    if (ok.length) queued(() => queue.add(ok), (item) => pendingRow(item, item.file.name));
   }
 
   async function addYouTube() {
