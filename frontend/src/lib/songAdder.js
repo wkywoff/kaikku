@@ -1,19 +1,15 @@
 import { api } from './api.js';
+import { partsOf } from './partsOf.js';
 
 export const PART = 50;
 
 const isSongGone = (e) => e.status === 404 && e.message.startsWith('track lookup failed');
 
-export function partsOf(list, size) {
-  const parts = [];
-  for (let i = 0; i < list.length; i += size) parts.push(list.slice(i, i + size));
-  return parts;
-}
-
 export function createSongAdder(playlistId, songs, options) {
   const parts = partsOf(songs, PART);
   const adder = {
     total: songs.length,
+    left: songs.length,
     added: 0,
     skipped: null,
     async run(onProgress) {
@@ -29,7 +25,8 @@ export function createSongAdder(playlistId, songs, options) {
           else adder.skipped = e;
         }
         parts.splice(0, 1, ...again);
-        onProgress?.(songs.length - parts.flat().length);
+        adder.left = parts.flat().length;
+        onProgress?.(adder.total - adder.left);
       }
     },
   };

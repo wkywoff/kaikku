@@ -1,4 +1,4 @@
-export const MAX_IMPORT = 300;
+import { partsOf } from './partsOf.js';
 
 const SPOTIFY = /(?:open\.spotify\.com\/|spotify:)(?:intl-[a-z-]+\/)?(?:embed\/)?(playlist|album)[/:][A-Za-z0-9]{22}/i;
 
@@ -9,16 +9,33 @@ export function spotifyLink(text) {
 
 export function parseTrackList(text) {
   const csv = parseCsvList(text);
-  if (csv) return csv.slice(0, MAX_IMPORT);
+  if (csv) return csv;
   const out = [];
   for (let line of String(text || '').split(/\r?\n/)) {
     line = line.trim().replace(/^\d+\s*[.)]\s*/, '');
     if (!line) continue;
     const m = line.match(/^(.+?)\s+[-–—]\s+(.+)$/);
     out.push(m ? { title: m[2].trim(), artists: splitArtists(m[1]) } : { title: line, artists: [] });
-    if (out.length >= MAX_IMPORT) break;
   }
   return out;
+}
+
+export function artistParts(matches, size) {
+  const byArtist = new Map();
+  matches.forEach((m, i) => {
+    if (!m) return;
+    if (!byArtist.has(m.artist_id)) byArtist.set(m.artist_id, []);
+    byArtist.get(m.artist_id).push(i);
+  });
+  const parts = [];
+  for (const songs of byArtist.values()) {
+    for (const some of partsOf(songs, size)) {
+      const last = parts[parts.length - 1];
+      if (last && last.length + some.length <= size) last.push(...some);
+      else parts.push(some);
+    }
+  }
+  return parts;
 }
 
 function splitArtists(s) {

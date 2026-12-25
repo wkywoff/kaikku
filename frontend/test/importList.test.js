@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrackList, spotifyLink, parseCsv } from '../src/lib/importList.js';
+import { artistParts, parseTrackList, spotifyLink, parseCsv } from '../src/lib/importList.js';
 
 test('lines "Artist — Title" with dashes of any kind, numbering and bare titles', () => {
   const list = parseTrackList(`1. Daft Punk - Get Lucky
@@ -36,4 +36,19 @@ test('Spotify links are recognized, other text is not', () => {
   assert.ok(spotifyLink('spotify:playlist:37i9dQZF1DXcBWIGoYBM5M'));
   assert.equal(spotifyLink('Daft Punk - Get Lucky'), null);
   assert.equal(spotifyLink('https://open.spotify.com/track/2Foc5Q5nqNiosCNqttzHof'), null);
+});
+
+test('a list of any length is taken whole', () => {
+  const lines = Array.from({ length: 900 }, (_, i) => `Artist ${i} - Song ${i}`);
+  assert.equal(parseTrackList(lines.join('\n')).length, 900);
+  const csv = ['Track Name,Artist Name(s)', ...lines.map((_, i) => `Song ${i},Artist ${i}`)];
+  assert.deepEqual(parseTrackList(csv.join('\n'))[899], { title: 'Song 899', artists: ['Artist 899'] });
+});
+
+test('matching to albums goes in parts that keep the songs of one artist together', () => {
+  const by = (artist) => ({ artist_id: artist });
+  const matches = [by('a'), by('b'), null, by('c'), by('a'), by('b'), by('a'), by('d')];
+  assert.deepEqual(artistParts(matches, 5), [[0, 4, 6, 1, 5], [3, 7]]);
+  assert.deepEqual(artistParts(matches, 2), [[0, 4], [6], [1, 5], [3, 7]]);
+  assert.deepEqual(artistParts([null, null], 5), []);
 });

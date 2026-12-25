@@ -5,13 +5,14 @@
   import { addedPartly, refreshPlaylists } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import { createSongAdder } from '../songAdder.js';
-  import { parseTrackList, spotifyLink } from '../importList.js';
+  import { artistParts, parseTrackList, spotifyLink } from '../importList.js';
   import Dialog from './Dialog.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import FileUp from '@lucide/svelte/icons/file-up';
 
   const dispatch = createEventDispatcher();
   const BATCH = 20;
+  const ALBUMS_BATCH = 300;
 
   let step = 'input';
   let text = '';
@@ -21,6 +22,7 @@
   let tracks = [];
   let matches = [];
   let done = 0;
+  let settling = 0;
   let title = '';
   let canceled = false;
   let fileInput;
@@ -86,29 +88,33 @@
     if (canceled) return;
     if (matches.filter(Boolean).length > 1) {
       step = 'settling';
-      matches = await settleAlbums(matches);
+      await settleAlbums();
     }
     if (!canceled) step = 'done';
   }
 
-  async function settleAlbums(list) {
-    try {
-      const settled = (await api.importAlbums(list)).matches;
-      return settled?.length === list.length ? settled : list;
-    } catch {
-      return list;
+  async function settleAlbums() {
+    const parts = artistParts(matches, ALBUMS_BATCH);
+    for (const [n, part] of parts.entries()) {
+      if (canceled) return;
+      settling = (n + 1) / parts.length;
+      const settled = await insist(() => api.importAlbums(part.map((i) => matches[i])));
+      if (!settled) return;
+      part.forEach((i, k) => (matches[i] = settled[k] || matches[i]));
     }
   }
 
-  async function matchBatch(batch) {
+  const matchBatch = async (batch) => (await insist(() => api.importMatch(batch))) || batch.map(() => null);
+
+  async function insist(ask) {
     for (let attempt = 0; attempt < 3 && !canceled; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 3000 * attempt));
       try {
-        return (await api.importMatch(batch)).matches;
+        return (await ask()).matches;
       } catch {
-        await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
       }
     }
-    return batch.map(() => null);
+    return null;
   }
 
   let created = null;
@@ -124,12 +130,15 @@
         description: source.spotify ? $t('import.fromSpotify') : '',
       });
       adder ||= createSongAdder(created.id, ids, { download: false });
-      await adder.run();
+      step = 'adding';
+      done = ids.length - adder.left;
+      await adder.run((n) => (done = n));
       await refreshPlaylists();
       if (adder.skipped) toast(addedPartly(created, adder), 'error', 6000);
       dispatch('created', created);
     } catch (e) {
       error = e.message;
+      step = 'done';
     } finally {
       busy = false;
     }
@@ -156,7 +165,10 @@
     <div class="bar"><div style="width: {(done / tracks.length) * 100}%"></div></div>
   {:else if step === 'settling'}
     <p>{$t('import.settling')}</p>
-    <div class="bar"><div style="width: 100%"></div></div>
+    <div class="bar"><div style="width: {settling * 100}%"></div></div>
+  {:else if step === 'adding'}
+    <p>{$t('import.adding', { done, total: adder.total })}</p>
+    <div class="bar"><div style="width: {(done / adder.total) * 100}%"></div></div>
   {:else}
     <p class="summary">{$t('import.found', { found: found.length, total: tracks.length })}</p>
     {#if source.truncated}<p class="hint warn">{$t('import.truncated')}</p>{/if}
