@@ -9,7 +9,7 @@
   import { playRows, playingContext, isContext, queueRows, syncContext } from '../library.js';
   import { refreshPlaylists } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
-  import { rowFromCollectionTrack, filterRows } from '../rows.js';
+  import { rowFromCollectionTrack, filterRows, withRowAt } from '../rows.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { shareItem } from '../share.js';
   import { tracksCount, longDuration } from '../format.js';
@@ -84,14 +84,13 @@
   }
 
   async function onReorder({ from, to }) {
-    const next = [...rows];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    rows = next;
+    const moved = rows[from];
+    rows = withRowAt(rows, moved, to);
     try {
-      await api.movePlaylistItem(playlist.id, moved.itemId, next[to + 1]?.itemId || null);
+      await api.movePlaylistItem(playlist.id, moved.itemId, rows[to + 1]?.itemId || null);
       refreshPlaylists();
     } catch (e) {
+      rows = withRowAt(rows, moved, from);
       toast(e.message, 'error');
       load(playlist.id);
     }
@@ -126,12 +125,14 @@
   }
 
   async function removeRow(row) {
+    const at = rows.indexOf(row);
     rows = rows.filter((r) => r !== row);
     try {
       await api.removeFromPlaylist(playlist.id, row.itemId);
       syncContext('playlist', playlist.id, rows);
       refreshPlaylists();
     } catch (e) {
+      rows = withRowAt(rows, row, at);
       toast(e.message, 'error');
       load(playlist.id);
     }

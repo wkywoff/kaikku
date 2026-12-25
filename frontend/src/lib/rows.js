@@ -35,6 +35,11 @@ export function rowFromDeezerTrack(t, album = null) {
   };
 }
 
+export function withRowAt(rows, row, at) {
+  const rest = rows.filter((r) => r.itemId !== row.itemId);
+  return [...rest.slice(0, at), row, ...rest.slice(at)];
+}
+
 export function normalizeText(s) {
   return String(s || '')
     .toLowerCase()
