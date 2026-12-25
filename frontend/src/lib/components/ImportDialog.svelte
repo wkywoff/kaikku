@@ -6,12 +6,12 @@
   import { toast } from '../stores/toast.js';
   import { createSongAdder } from '../songAdder.js';
   import { artistParts, parseTrackList, spotifyLink } from '../importList.js';
+  import { insist, isUnchecked, matchSongs } from '../importMatch.js';
   import Dialog from './Dialog.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import FileUp from '@lucide/svelte/icons/file-up';
 
   const dispatch = createEventDispatcher();
-  const BATCH = 20;
   const ALBUMS_BATCH = 300;
 
   let step = 'input';
@@ -30,6 +30,7 @@
 
   $: found = matches.filter(Boolean);
   $: missing = tracks.filter((_, i) => matches[i] === null);
+  $: unchecked = tracks.filter((_, i) => isUnchecked(matches[i]));
 
   onMount(() => {
     textarea?.focus();
@@ -67,6 +68,7 @@
         return;
       }
       title = source.title || $t('import.defaultTitle');
+      matches = [];
       await match();
     } catch (e) {
       error = e.message;
@@ -76,15 +78,11 @@
     }
   }
 
+  const stopped = () => canceled;
+
   async function match() {
     step = 'matching';
-    matches = [];
-    done = 0;
-    for (let i = 0; i < tracks.length && !canceled; i += BATCH) {
-      const batch = tracks.slice(i, i + BATCH);
-      matches = [...matches, ...(await matchBatch(batch))];
-      done = Math.min(tracks.length, i + BATCH);
-    }
+    matches = await matchSongs(tracks, matches, { stopped, onProgress: (n) => (done = n) });
     if (canceled) return;
     if (matches.filter(Boolean).length > 1) {
       step = 'settling';
@@ -98,23 +96,20 @@
     for (const [n, part] of parts.entries()) {
       if (canceled) return;
       settling = (n + 1) / parts.length;
-      const settled = await insist(() => api.importAlbums(part.map((i) => matches[i])));
+      const settled = await insist(() => api.importAlbums(part.map((i) => matches[i])), stopped);
       if (!settled) return;
-      part.forEach((i, k) => (matches[i] = settled[k] || matches[i]));
+      part.forEach((i, k) => (matches[i] = settled.matches[k] || matches[i]));
     }
   }
 
-  const matchBatch = async (batch) => (await insist(() => api.importMatch(batch))) || batch.map(() => null);
-
-  async function insist(ask) {
-    for (let attempt = 0; attempt < 3 && !canceled; attempt++) {
-      if (attempt) await new Promise((r) => setTimeout(r, 3000 * attempt));
-      try {
-        return (await ask()).matches;
-      } catch {
-      }
+  async function checkAgain() {
+    busy = true;
+    error = '';
+    try {
+      await match();
+    } finally {
+      busy = false;
     }
-    return null;
   }
 
   let created = null;
@@ -176,13 +171,22 @@
       <span>{$t('playlist.name')}</span>
       <input class="input" type="text" bind:value={title} maxlength="300" />
     </label>
-    {#if missing.length}
-      <details>
-        <summary>{$t('import.missing', { n: missing.length })}</summary>
-        <ul>
-          {#each missing.slice(0, 100) as tr}<li>{label(tr)}</li>{/each}
-        </ul>
-      </details>
+    {#each [['import.missing', missing], ['import.unchecked', unchecked]] as [text, songs]}
+      {#if songs.length}
+        <details>
+          <summary>{$t(text, { n: songs.length })}</summary>
+          <ul>
+            {#each songs.slice(0, 100) as tr}<li>{label(tr)}</li>{/each}
+          </ul>
+        </details>
+      {/if}
+    {/each}
+    {#if unchecked.length && !created}
+      <div class="row">
+        <p class="hint warn">{$t('import.uncheckedHint')}</p>
+        <div class="spacer"></div>
+        <button type="button" class="text-btn" on:click={checkAgain} disabled={busy}>{$t('import.checkAgain')}</button>
+      </div>
     {/if}
     <div class="row">
       <div class="spacer"></div>

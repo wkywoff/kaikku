@@ -164,14 +164,21 @@ func (s *Server) handleImportMatch(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	for _, err := range errs {
+	failed := []int{}
+	for i, err := range errs {
 		if err != nil {
-			log.Printf("import match: %v", err)
+			failed = append(failed, i)
+		}
+	}
+	if len(failed) > 0 {
+		err := errs[failed[0]]
+		log.Printf("import match: %d of %d songs failed: %v", len(failed), len(errs), err)
+		if len(failed) == len(errs) {
 			writeDeezerError(w, "deezer search failed", err)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "failed": failed})
 }
 
 func (s *Server) matchImportTrack(it importTrack) (*deezer.Track, error) {

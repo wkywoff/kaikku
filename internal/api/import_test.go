@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,4 +138,37 @@ func TestImportMatch(t *testing.T) {
 
 	tooMany := `{"tracks":[` + strings.TrimSuffix(strings.Repeat(`{"title":"x"},`, maxImportMatch+1), ",") + `]}`
 	call(t, router, "POST", "/api/import/match", token, tooMany, http.StatusBadRequest)
+}
+
+func TestImportMatch_FailedSearchKeepsTheOtherSongs(t *testing.T) {
+	_, router, token, srv := newTestServer(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		if strings.Contains(q, "Broken") {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		if strings.Contains(q, "Nobody") {
+			w.Write([]byte(`{"data":[],"total":0}`))
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":12345,"title":"Test Song","duration":200,"artist":{"id":1,"name":"Test Artist"},"album":{"id":9,"title":"Test Album"}}],"total":1}`))
+	})
+	dz := httptest.NewServer(mux)
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+
+	const broken = `{"title":"Broken","artists":["Test Artist"]}`
+	body := call(t, router, "POST", "/api/import/match", token,
+		`{"tracks":[`+broken+`,{"title":"Test Song","artists":["Test Artist"]},{"title":"Nobody"},`+broken+`]}`, http.StatusOK)
+	var got struct {
+		Matches []*deezer.Track
+		Failed  []int
+	}
+	json.Unmarshal(body, &got)
+	if len(got.Matches) != 4 || got.Matches[1] == nil || got.Matches[1].ID != "12345" || got.Matches[2] != nil || !slices.Equal(got.Failed, []int{0, 3}) {
+		t.Errorf("matches: %s", body)
+	}
+	call(t, router, "POST", "/api/import/match", token, `{"tracks":[`+broken+`,`+broken+`]}`, http.StatusBadGateway)
 }
