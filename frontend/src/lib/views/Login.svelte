@@ -1,6 +1,8 @@
 <script>
   import { api } from '../api.js';
   import { auth } from '../stores/auth.js';
+  import { lang } from '../stores/settings.js';
+  import { tooManyAttempts } from '../format.js';
   import { t } from '../i18n.js';
   import Logo from '../components/Logo.svelte';
 
@@ -28,11 +30,9 @@
 
   const USERNAME = /^[\p{L}\p{Nd}_.-]{3,32}$/u;
 
-  const waitText = (s) => (s < 60 ? $t('login.seconds', { n: s }) : $t('login.minutes', { n: Math.ceil(s / 60) }));
-
   function errorText(e) {
-    if (e.status === 429 && e.retryAfter > 0) return $t('login.tooMany', { wait: waitText(e.retryAfter) });
-    const key = { 400: 'login.invalid', 401: 'login.badCredentials', 403: mode === 'reset' ? 'login.badReset' : 'login.badInvite', 409: 'login.taken', 429: 'login.tooManyLater', 503: 'login.busy' }[e.status];
+    if (e.status === 429) return tooManyAttempts(e.retryAfter, $lang);
+    const key = { 400: 'login.invalid', 401: 'login.badCredentials', 403: mode === 'reset' ? 'login.badReset' : 'login.badInvite', 409: 'login.taken', 503: 'login.busy' }[e.status];
     return key ? $t(key) : e.message;
   }
 

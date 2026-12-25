@@ -20,6 +20,7 @@ import {
   artistReach,
   recordCategory,
   recordTypeLabel,
+  tooManyAttempts,
   wrappedSeasonYear,
   wrappedYearChoices,
 } from '../src/lib/format.js';
@@ -32,6 +33,12 @@ test('russian plurals', () => {
   assert.equal(releasesCount(1), '1 релиз');
   assert.equal(releasesCount(3), '3 релиза');
   assert.equal(releasesCount(11), '11 релизов');
+});
+
+test('too many attempts says how long to wait', () => {
+  assert.equal(tooManyAttempts(45, 'en'), 'Too many failed attempts. Try again in 45 s.');
+  assert.equal(tooManyAttempts(61, 'ru'), 'Слишком много неудачных попыток. Попробуйте снова через 2 мин.');
+  assert.equal(tooManyAttempts(0, 'en'), 'Too many failed attempts. Try again later.');
 });
 
 test('album duration', () => {

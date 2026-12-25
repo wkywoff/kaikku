@@ -41,6 +41,12 @@ export function longDuration(totalSec, lang = 'ru') {
   return `${m} ${min} ${s % 60} ${sec}`;
 }
 
+export function tooManyAttempts(seconds, lang = 'ru') {
+  if (!seconds) return translate(lang, 'login.tooManyLater');
+  const wait = seconds < 60 ? translate(lang, 'login.seconds', { n: seconds }) : translate(lang, 'login.minutes', { n: Math.ceil(seconds / 60) });
+  return translate(lang, 'login.tooMany', { wait });
+}
+
 export function year(date) {
   return date && /^\d{4}/.test(date) && !date.startsWith('0000') ? date.slice(0, 4) : '';
 }

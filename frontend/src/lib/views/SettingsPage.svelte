@@ -1,5 +1,6 @@
 <script>
-  import { settings } from '../stores/settings.js';
+  import { settings, lang } from '../stores/settings.js';
+  import { tooManyAttempts } from '../format.js';
   import { auth } from '../stores/auth.js';
   import { signOut } from '../signout.js';
   import { pageTint } from '../stores/theme.js';
@@ -43,7 +44,7 @@
       toast($t(apps?.enabled ? 'settings.passwordChangedApps' : 'settings.passwordChanged'));
       api.subsonic().then((a) => (apps = a), () => {});
     } catch (e) {
-      pwError = e.status === 403 ? $t('settings.wrongPassword') : e.status === 429 ? $t('login.tooMany') : e.message;
+      pwError = e.status === 403 ? $t('settings.wrongPassword') : e.status === 429 ? tooManyAttempts(e.retryAfter, $lang) : e.message;
     } finally {
       pwBusy = false;
     }
