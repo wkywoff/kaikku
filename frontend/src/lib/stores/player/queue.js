@@ -1,3 +1,11 @@
+const keys = new WeakMap();
+let lastKey = 0;
+
+export function entryKey(entry) {
+  if (!keys.has(entry)) keys.set(entry, ++lastKey);
+  return keys.get(entry);
+}
+
 export function shuffled(items, random = Math.random) {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {

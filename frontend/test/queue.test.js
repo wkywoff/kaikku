@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  entryKey,
   shuffled,
   followingIndex,
   startQueue,
@@ -104,4 +105,15 @@ test('withoutAutoplayed drops only what autoplay added after the current track',
   const q = withoutAutoplayed({ queue: [a, played, b, ahead], index: 1, unshuffled: [a, b, played, ahead] });
   assert.equal(ids(q.queue), 'apb');
   assert.equal(ids(q.unshuffled), 'abp');
+});
+
+test('a song keeps its key wherever it moves in the queue, and two copies have two', () => {
+  const queue = tracks('a', 'b', 'a', 'c', 'd');
+  const keys = new Map(queue.map((entry) => [entry, entryKey(entry)]));
+  assert.equal(new Set(keys.values()).size, 5);
+  const kept = (list) => list.every((entry) => entryKey(entry) === keys.get(entry));
+  assert.ok(kept(removeEntry({ queue, index: 0 }, 1).queue));
+  assert.ok(kept(moveEntry({ queue, index: 0 }, 4, 1).queue));
+  queue[1].artist = 'known later';
+  assert.ok(kept(queue));
 });

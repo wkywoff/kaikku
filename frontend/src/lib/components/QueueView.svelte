@@ -1,6 +1,9 @@
 <script>
+  import { tick } from 'svelte';
+  import { dropRest, nextPaint, rowStep } from '../dragDrop.js';
   import { sized } from '../imageproxy.js';
   import { player, queueState } from '../stores/player.js';
+  import { entryKey } from '../stores/player/queue.js';
   import { contextTitle } from '../stores/sidePlayer.js';
   import { settings } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -31,19 +34,23 @@
   function startDrag(e, i, list) {
     if (e.button !== 0) return;
     e.preventDefault();
-    const row = e.currentTarget.closest('.slot');
-    drag = { i, lo: list[0].i, hi: list[list.length - 1].i, y0: e.clientY, dy: 0, h: row.offsetHeight, id: e.pointerId };
+    drag = { i, lo: list[0].i, hi: list[list.length - 1].i, y0: e.clientY, dy: 0, h: rowStep(e.currentTarget.closest('.slot')), id: e.pointerId };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
   function moveDrag(e) {
     if (drag && e.pointerId === drag.id) drag = { ...drag, dy: e.clientY - drag.y0 };
   }
-  function endDrag(e) {
+  let settling = null;
+  async function endDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    const { i } = drag;
-    const to = targetOf({ ...drag, dy: e.clientY - drag.y0 });
+    const d = { ...drag, dy: e.clientY - drag.y0 };
+    const to = targetOf(d);
+    const mine = (settling = { item: s.queue[d.i], dy: dropRest(d, to) });
     drag = null;
-    if (to !== i) player.moveInQueueTo(i, to);
+    if (to !== d.i) player.moveInQueueTo(d.i, to);
+    await tick();
+    await nextPaint();
+    if (settling === mine) settling = null;
   }
   const targetOf = (d) => (d ? Math.max(d.lo, Math.min(d.hi, d.i + Math.round(d.dy / d.h))) : -1);
   $: target = targetOf(drag);
@@ -103,14 +110,18 @@
     <button class="pill" class:on={$settings.autoplay} on:click={() => settings.set('autoplay', !$settings.autoplay)} aria-pressed={$settings.autoplay} title={$t('queue.autoplayHint')} aria-label={$t('queue.autoplay')}><InfinityIcon size={24} /></button>
   </div>
 
-  <div class="list" class:dragging={!!drag}>
+  <div class="list" class:dragging={!!drag} class:settling={!!settling}>
     {#each sections as sec (sec.key)}
       <div class="sec-head">
         <h3>{sec.title}</h3>
         {#if sec.sub}<p>{sec.sub}</p>{/if}
       </div>
-      {#each sec.list as { item, i } (i + ':' + (item.id || item.deezerId))}
-        <div class="slot" class:lifted={drag?.i === i} style="transform: translateY({shift(i, drag, target)}px)">
+      {#each sec.list as { item, i } (entryKey(item))}
+        <div
+          class="slot"
+          class:lifted={drag?.i === i || settling?.item === item}
+          style:transform={drag ? `translateY(${shift(i, drag, target)}px)` : settling?.item === item ? `translateY(${settling.dy}px)` : null}
+        >
           <div class="swipe-bg" aria-hidden="true"><Trash2 size={20} /></div>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
@@ -217,9 +228,12 @@
     border-radius: 6px;
     transition: transform 0.15s ease;
   }
-  .list.dragging .slot.lifted {
-    z-index: 1;
+  .list.dragging .slot.lifted,
+  .list.settling .slot {
     transition: none;
+  }
+  .slot.lifted {
+    z-index: 1;
   }
   .lifted .row {
     background: rgba(255, 255, 255, 0.12);
