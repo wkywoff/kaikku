@@ -220,6 +220,7 @@
   async function refreshFromDeezer() {
     if (dirty && !confirm($t('upload.leaveConfirm'))) return;
     const start = asItIs();
+    saving = true;
     try {
       await api.refreshAlbum(id);
       clearPageCaches();
@@ -227,12 +228,15 @@
       toast($t('admin.releaseRefreshed'));
     } catch (e) {
       toast(e.message, 'error');
+    } finally {
+      saving = false;
     }
   }
 
   async function reset() {
     if (!confirm($t('edit.resetConfirm'))) return;
     const start = asItIs();
+    saving = true;
     try {
       const album = await api.resetAlbum(libId);
       clearPageCaches();
@@ -240,6 +244,8 @@
       toast($t('edit.resetDone'));
     } catch (e) {
       toast(e.message, 'error');
+    } finally {
+      saving = false;
     }
   }
 
@@ -365,7 +371,7 @@
   <svelte:fragment slot="bar">
     <p class="status">{$t(dirty ? 'upload.unsaved' : 'edit.allSaved')}</p>
     <div class="buttons">
-      <button type="button" class="icon-btn" title={$t('menu.more')} aria-label={$t('menu.more')} on:click={moreMenu}><Ellipsis size={22} /></button>
+      <button type="button" class="icon-btn" title={$t('menu.more')} aria-label={$t('menu.more')} disabled={saving} on:click={moreMenu}><Ellipsis size={22} /></button>
       <button type="button" class="pill primary lg" disabled={!dirty || saving} on:click={save}>
         {#if saving}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.save')}
       </button>

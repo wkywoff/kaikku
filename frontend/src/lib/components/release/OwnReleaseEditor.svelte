@@ -360,7 +360,7 @@
       {/if}
     </p>
     <div class="buttons">
-      <button type="button" class="icon-btn" title={$t('menu.more')} aria-label={$t('menu.more')} on:click={moreMenu}><Ellipsis size={22} /></button>
+      <button type="button" class="icon-btn" title={$t('menu.more')} aria-label={$t('menu.more')} disabled={saving} on:click={moreMenu}><Ellipsis size={22} /></button>
       <button type="button" class="pill outline lg" disabled={!dirty || saving} on:click={() => save()}>
         {#if saving}<LoaderCircle class="spin" size={16} />{/if}{$t('upload.save')}
       </button>
