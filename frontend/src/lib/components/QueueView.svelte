@@ -7,6 +7,7 @@
   import { contextTitle } from '../stores/sidePlayer.js';
   import { settings } from '../stores/settings.js';
   import { t } from '../i18n.js';
+  import { whenSeen } from '../whenSeen.js';
   import Shuffle from '@lucide/svelte/icons/shuffle';
   import Repeat from '@lucide/svelte/icons/repeat';
   import Repeat1 from '@lucide/svelte/icons/repeat-1';
@@ -17,12 +18,18 @@
 
   export let compact = false;
 
+  const PORTION = 100;
+  let limit = PORTION;
+  const showMore = () => (limit += PORTION);
+
   $: s = $queueState;
   $: current = s.queue[s.index];
   $: after = s.queue.map((item, i) => ({ item, i })).filter(({ i }) => i > s.index);
+  $: next = after.filter(({ item }) => !item.autoplay);
+  $: auto = after.filter(({ item }) => item.autoplay);
   $: sections = [
-    { key: 'next', title: $t('queue.continue'), sub: fromLabel(current, $t), list: after.filter(({ item }) => !item.autoplay) },
-    { key: 'auto', title: $t('queue.autoplay'), sub: $t('queue.autoplayHint'), list: after.filter(({ item }) => item.autoplay) },
+    { key: 'next', title: $t('queue.continue'), sub: fromLabel(current, $t), list: next.slice(0, limit) },
+    { key: 'auto', title: $t('queue.autoplay'), sub: $t('queue.autoplayHint'), list: auto.slice(0, Math.max(0, limit - next.length)) },
   ].filter((sec) => sec.list.length);
 
   function fromLabel(cur, tr) {
@@ -156,6 +163,9 @@
     {:else}
       <p class="empty">{$t('queue.empty')}</p>
     {/each}
+    {#if after.length > limit}
+      <div class="end"><div class="ahead" use:whenSeen={showMore}></div></div>
+    {/if}
   </div>
 </div>
 
@@ -332,6 +342,17 @@
   }
   .list.dragging .handle {
     cursor: grabbing;
+  }
+  .end {
+    position: relative;
+  }
+  .ahead {
+    position: absolute;
+    bottom: 0;
+    width: 1px;
+    height: 1500px;
+    visibility: hidden;
+    pointer-events: none;
   }
   .empty {
     padding: 24px 0;
