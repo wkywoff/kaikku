@@ -407,3 +407,93 @@ func TestWithProxy(t *testing.T) {
 		t.Errorf("capacity %d, egresses %d", c.Capacity(), len(c.egresses))
 	}
 }
+
+func closedAndOpen(t *testing.T, closed, open http.HandlerFunc, n int, per time.Duration) (c *Client, closedHits, openHits *atomic.Int32) {
+	t.Helper()
+	closedHits, openHits = &atomic.Int32{}, &atomic.Int32{}
+	counting := func(hits *atomic.Int32, h http.HandlerFunc) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			h(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	var p *egress
+	c, p = clientVia(t, counting(closedHits, closed).URL, counting(openHits, open).URL)
+	c.WithRateLimit(n, per)
+	p.limiter = newRateLimiter(n, per)
+	c.egresses[0].setClosed(true, "HK")
+	return c, closedHits, openHits
+}
+
+func answer(body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }
+}
+
+func TestRegion_ObjectsTakeTheClosedWayWhenTheOpenOneIsFull(t *testing.T) {
+	c, closedHits, openHits := closedAndOpen(t, answer(okTrack), answer(okTrack), 1, 5*time.Second)
+	start := time.Now()
+	for _, id := range []string{"1", "2"} {
+		if _, err := c.GetTrack(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if closedHits.Load() != 1 || openHits.Load() != 1 {
+		t.Errorf("closed %d, open %d; want 1 and 1", closedHits.Load(), openHits.Load())
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("waited %s although the closed way had room", d)
+	}
+}
+
+func TestRegion_ListsWaitForTheOpenWay(t *testing.T) {
+	c, closedHits, openHits := closedAndOpen(t, answer(`{"data":[],"total":0}`), answer(`{"data":[{"id":1,"title":"One"}],"total":1}`), 1, 100*time.Millisecond)
+	for range 3 {
+		if albums, err := c.GetArtistAlbums("27", 10); err != nil || len(albums) != 1 {
+			t.Fatalf("%+v %v", albums, err)
+		}
+	}
+	if closedHits.Load() != 0 || openHits.Load() != 3 {
+		t.Errorf("closed %d, open %d; want 0 and 3", closedHits.Load(), openHits.Load())
+	}
+}
+
+func TestRegion_ClosedWayDoesntHaveTheLastWord(t *testing.T) {
+	album := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/album/5/tracks" {
+			w.Write([]byte(`{"data":[{"id":1,"title":"One"}],"total":1}`))
+			return
+		}
+		w.Write([]byte(`{"id":5,"title":"Not sold in Hong Kong"}`))
+	}
+	const gone = `{"error":{"type":"DataException","message":"no data","code":800}}`
+	closedAnswers := map[string]http.HandlerFunc{
+		"no data": answer(gone), "an empty list": answer(`{"data":[],"total":0}`), "a withheld list": answer(`{"data":[],"total":12}`),
+		"a failure": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+	}
+	full := func(c *Client) { c.egresses[1].limiter.tryTake() }
+	for name, closed := range closedAnswers {
+		c, closedHits, _ := closedAndOpen(t, closed, album, 1, 300*time.Millisecond)
+		full(c)
+		if tracks, err := c.GetAlbumTracks(&Album{ID: "5"}, 10); err != nil || len(tracks) != 1 {
+			t.Errorf("%s: tracklist %+v %v", name, tracks, err)
+		}
+		if closedHits.Load() != 1 {
+			t.Errorf("%s: the closed way was asked %d times, want 1", name, closedHits.Load())
+		}
+	}
+	for _, name := range []string{"no data", "a failure"} {
+		c, closedHits, _ := closedAndOpen(t, closedAnswers[name], album, 1, 300*time.Millisecond)
+		full(c)
+		if a, err := c.GetAlbum("5"); err != nil || a.Title != "Not sold in Hong Kong" || closedHits.Load() != 1 {
+			t.Errorf("%s: album %+v %v, the closed way was asked %d times", name, a, err, closedHits.Load())
+		}
+	}
+
+	c, _, _ := closedAndOpen(t, answer(gone), album, 1, 300*time.Millisecond)
+	c.egresses[1].setClosed(true, "HK")
+	if _, err := c.GetAlbum("5"); !NotFound(err) {
+		t.Errorf("without an open way the closed one's answer is all there is, got %v", err)
+	}
+}

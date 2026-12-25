@@ -145,13 +145,16 @@ func (e *egress) claim() bool {
 	return true
 }
 
-func (e *egress) done(err error, maxPause time.Duration) {
+func noAnswer(err error) bool {
 	var apiErr *APIError
-	failed := err != nil && !errors.As(err, &apiErr)
+	return err != nil && !errors.As(err, &apiErr)
+}
+
+func (e *egress) done(err error, maxPause time.Duration) {
 	e.mu.Lock()
 	e.probing = false
 	was := e.fails
-	if !failed {
+	if !noAnswer(err) {
 		e.fails = 0
 		e.mu.Unlock()
 		if was > 0 {
@@ -203,37 +206,38 @@ func (c *Client) Capacity() int {
 	return total
 }
 
-func (c *Client) pick(avoid *egress, closedToo bool) (*egress, time.Duration) {
+func (c *Client) pick(avoid *egress, closedOK bool) (*egress, time.Duration) {
 	start := time.Now()
 	for {
-		var next *egress
-		var nextIn time.Duration
-		for _, e := range c.egresses {
-			if e == avoid || !e.usable(closedToo) {
-				continue
-			}
-			if e.limiter == nil {
-				if e.claim() {
-					return e, time.Since(start)
-				}
-				continue
-			}
-			ok, in := e.limiter.tryTake()
-			if ok && e.claim() {
-				return e, time.Since(start)
-			}
-			if ok {
-				continue
-			}
-			if next == nil || in < nextIn {
-				next, nextIn = e, in
-			}
+		e, nextIn := c.take(avoid, false)
+		if e == nil && closedOK {
+			e, nextIn = c.take(avoid, true)
 		}
-		if next == nil {
-			return nil, time.Since(start)
+		if e != nil || nextIn == 0 {
+			return e, time.Since(start)
 		}
 		time.Sleep(nextIn)
 	}
+}
+
+func (c *Client) take(avoid *egress, closedToo bool) (free *egress, nextIn time.Duration) {
+	for _, e := range c.egresses {
+		if e == avoid || !e.usable(closedToo) {
+			continue
+		}
+		if e.limiter != nil {
+			if ok, in := e.limiter.tryTake(); !ok {
+				if nextIn == 0 || in < nextIn {
+					nextIn = in
+				}
+				continue
+			}
+		}
+		if e.claim() {
+			return e, 0
+		}
+	}
+	return nil, nextIn
 }
 
 type errTransport struct{ err error }

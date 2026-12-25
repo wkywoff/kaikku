@@ -230,36 +230,41 @@ func (e *APIError) NotFound() bool { return e.Code == 800 }
 
 func (e *APIError) overQuota() bool { return e.Code == 4 || e.Code == 700 }
 
-func (c *Client) get(path string, out any) error { return c.fetch(path, out, false) }
+func (c *Client) get(path string, out any) error {
+	_, err := c.fetch(path, out, false)
+	return err
+}
 
-func (c *Client) getObject(path string, out any) error { return c.fetch(path, out, true) }
+func (c *Client) getObject(path string, out any) error {
+	closed, err := c.fetch(path, out, true)
+	if err != nil && closed && c.openOther(nil) {
+		return c.get(path, out)
+	}
+	return err
+}
 
-func (c *Client) fetch(path string, out any, closedOK bool) error {
+func (c *Client) fetch(path string, out any, closedOK bool) (closed bool, err error) {
 	var avoid *egress
 	var proxyErr error
 	for attempt := 0; ; attempt++ {
-		e, waited := c.pick(avoid, false)
-		if e == nil && closedOK {
-			e, waited = c.pick(avoid, true)
-		}
+		e, waited := c.pick(avoid, closedOK)
 		c.waits.waited(waited)
 		if e == nil {
 			if proxyErr != nil {
-				return proxyErr
+				return false, proxyErr
 			}
-			return c.unavailable()
+			return false, c.unavailable()
 		}
 		err := c.getOnce(e, path, out)
-		var apiErr *APIError
-		isAPIErr := errors.As(err, &apiErr)
 		if e.proxy {
 			e.done(err, c.pauseLimit(e))
-			if err != nil && !isAPIErr && avoid == nil {
+			if noAnswer(err) && avoid == nil {
 				avoid, proxyErr = e, err
 				continue
 			}
 		}
-		if isAPIErr && apiErr.overQuota() {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.overQuota() {
 			c.waits.overQuota()
 			if e.proxy && avoid == nil && c.openOther(e) {
 				avoid = e
@@ -270,7 +275,7 @@ func (c *Client) fetch(path string, out any, closedOK bool) error {
 				continue
 			}
 		}
-		return err
+		return e.isClosed(), err
 	}
 }
 
@@ -307,18 +312,27 @@ func (c *Client) getOnce(e *egress, path string, out any) error {
 }
 
 func getList[T any](c *Client, path string) ([]T, error) {
-	return fetchList[T](c, path, false)
+	rows, _, err := fetchList[T](c, path, false)
+	return rows, err
 }
 
-func fetchList[T any](c *Client, path string, closedOK bool) ([]T, error) {
+func getObjectList[T any](c *Client, path string) ([]T, error) {
+	rows, closed, err := fetchList[T](c, path, true)
+	if len(rows) == 0 && closed && c.openOther(nil) {
+		return getList[T](c, path)
+	}
+	return rows, err
+}
+
+func fetchList[T any](c *Client, path string, closedOK bool) (rows []T, closed bool, err error) {
 	var resp deezerListResponse[T]
-	if err := c.fetch(path, &resp, closedOK); err != nil {
-		return nil, err
+	if closed, err = c.fetch(path, &resp, closedOK); err != nil {
+		return nil, closed, err
 	}
 	if len(resp.Data) == 0 && resp.Total > 0 {
-		return nil, fmt.Errorf("deezer returned no rows for total=%d (likely an IP/region restriction)", resp.Total)
+		return nil, closed, fmt.Errorf("deezer returned no rows for total=%d (likely an IP/region restriction)", resp.Total)
 	}
-	return resp.Data, nil
+	return resp.Data, closed, nil
 }
 
 func (c *Client) Search(q string, limit int) ([]Track, error) {
@@ -497,7 +511,7 @@ func (c *Client) GetAlbumTracks(album *Album, limit int) ([]Track, error) {
 	if !ok {
 		loaded, err := c.tracklistLoads.Do(key, func() ([]Track, error) {
 			path := fmt.Sprintf("/album/%s/tracks?limit=%d", url.PathEscape(album.ID), limit)
-			data, err := fetchList[deezerTrack](c, path, true)
+			data, err := getObjectList[deezerTrack](c, path)
 			if err != nil {
 				return nil, fmt.Errorf("get album tracks: %w", err)
 			}
