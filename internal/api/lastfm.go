@@ -139,7 +139,7 @@ func (s *Server) lastfmTrackFor(w http.ResponseWriter, r *http.Request, id strin
 		w.WriteHeader(http.StatusNoContent)
 		return nil, nil, false
 	}
-	track, err := s.catalogTrack(viewerOf(r), id)
+	track, err := s.playedTrack(viewerOf(r), id)
 	if err != nil {
 		writeCatalogError(w, "track lookup failed", err)
 		return nil, nil, false

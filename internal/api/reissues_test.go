@@ -114,6 +114,27 @@ func TestReissueBatch(t *testing.T) {
 	}
 }
 
+func TestReissueIsFoundAgainAfterItWasPlayed(t *testing.T) {
+	db, router, token, srv, cdn := reissueServer(t)
+	me := userIDOf(t, router, token)
+	for _, p := range []struct {
+		album   int
+		cover   string
+		daysAgo int
+	}{{62, "/cover/new", 1}, {61, "/cover/dead", 30}} {
+		if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at) VALUES ($1, '609', $2, 'album', $3, now() - $4 * interval '1 day')`,
+			me, savedSong(609, p.album, "MOVED", cdn+p.cover), fmt.Sprint(p.album), p.daysAgo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.reissueBatch(context.Background())
+	var album, successor string
+	db.QueryRow(`SELECT album_id, COALESCE(successor_id, '') FROM track_checks WHERE deezer_id = '609'`).Scan(&album, &successor)
+	if album != "61" || successor != "602" {
+		t.Errorf("checked against release %q, successor %q; want the release it was first saved from, 61, and song 602", album, successor)
+	}
+}
+
 func TestReissuedSongTakesTheNewRelease(t *testing.T) {
 	db, router, token, srv, cdn := reissueServer(t)
 	me := userIDOf(t, router, token)

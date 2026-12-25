@@ -49,7 +49,9 @@ song then shows the cover and album of the new one. Without a new one the dead
 cover is dropped, because Deezer's image server answers for it with a gray
 placeholder. What was saved isn't rewritten, and a release an admin edited
 stays as it is. The old and the new ID share the like (view `song_versions`)
-and count as one song in the mixes.
+and count as one song in the mixes. A song that is gone from Deezer keeps
+playing if it was downloaded or its video is known, and its plays, scrobbles
+and lyrics use the saved copy of its details.
 
 Deezer withholds lists (discographies, top tracks, search) from IPs in
 countries it doesn't serve, with answers that look like empty results. The API

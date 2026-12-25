@@ -32,7 +32,7 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 		s.ownLyrics(w, r, id)
 		return
 	}
-	tr, err := s.Deezer.GetTrack(id)
+	tr, err := s.deezerOrSavedTrack(id)
 	if err != nil {
 		writeDeezerError(w, "track", err)
 		return

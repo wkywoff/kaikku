@@ -56,7 +56,7 @@ func (s *Server) handleRecordPlay(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "deezer_id must be a song ID")
 		return
 	}
-	track, err := s.catalogTrack(viewerOf(r), req.DeezerID)
+	track, err := s.playedTrack(viewerOf(r), req.DeezerID)
 	if err != nil {
 		writeCatalogError(w, "track lookup failed", err)
 		return

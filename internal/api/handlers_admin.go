@@ -403,7 +403,7 @@ func (s *Server) handleRefreshLyrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	isrc := ""
-	if tr, err := s.Deezer.GetTrack(id); err == nil {
+	if tr, err := s.deezerOrSavedTrack(id); err == nil {
 		isrc = tr.ISRC
 	}
 	if s.Lyrics != nil {

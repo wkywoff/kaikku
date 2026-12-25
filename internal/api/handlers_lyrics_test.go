@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -77,5 +78,29 @@ func TestLyrics_ReleaseDateSaysWhenToAskAgain(t *testing.T) {
 	}
 	if n := searches(db); n != 1 {
 		t.Errorf("the cached album knows the date: searched %d times, want 1", n)
+	}
+}
+
+type titleLyrics struct{}
+
+func (titleLyrics) Name() string { return "lrclib" }
+
+func (titleLyrics) Find(_ context.Context, t lyrics.Track) (*lyrics.Lyrics, error) {
+	return &lyrics.Lyrics{Sync: lyrics.SyncLine, Lines: []lyrics.Line{{Text: t.Artist + " - " + t.Title}}}, nil
+}
+
+func TestLyrics_SongDeletedFromDeezer(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.Lyrics = &lyrics.Service{DB: db, Providers: []lyrics.Provider{titleLyrics{}}}
+	clean := func() { db.Exec(`TRUNCATE lyrics, liked_tracks`) }
+	clean()
+	t.Cleanup(clean)
+
+	call(t, router, "GET", "/api/lyrics/404", token, "", http.StatusNotFound)
+	like(t, db, userIDOf(t, router, token), 404, savedSong(404, 61, "GONE", ""))
+	var got struct{ Lyrics *lyrics.Lyrics }
+	json.Unmarshal(call(t, router, "GET", "/api/lyrics/404", token, "", http.StatusOK), &got)
+	if got.Lyrics == nil || got.Lyrics.Lines[0].Text != "Test Artist - Song 404" {
+		t.Errorf("lyrics = %+v", got.Lyrics)
 	}
 }

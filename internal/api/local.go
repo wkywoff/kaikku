@@ -395,9 +395,39 @@ func (s *Server) catalogTrack(v viewer, id string) (*deezer.Track, error) {
 	if err != nil {
 		return nil, err
 	}
-	tracks := []deezer.Track{*t}
+	return s.withEdits(*t), nil
+}
+
+func (s *Server) withEdits(t deezer.Track) *deezer.Track {
+	tracks := []deezer.Track{t}
 	s.overlayFor(nil, nil, tracks)
-	return &tracks[0], nil
+	return &tracks[0]
+}
+
+func (s *Server) playedTrack(v viewer, id string) (*deezer.Track, error) {
+	if isLocalID(id) {
+		return s.catalogTrack(v, id)
+	}
+	t, err := s.deezerOrSavedTrack(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.withEdits(*t), nil
+}
+
+func (s *Server) deezerOrSavedTrack(id string) (*deezer.Track, error) {
+	t, err := s.Deezer.GetTrack(id)
+	if err == nil {
+		return t, nil
+	}
+	saved, savedErr := s.savedTrack(id)
+	if savedErr != nil {
+		log.Printf("saved track %s: %v", id, savedErr)
+	}
+	if saved.ID == "" {
+		return nil, err
+	}
+	return &saved, nil
 }
 
 func (s *Server) catalogTracks(v viewer, ids []string) ([]deezer.Track, error) {

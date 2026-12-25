@@ -78,7 +78,7 @@ func (d *Deezer) Find(ctx context.Context, t Track) (*Lyrics, error) {
 		break
 	}
 	for _, e := range r.Errors {
-		if e.Type == "LyricsNotFoundError" {
+		if e.Type == "LyricsNotFoundError" || e.Type == "TrackNotFoundError" {
 			return nil, nil
 		}
 	}

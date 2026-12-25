@@ -60,6 +60,8 @@ func TestDeezer_WordsLinesTextAndMissing(t *testing.T) {
 		"2": `{"data":{"track":{"lyrics":{"text":"","synchronizedLines":[{"line":"Раз","milliseconds":5000,"duration":2000},{"line":"Два","milliseconds":9000,"duration":0}],"synchronizedWordByWordLines":[]}}}}`,
 		"3": `{"data":{"track":{"lyrics":{"text":"Куплет\nстрока","synchronizedLines":[],"synchronizedWordByWordLines":[]}}}}`,
 		"4": `{"data":{"track":{"lyrics":null}},"errors":[{"message":"Lyrics does not exists","type":"LyricsNotFoundError"}]}`,
+		"5": `{"data":{"track":{"lyrics":null}},"errors":[{"message":"Track does not exist","type":"TrackNotFoundError"}]}`,
+		"6": `{"data":{"track":{"lyrics":null}},"errors":[{"message":"Something broke","type":"InternalServerError"}]}`,
 	}
 	auths := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,8 +100,13 @@ func TestDeezer_WordsLinesTextAndMissing(t *testing.T) {
 	if l.Sync != SyncNone || len(l.Lines) != 2 {
 		t.Errorf("text: %+v", l)
 	}
-	if l, err := d.Find(ctx, Track{DeezerID: "4"}); l != nil || err != nil {
-		t.Errorf("missing: %+v %v", l, err)
+	for id, what := range map[string]string{"4": "missing", "5": "a song deleted from Deezer"} {
+		if l, err := d.Find(ctx, Track{DeezerID: id}); l != nil || err != nil {
+			t.Errorf("%s: %+v %v", what, l, err)
+		}
+	}
+	if _, err := d.Find(ctx, Track{DeezerID: "6"}); err == nil {
+		t.Error("a failure of the source is not an answer")
 	}
 	if auths != 1 {
 		t.Errorf("anonymous token fetched %d times, want 1 (cached)", auths)

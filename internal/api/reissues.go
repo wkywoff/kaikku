@@ -184,10 +184,15 @@ func (s *Server) savedTrack(id string) (deezer.Track, error) {
 	var meta []byte
 	err := s.DB.QueryRow(`
 		SELECT meta FROM (
-			SELECT meta FROM liked_tracks WHERE deezer_id = $1
-			UNION ALL SELECT meta FROM playlist_items WHERE deezer_id = $1
-			UNION ALL SELECT meta FROM plays WHERE deezer_id = $1) x
-		 ORDER BY COALESCE(meta->>'isrc', '') = '' LIMIT 1`, id).Scan(&meta)
+			SELECT meta, 1 AS choice, added_at AS saved_at FROM liked_tracks WHERE deezer_id = $1
+			UNION ALL SELECT meta, 2, added_at FROM playlist_items WHERE deezer_id = $1
+			UNION ALL SELECT meta, 3, played_at FROM plays WHERE deezer_id = $1
+			UNION ALL SELECT jsonb_build_object(
+				'id', $1::text, 'title', title, 'artist', artist_name, 'artist_id', artist_deezer_id,
+				'album', album_title, 'album_id', album_deezer_id, 'cover_url', cover_url, 'isrc', isrc,
+				'track_no', track_no, 'disc_no', disc_no, 'duration_ms', duration_ms, 'explicit', explicit), 4, created_at
+			  FROM ingest_jobs WHERE source_ref = 'deezer:' || $1) x
+		 ORDER BY choice = 4, COALESCE(meta->>'isrc', '') = '', choice, saved_at LIMIT 1`, id).Scan(&meta)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, nil
 	}

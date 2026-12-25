@@ -142,6 +142,59 @@ func TestPlayTimeSurvivesAWrongClock(t *testing.T) {
 	}
 }
 
+func TestSongDeletedFromDeezerIsStillCounted(t *testing.T) {
+	db, router, token, srv, f := newLastfmTestServer(t)
+	call(t, router, "POST", "/api/me/lastfm", token, `{"token":"tok"}`, http.StatusOK)
+	me := userIDOf(t, router, token)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const play = `{"deezer_id":"404","context":{"kind":"album","id":""}}`
+	call(t, router, "POST", "/api/me/plays", token, play, http.StatusNotFound)
+
+	started := time.Now().Add(-time.Hour)
+	listen := func() (got string) {
+		t.Helper()
+		started = started.Add(time.Minute)
+		exec(`TRUNCATE lastfm_queue`)
+		call(t, router, "POST", "/api/me/now-playing", token, `{"deezer_id":"404"}`, http.StatusNoContent)
+		v := f.last()
+		got = v.Get("method") + ": " + v.Get("track")
+		var id struct{ ID int64 }
+		json.Unmarshal(call(t, router, "POST", "/api/me/plays", token, play, http.StatusOK), &id)
+		call(t, router, "POST", "/api/me/scrobbles", token, fmt.Sprintf(`{"deezer_id":"404","started_at":%d}`, started.Unix()), http.StatusNoContent)
+		var title, album, queued string
+		if err := db.QueryRow(`SELECT meta->>'title', context_id, (SELECT artist || ' - ' || track FROM lastfm_queue) FROM plays WHERE id = $1`, id.ID).
+			Scan(&title, &album, &queued); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%s; %s on %s; %s", got, title, album, queued)
+	}
+	clean := func() { exec(`TRUNCATE plays, liked_tracks, track_checks`) }
+	t.Cleanup(clean)
+
+	like(t, db, me, 404, savedSong(404, 61, "GONE", ""))
+	if got, want := listen(), "track.updateNowPlaying: Song 404; Song 404 on 61; Test Artist - Song 404"; got != want {
+		t.Errorf("a liked song: %s\nwant %s", got, want)
+	}
+	exec(`INSERT INTO track_checks (deezer_id, album_id, successor_id, successor) VALUES ('404', '61', '602', $1)`, savedSong(602, 62, "GONE", ""))
+	if got, want := listen(), "track.updateNowPlaying: Song 404; Song 404 on 62; Test Artist - Song 404"; got != want {
+		t.Errorf("a reissued song: %s\nwant %s", got, want)
+	}
+	clean()
+	exec(`INSERT INTO ingest_jobs (source_ref, title, artist_name, artist_deezer_id, album_artist_name, album_title, album_deezer_id, duration_ms, status)
+		VALUES ('deezer:404', 'From the job', 'Test Artist', '1', 'Test Artist', 'Release 61', '61', 100000, 'done')`)
+	if got, want := listen(), "track.updateNowPlaying: From the job; From the job on 61; Test Artist - From the job"; got != want {
+		t.Errorf("a downloaded song nobody saved: %s\nwant %s", got, want)
+	}
+	if _, err := srv.catalogTrack(viewer{}, "404"); err == nil {
+		t.Error("the catalog must still say that the song is gone")
+	}
+}
+
 func TestRecentAlbumWithoutCoverInSnapshot(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	call(t, router, "POST", "/api/me/plays", token, `{"deezer_id":"888"}`, http.StatusOK)
