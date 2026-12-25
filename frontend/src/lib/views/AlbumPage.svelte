@@ -6,6 +6,7 @@
 <script>
   import { sized } from '../imageproxy.js';
   import { api } from '../api.js';
+  import { isGone, loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { navStore, paths, link } from '../stores/nav.js';
   import { lang } from '../stores/settings.js';
@@ -74,7 +75,8 @@
       apply(data);
       if (data.spotifyPending) watchSpotify(id, my);
     } catch (e) {
-      if (my === seq) error = e.message;
+      if (isGone(e)) cache.delete(id);
+      if (my === seq) error = loadError(e, cached);
     } finally {
       if (my === seq) loading = false;
     }

@@ -7,6 +7,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { api } from '../api.js';
+  import { isGone, loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying } from '../stores/player.js';
   import { navStore, paths, link, fromHistory } from '../stores/nav.js';
   import { lang } from '../stores/settings.js';
@@ -56,7 +57,8 @@
       cache.set(artistId, data);
       apply(data);
     } catch (e) {
-      if (!cached) error = e.message;
+      if (isGone(e)) cache.delete(artistId);
+      error = loadError(e, cached);
     }
   }
 

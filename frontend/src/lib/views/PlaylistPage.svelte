@@ -1,5 +1,6 @@
 <script>
   import { api } from '../api.js';
+  import { isGone, loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { navStore, navigate, paths, link } from '../stores/nav.js';
   import { lang } from '../stores/settings.js';
@@ -66,7 +67,7 @@
       syncContext('playlist', playlist.id, rows);
       tint.from(playlist.covers[0] || null);
     } catch (e) {
-      if (my === seq) error = e.message.includes('not found') ? $t('playlist.notFound') : e.message;
+      if (my === seq) error = isGone(e) ? $t('playlist.notFound') : loadError(e, playlist?.id === id);
     } finally {
       if (my === seq) loading = false;
     }

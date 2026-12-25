@@ -8,6 +8,7 @@
   import SearchField from '../components/SearchField.svelte';
   import { sized } from '../imageproxy.js';
   import { api } from '../api.js';
+  import { loadError } from '../loadError.js';
   import { navStore, paths, link, lastSearch } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
@@ -69,7 +70,7 @@
       cache.set(q, fresh);
       results = fresh;
     } catch (e) {
-      if (my === seq && e.name !== 'AbortError') error = e.message;
+      if (my === seq && e.name !== 'AbortError') error = loadError(e, cached);
     } finally {
       if (my === seq) {
         loading = false;

@@ -1,5 +1,6 @@
 <script>
   import { api } from '../api.js';
+  import { loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying, nowPlaying } from '../stores/player.js';
   import { navStore, navigate, paths, link } from '../stores/nav.js';
   import { lang } from '../stores/settings.js';
@@ -42,7 +43,7 @@
       album = data.upcoming;
       tint.from(album.cover_url);
     } catch (e) {
-      if (artistId === $navStore.id) error = e.message;
+      if (artistId === $navStore.id) error = loadError(e, album);
     }
   }
 

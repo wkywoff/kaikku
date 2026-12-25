@@ -1,6 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { api } from '../api.js';
+  import { loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { paths, link } from '../stores/nav.js';
   import { lang } from '../stores/settings.js';
@@ -38,7 +39,7 @@
       const data = await api.likedTracks();
       all = data.tracks.map(rowFromCollectionTrack);
     } catch (e) {
-      if (!all.length) error = e.message;
+      error = loadError(e, all.length);
     } finally {
       loading = false;
     }

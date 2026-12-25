@@ -13,6 +13,7 @@
 
 <script>
   import { api } from '../api.js';
+  import { isGone, loadError } from '../loadError.js';
   import { artistPages as cache } from '../artistCache.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { navStore, navigate, paths, link } from '../stores/nav.js';
@@ -51,7 +52,8 @@
       artist = data.artist;
       albums = data.albums;
     } catch (e) {
-      if (!cached) error = e.message;
+      if (isGone(e)) cache.delete(artistId);
+      error = loadError(e, cached);
     }
   }
 
