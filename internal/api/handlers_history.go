@@ -621,6 +621,10 @@ func mainCredits(a deezer.Album) []deezer.ArtistRef {
 
 const artistAlbumsFirstPage = 100
 
+const lastPlayedByContext = `
+	SELECT context_kind || ':' || context_id, max(played_at)
+	  FROM plays WHERE user_id = $1 GROUP BY context_kind, context_id`
+
 func (s *Server) handleLibraryTimes(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
 	times := func(query string) (map[string]time.Time, error) {
@@ -648,7 +652,7 @@ func (s *Server) handleLibraryTimes(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "query failed", err)
 		return
 	}
-	played, err := times(`SELECT context_kind || ':' || context_id, max(played_at) FROM plays WHERE user_id = $1 GROUP BY 1`)
+	played, err := times(lastPlayedByContext)
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return

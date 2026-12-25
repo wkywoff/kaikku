@@ -318,3 +318,46 @@ func TestLibraryTimes(t *testing.T) {
 		t.Fatalf("played is the last play: %v", p)
 	}
 }
+
+func TestPlaysQueriesUseTheirIndexes(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	db.Exec(`TRUNCATE plays`)
+	t.Cleanup(func() { db.Exec(`TRUNCATE plays`) })
+	me := userIDOf(t, router, token)
+	invitedUser(t, router, token, "another")
+	if _, err := db.Exec(`
+		INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at)
+		SELECT u.id, n::text, jsonb_build_object('id', n::text, 'title', repeat('Title ', 40), 'artist_id', (n % 500)::text,
+		         'contributors', jsonb_build_array(jsonb_build_object('id', (n % 500)::text), jsonb_build_object('id', (n % 499)::text))),
+		       'album', (n % 100)::text, now() - n * interval '5 minutes'
+		  FROM users u, generate_series(1, 4000) n`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`VACUUM ANALYZE plays`); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]struct {
+		args    []any
+		indexes []string
+	}{
+		playedMostByArtist:  {[]any{"7", 20, topWindow}, []string{"idx_plays_artist", "idx_plays_contributors"}},
+		lastPlayedByContext: {[]any{me}, []string{"idx_plays_context_time"}},
+	} {
+		rows, err := db.Query(`EXPLAIN `+query, want.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := ""
+		for rows.Next() {
+			var line string
+			rows.Scan(&line)
+			plan += line + "\n"
+		}
+		rows.Close()
+		for _, index := range want.indexes {
+			if !strings.Contains(plan, index) {
+				t.Errorf("%s isn't used:\n%s", index, plan)
+			}
+		}
+	}
+}

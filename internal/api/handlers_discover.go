@@ -73,17 +73,19 @@ const (
 	topWindow = "30 days"
 )
 
+const playedMostByArtist = `
+	SELECT (array_agg(meta ORDER BY played_at DESC))[1]
+	  FROM plays
+	 WHERE played_at > now() - $3::interval
+	   AND (meta->>'artist_id' = $1 OR meta->'contributors' @> jsonb_build_array(jsonb_build_object('id', $1::text)))
+	   AND NOT EXISTS (SELECT 1 FROM tracks t JOIN albums a ON a.id = t.album_id
+	                    WHERE t.deezer_id = plays.deezer_id AND a.draft)
+	 GROUP BY deezer_id
+	 ORDER BY count(*) DESC, max(played_at) DESC
+	 LIMIT $2`
+
 func (s *Server) artistTopByPlays(id string) ([]deezer.Track, error) {
-	rows, err := s.DB.Query(`
-		SELECT (array_agg(meta ORDER BY played_at DESC))[1]
-		  FROM plays
-		 WHERE played_at > now() - $3::interval
-		   AND (meta->>'artist_id' = $1 OR meta->'contributors' @> jsonb_build_array(jsonb_build_object('id', $1::text)))
-		   AND NOT EXISTS (SELECT 1 FROM tracks t JOIN albums a ON a.id = t.album_id
-		                    WHERE t.deezer_id = plays.deezer_id AND a.draft)
-		 GROUP BY deezer_id
-		 ORDER BY count(*) DESC, max(played_at) DESC
-		 LIMIT $2`, id, 2*topLimit, topWindow)
+	rows, err := s.DB.Query(playedMostByArtist, id, 2*topLimit, topWindow)
 	if err != nil {
 		return nil, err
 	}
