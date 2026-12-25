@@ -143,20 +143,18 @@ func (s *Service) find(ctx context.Context, t Track) (best *Lyrics, complete boo
 	for range s.Providers {
 		r := <-results
 		delete(pending, r.name)
-		if r.err != nil {
+		switch {
+		case r.err != nil:
 			log.Printf("lyrics: %s %s: %v", r.name, t.DeezerID, r.err)
 			errs = append(errs, r.err)
 			failed = append(failed, r.name)
-			continue
+		case r.l != nil && len(r.l.Lines) > 0:
+			r.l.Source = r.name
+			if best == nil || better(r.l, best) {
+				best = r.l
+			}
 		}
-		if r.l == nil || len(r.l.Lines) == 0 {
-			continue
-		}
-		r.l.Source = r.name
-		if best == nil || better(r.l, best) {
-			best = r.l
-		}
-		if best.Sync.Rank() >= SyncWord.Rank() && !outranked(best, pending) {
+		if best != nil && !beatable(best, pending) {
 			break
 		}
 	}
@@ -174,6 +172,25 @@ func (s *Service) find(ctx context.Context, t Track) (best *Lyrics, complete boo
 		}
 	}
 	return best, complete, nil
+}
+
+func beatable(l *Lyrics, sources map[string]bool) bool {
+	for name := range sources {
+		if better(&Lyrics{Source: name, Sync: bestSyncOf(name)}, l) {
+			return true
+		}
+	}
+	return false
+}
+
+func bestSyncOf(source string) Sync {
+	switch source {
+	case "deezer":
+		return SyncWord
+	case "lrclib":
+		return SyncLine
+	}
+	return SyncSyllable
 }
 
 func outranked(l *Lyrics, sources map[string]bool) bool {

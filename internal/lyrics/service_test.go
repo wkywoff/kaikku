@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -419,5 +420,60 @@ func TestService_KnownTextIsShownWhileABetterOneIsLookedFor(t *testing.T) {
 	}
 	if n := p.calls.Load(); n != 1 {
 		t.Errorf("searched %d times, want 1", n)
+	}
+}
+
+func TestService_StopsWaitingForSourcesThatCannotDoBetter(t *testing.T) {
+	db := openTestDB(t)
+	const soon, late = 100 * time.Millisecond, 900 * time.Millisecond
+	for i, c := range []struct {
+		what      string
+		providers []Provider
+		source    string
+		waits     bool
+	}{
+		{"lines of Deezer, LRCLIB has lines at best", []Provider{
+			&fakeProvider{name: "deezer", l: lines(SyncLine)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "deezer", false},
+		{"lines of Deezer, then lrc.red has nothing", []Provider{
+			&fakeProvider{name: "lrcred", delay: soon}, &fakeProvider{name: "deezer", l: lines(SyncLine)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "deezer", false},
+		{"words of Deezer, then lrc.red has nothing", []Provider{
+			&fakeProvider{name: "lrcred", delay: soon}, &fakeProvider{name: "deezer", l: lines(SyncWord)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "deezer", false},
+		{"lines of Deezer, then lrc.red fails", []Provider{
+			&fakeProvider{name: "lrcred", err: errors.New("HTTP 503: busy"), delay: soon}, &fakeProvider{name: "deezer", l: lines(SyncLine)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "deezer", false},
+		{"plain text of Deezer, LRCLIB may have lines", []Provider{
+			&fakeProvider{name: "deezer", l: lines(SyncNone)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "lrclib", true},
+		{"lines of LRCLIB, Deezer may have words", []Provider{
+			&fakeProvider{name: "deezer", l: lines(SyncWord), delay: late}, &fakeProvider{name: "lrclib", l: lines(SyncLine)},
+		}, "deezer", true},
+		{"lines of lrc.red, Deezer may have words", []Provider{
+			&fakeProvider{name: "lrcred", l: lines(SyncLine)}, &fakeProvider{name: "deezer", l: lines(SyncWord), delay: late},
+		}, "deezer", true},
+		{"lines of lrc.red, LRCLIB has lines at best", []Provider{
+			&fakeProvider{name: "lrcred", l: lines(SyncLine)}, &fakeProvider{name: "lrclib", l: lines(SyncLine), delay: late},
+		}, "lrcred", false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			s := &Service{DB: db, Providers: c.providers}
+			id := fmt.Sprintf("test-lyrics-8%d", i)
+			started := time.Now()
+			l, err := s.Get(context.Background(), Track{DeezerID: id})
+			if err != nil || l == nil || l.Source != c.source {
+				t.Fatalf("got %+v, %v; want the text of %s", l, err, c.source)
+			}
+			if waited := time.Since(started) >= late; waited != c.waits {
+				t.Errorf("answered after %v", time.Since(started))
+			}
+			var saved bool
+			db.QueryRow(`SELECT EXISTS (SELECT 1 FROM lyrics WHERE deezer_id = $1 AND source = $2)`, id, c.source).Scan(&saved)
+			if want := !strings.HasSuffix(c.what, "fails"); saved != want {
+				t.Errorf("saved: %v, want %v", saved, want)
+			}
+		})
 	}
 }
