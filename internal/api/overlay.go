@@ -55,7 +55,14 @@ type overlay struct {
 	spotify map[string]spotifyCard
 }
 
+func distinct(ids []string) []string {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
 func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
+	trackIDs = distinct(trackIDs)
 	o := &overlay{
 		artists: map[string]artistOverride{},
 		albums:  map[string]albumOverride{},
@@ -93,7 +100,7 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 		        coalesce(version_of, '') LIKE 'k%'
 		        AND NOT EXISTS (SELECT 1 FROM albums m WHERE m.deezer_id = a.version_of AND NOT m.draft)
 		   FROM albums a WHERE deezer_id = ANY($1)`,
-		pq.Array(albumIDs)); err == nil {
+		pq.Array(distinct(albumIDs))); err == nil {
 		for rows.Next() {
 			var dz string
 			var ov albumOverride
@@ -152,6 +159,7 @@ func (s *Server) loadOverlay(artistIDs, albumIDs, trackIDs []string) *overlay {
 		log.Printf("overlay: track credits: %v", err)
 	}
 
+	artistIDs = distinct(artistIDs)
 	if rows, err := s.DB.Query(
 		`SELECT deezer_id, id, edited, name, picture_custom, picture_key, coalesce(picture_url, ''), coalesce(header_key, ''), header_hidden
 		   FROM artists WHERE deezer_id = ANY($1)`,
