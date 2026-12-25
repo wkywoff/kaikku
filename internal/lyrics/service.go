@@ -8,6 +8,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"kaikku/internal/safe"
 )
 
 const (
@@ -33,6 +35,8 @@ type call struct {
 	err  error
 }
 
+var errInterrupted = errors.New("lyrics: the search was interrupted")
+
 func (s *Service) Get(ctx context.Context, t Track) (*Lyrics, error) {
 	old, fresh, err := s.load(ctx, t)
 	if err != nil {
@@ -40,47 +44,81 @@ func (s *Service) Get(ctx context.Context, t Track) (*Lyrics, error) {
 	} else if fresh {
 		return old, nil
 	}
-	key := t.DeezerID
-	if t.ISRC != "" {
-		key = "isrc:" + t.ISRC
+	c, mine := s.enter(t)
+	if old != nil {
+		if mine {
+			safe.Go("lyrics", func() { s.search(context.WithoutCancel(ctx), t, old, c) })
+		}
+		return old, nil
 	}
+	if mine {
+		s.search(context.WithoutCancel(ctx), t, nil, c)
+		return c.res, c.err
+	}
+	select {
+	case <-c.done:
+		return c.res, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
+func (t Track) recording() string {
+	if t.ISRC != "" {
+		return "isrc:" + t.ISRC
+	}
+	return t.DeezerID
+}
+
+func (s *Service) enter(t Track) (c *call, mine bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.inflight[t.recording()]; ok {
+		return c, false
+	}
 	if s.inflight == nil {
 		s.inflight = map[string]*call{}
 	}
-	if c, ok := s.inflight[key]; ok {
-		s.mu.Unlock()
-		select {
-		case <-c.done:
-			return c.res, c.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	c := &call{done: make(chan struct{})}
-	s.inflight[key] = c
-	s.mu.Unlock()
+	c = &call{done: make(chan struct{}), err: errInterrupted}
+	s.inflight[t.recording()] = c
+	return c, true
+}
 
-	var complete bool
-	c.res, complete, c.err = s.find(context.WithoutCancel(ctx), t)
-	if old != nil && (c.res == nil || better(old, c.res)) {
-		c.res, complete, c.err = old, c.err == nil, nil
+func (s *Service) leave(t Track, c *call) {
+	close(c.done)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inflight[t.recording()] == c {
+		delete(s.inflight, t.recording())
 	}
-	if c.err == nil && complete {
-		if err := s.save(context.WithoutCancel(ctx), t, c.res); err != nil {
+}
+
+func (s *Service) dropped(t Track, c *call) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inflight[t.recording()] != c
+}
+
+func (s *Service) search(ctx context.Context, t Track, old *Lyrics, c *call) {
+	defer s.leave(t, c)
+	res, complete, err := s.find(ctx, t)
+	if old != nil && (res == nil || better(old, res)) {
+		res, complete, err = old, err == nil, nil
+	}
+	c.res, c.err = res, err
+	if s.dropped(t, c) {
+		return
+	}
+	if improved := old != nil && res != old; err == nil && (complete || improved) {
+		if err := s.save(ctx, t, res); err != nil {
 			log.Printf("lyrics: save %s: %v", t.DeezerID, err)
 		}
-	} else if old != nil {
-		if err := s.postpone(context.WithoutCancel(ctx), t); err != nil {
+	}
+	if old != nil && !complete {
+		if err := s.postpone(ctx, t); err != nil {
 			log.Printf("lyrics: postpone %s: %v", t.DeezerID, err)
 		}
 	}
-	close(c.done)
-	s.mu.Lock()
-	delete(s.inflight, key)
-	s.mu.Unlock()
-	return c.res, c.err
 }
 
 func (s *Service) find(ctx context.Context, t Track) (best *Lyrics, complete bool, err error) {
@@ -248,6 +286,9 @@ func (s *Service) Put(ctx context.Context, deezerID string, l *Lyrics) error {
 }
 
 func (s *Service) Forget(ctx context.Context, deezerID, isrc string) error {
+	s.mu.Lock()
+	delete(s.inflight, Track{DeezerID: deezerID, ISRC: isrc}.recording())
+	s.mu.Unlock()
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM lyrics WHERE deezer_id = $1 OR ($2 <> '' AND isrc = $2)`, deezerID, isrc)
 	return err
 }

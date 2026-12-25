@@ -232,7 +232,8 @@ timing, line timing beats plain text; lrc.red's word timing beats Deezer's.
 Results are stored per recording. "Not found" is rechecked after a week,
 lyrics without word timing (or with it, but not from lrc.red) after a month.
 For releases younger than two weeks it's four hours and a day, since the
-sources often get the text after the song is out.
+sources often get the text after the song is out. A text that is already
+known is shown at once, and a better one is looked for in the background.
 
 ## Apps
 

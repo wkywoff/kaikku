@@ -54,6 +54,31 @@ func (f *fakeProvider) Find(ctx context.Context, t Track) (*Lyrics, error) {
 	return &cp, f.err
 }
 
+func waitForSearches(t *testing.T, s *Service) {
+	t.Helper()
+	for range 300 {
+		s.mu.Lock()
+		running := len(s.inflight)
+		s.mu.Unlock()
+		if running == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("a search did not end")
+}
+
+func storedText(t *testing.T, db *sql.DB, id, source string, sync Sync, age time.Duration) {
+	t.Helper()
+	old := lines(sync)
+	old.Source = source
+	body, _ := json.Marshal(old)
+	if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at) VALUES ($1, $2, $3, $4, now() - $5 * interval '1 second')`,
+		id, source, string(sync), body, age.Seconds()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func lines(sync Sync) *Lyrics {
 	return &Lyrics{Sync: sync, Lines: []Line{{Start: 1, End: 2, Text: "строка"}}}
 }
@@ -198,19 +223,14 @@ func TestService_SameRecordingOnAnotherReleaseSharesLyrics(t *testing.T) {
 
 func TestService_RecheckThatFindsNothingKeepsOldLyrics(t *testing.T) {
 	db := openTestDB(t)
-	old := lines(SyncLine)
-	old.Source = "lrclib"
-	body, _ := json.Marshal(old)
-	if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at)
-		VALUES ('test-lyrics-30', 'lrclib', 'line', $1, now() - interval '40 days')`, body); err != nil {
-		t.Fatal(err)
-	}
+	storedText(t, db, "test-lyrics-30", "lrclib", SyncLine, 40*24*time.Hour)
 	p := &fakeProvider{name: "lrclib"}
 	s := &Service{DB: db, Providers: []Provider{p}}
 	l, err := s.Get(context.Background(), Track{DeezerID: "test-lyrics-30"})
 	if err != nil || l == nil || len(l.Lines) != 1 {
 		t.Fatalf("got %+v, %v; want the old lyrics", l, err)
 	}
+	waitForSearches(t, s)
 	if p.calls.Load() != 1 {
 		t.Errorf("expired lyrics must be searched again, calls=%d", p.calls.Load())
 	}
@@ -247,17 +267,12 @@ func TestService_LRCRedOutranksDeezerWords(t *testing.T) {
 
 func TestService_OldDeezerWordsAreRechecked(t *testing.T) {
 	db := openTestDB(t)
-	for id, source := range map[string]string{"test-lyrics-43": "deezer", "test-lyrics-44": "lrcred"} {
-		old := lines(SyncWord)
-		old.Source = source
-		body, _ := json.Marshal(old)
-		if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at)
-			VALUES ($1, $2, 'word', $3, now() - interval '40 days')`, id, source, body); err != nil {
-			t.Fatal(err)
-		}
-	}
+	storedText(t, db, "test-lyrics-43", "deezer", SyncWord, 40*24*time.Hour)
+	storedText(t, db, "test-lyrics-44", "lrcred", SyncWord, 40*24*time.Hour)
 	p := &fakeProvider{name: "lrcred", l: lines(SyncWord)}
 	s := &Service{DB: db, Providers: []Provider{p}}
+	s.Get(context.Background(), Track{DeezerID: "test-lyrics-43"})
+	waitForSearches(t, s)
 	if l, _ := s.Get(context.Background(), Track{DeezerID: "test-lyrics-43"}); l == nil || l.Source != "lrcred" {
 		t.Fatalf("old deezer words: %+v", l)
 	}
@@ -304,6 +319,7 @@ func TestService_FreshReleasesAreRecheckedSooner(t *testing.T) {
 		if _, err := s.Get(context.Background(), Track{DeezerID: id, Fresh: c.fresh}); err != nil {
 			t.Fatal(err)
 		}
+		waitForSearches(t, s)
 		if p.calls.Load() != c.searched {
 			t.Errorf("%s: searched %d times, want %d", c.what, p.calls.Load(), c.searched)
 		}
@@ -312,13 +328,7 @@ func TestService_FreshReleasesAreRecheckedSooner(t *testing.T) {
 
 func TestService_FailedRecheckKeepsTheText(t *testing.T) {
 	db := openTestDB(t)
-	old := lines(SyncLine)
-	old.Source = "lrclib"
-	body, _ := json.Marshal(old)
-	if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at)
-		VALUES ('test-lyrics-60', 'lrclib', 'line', $1, now() - interval '2 days')`, body); err != nil {
-		t.Fatal(err)
-	}
+	storedText(t, db, "test-lyrics-60", "lrclib", SyncLine, 2*24*time.Hour)
 	down := &fakeProvider{name: "lrclib", err: errors.New("HTTP 503: busy")}
 	s := &Service{DB: db, Providers: []Provider{down, &fakeProvider{name: "deezer"}}}
 	read := func(want int32, why string) {
@@ -326,6 +336,7 @@ func TestService_FailedRecheckKeepsTheText(t *testing.T) {
 		if l, err := s.Get(context.Background(), Track{DeezerID: "test-lyrics-60", Fresh: true}); err != nil || l == nil || len(l.Lines) != 1 {
 			t.Fatalf("got %+v, %v; want the text we already have", l, err)
 		}
+		waitForSearches(t, s)
 		if down.calls.Load() != want {
 			t.Errorf("searched %d times, want %d: %s", down.calls.Load(), want, why)
 		}
@@ -336,4 +347,77 @@ func TestService_FailedRecheckKeepsTheText(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(2, "a failed recheck isn't an answer for the whole day")
+}
+
+func TestService_BetterTextIsKeptForAnHourWhileTheBestSourceIsDown(t *testing.T) {
+	db := openTestDB(t)
+	storedText(t, db, "test-lyrics-72", "lrclib", SyncLine, 40*24*time.Hour)
+	down := &fakeProvider{name: "lrcred", err: errors.New("HTTP 503: busy")}
+	s := &Service{DB: db, Providers: []Provider{down, &fakeProvider{name: "deezer", l: lines(SyncWord)}}}
+	read := func(source string, searches int32) {
+		t.Helper()
+		l, err := s.Get(context.Background(), Track{DeezerID: "test-lyrics-72"})
+		if err != nil || l == nil || l.Source != source {
+			t.Fatalf("got %+v, %v; want the text of %s", l, err, source)
+		}
+		waitForSearches(t, s)
+		if n := down.calls.Load(); n != searches {
+			t.Errorf("searched %d times, want %d", n, searches)
+		}
+	}
+	read("lrclib", 1)
+	read("deezer", 1)
+	if _, err := db.Exec(`UPDATE lyrics SET fetched_at = fetched_at - interval '61 minutes' WHERE deezer_id = 'test-lyrics-72'`); err != nil {
+		t.Fatal(err)
+	}
+	read("deezer", 2)
+}
+
+func TestService_ForgottenTextDoesNotComeBackFromARunningSearch(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	storedText(t, db, "test-lyrics-71", "lrclib", SyncLine, 40*24*time.Hour)
+	p := &fakeProvider{name: "lrclib", delay: 200 * time.Millisecond}
+	s := &Service{DB: db, Providers: []Provider{p}}
+	song := Track{DeezerID: "test-lyrics-71", ISRC: "TESTLYRICS71"}
+	if l, _ := s.Get(ctx, song); l == nil {
+		t.Fatal("the known text was not shown")
+	}
+	if err := s.Forget(ctx, song.DeezerID, song.ISRC); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.Get(ctx, song); l != nil || err != nil {
+		t.Errorf("found again: %+v, %v; want a new search that finds nothing", l, err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if l, _ := s.Stored(ctx, song.DeezerID); l != nil {
+		t.Errorf("the forgotten text was saved again: %+v", l)
+	}
+	if n := p.calls.Load(); n != 2 {
+		t.Errorf("searched %d times, want 2", n)
+	}
+}
+
+func TestService_KnownTextIsShownWhileABetterOneIsLookedFor(t *testing.T) {
+	db := openTestDB(t)
+	storedText(t, db, "test-lyrics-70", "lrclib", SyncLine, 2*24*time.Hour)
+	p := &fakeProvider{name: "lrcred", l: lines(SyncWord), delay: 500 * time.Millisecond}
+	s := &Service{DB: db, Providers: []Provider{p}}
+	song := Track{DeezerID: "test-lyrics-70", Fresh: true}
+	started := time.Now()
+	for i := range 2 {
+		ctx, leave := context.WithCancel(context.Background())
+		l, err := s.Get(ctx, song)
+		leave()
+		if err != nil || l == nil || l.Source != "lrclib" || time.Since(started) > 400*time.Millisecond {
+			t.Fatalf("listener %d: %+v, %v after %v; want the known text at once", i, l, err, time.Since(started))
+		}
+	}
+	waitForSearches(t, s)
+	if l, err := s.Get(context.Background(), song); err != nil || l == nil || l.Source != "lrcred" {
+		t.Errorf("the next time: %+v, %v; want the better text", l, err)
+	}
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("searched %d times, want 1", n)
+	}
 }
