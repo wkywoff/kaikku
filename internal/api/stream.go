@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lib/pq"
@@ -48,7 +50,8 @@ type StreamHub struct {
 
 	mu       sync.Mutex
 	active   map[string]*streamDownload
-	slots    chan struct{}
+	running  int
+	waiting  []*streamDownload
 	notFound map[string]time.Time
 }
 
@@ -99,7 +102,9 @@ func NewStreamHub(dir, stagingDir string) (*StreamHub, error) {
 }
 
 type streamDownload struct {
-	path string
+	path    string
+	turn    chan struct{}
+	readers atomic.Int32
 
 	mu      sync.Mutex
 	changed chan struct{}
@@ -158,19 +163,63 @@ func (h *StreamHub) get(db *sql.DB, deezerID string, job streamJob) *streamDownl
 	defer h.mu.Unlock()
 	if h.active == nil {
 		h.active = map[string]*streamDownload{}
-		h.slots = make(chan struct{}, streamMaxDownloads)
 	}
 	if d := h.active[deezerID]; d != nil {
 		return d
 	}
 	d := &streamDownload{
 		path:    filepath.Join(h.Dir, fmt.Sprintf("%s-%d.m4a", deezerID, time.Now().UnixNano())),
+		turn:    make(chan struct{}),
 		changed: make(chan struct{}),
 		size:    -1,
 	}
 	h.active[deezerID] = d
+	h.lineUp(d)
 	go h.run(db, deezerID, job, d)
 	return d
+}
+
+func (h *StreamHub) lineUp(d *streamDownload) {
+	if h.running == streamMaxDownloads {
+		h.waiting = append(h.waiting, d)
+		return
+	}
+	h.running++
+	close(d.turn)
+}
+
+func (h *StreamHub) waitTurn(ctx context.Context, d *streamDownload) error {
+	select {
+	case <-d.turn:
+		return nil
+	case <-ctx.Done():
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := slices.Index(h.waiting, d)
+	if i < 0 {
+		return nil
+	}
+	h.waiting = slices.Delete(h.waiting, i, i+1)
+	return fmt.Errorf("waiting for a download slot: %w", ctx.Err())
+}
+
+func (h *StreamHub) freeSlot() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.waiting) == 0 {
+		h.running--
+		return
+	}
+	next := len(h.waiting) - 1
+	for i, d := range slices.Backward(h.waiting) {
+		if d.readers.Load() > 0 {
+			next = i
+			break
+		}
+	}
+	close(h.waiting[next].turn)
+	h.waiting = slices.Delete(h.waiting, next, next+1)
 }
 
 func (h *StreamHub) lookup(deezerID string) *streamDownload {
@@ -236,12 +285,10 @@ func (j streamJob) release(db *sql.DB, err error) error {
 }
 
 func (h *StreamHub) download(ctx context.Context, job streamJob, d *streamDownload, onAudio func()) (string, error) {
-	select {
-	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
-	case <-ctx.Done():
-		return "", fmt.Errorf("waiting for a download slot: %w", ctx.Err())
+	if err := h.waitTurn(ctx, d); err != nil {
+		return "", err
 	}
+	defer h.freeSlot()
 
 	videoID, body, err := h.Source(ctx, job.want)
 	if err != nil {
@@ -595,6 +642,8 @@ func (s *Server) startStream(deezerID string) error {
 }
 
 func serveGrowingFile(w http.ResponseWriter, r *http.Request, d *streamDownload) {
+	d.readers.Add(1)
+	defer d.readers.Add(-1)
 	ctx := r.Context()
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(streamDownloadTimeout))

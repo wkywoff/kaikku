@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -507,6 +508,83 @@ func TestDeezerStream_SameRecordingPlaysFromLibrary(t *testing.T) {
 	if isrc != "TEST00000001" {
 		t.Errorf("job isrc = %q", isrc)
 	}
+}
+
+func TestStreamHub_FreeSlotGoesToTheSongSomeoneListensTo(t *testing.T) {
+	started, finish := make(chan string, 1), make(chan struct{})
+	hub := &StreamHub{Dir: t.TempDir()}
+	hub.Source = func(ctx context.Context, want ytdlp.Want) (string, io.ReadCloser, error) {
+		started <- want.Title
+		<-finish
+		return "vid", io.NopCloser(strings.NewReader("sound")), nil
+	}
+	downloads := map[string]*streamDownload{}
+	for _, song := range []string{"1", "2", "3", "4", "5", "6", "7", "8"} {
+		downloads[song] = hub.get(nil, song, streamJob{want: ytdlp.Want{Title: song}})
+	}
+	for range streamMaxDownloads {
+		if song := <-started; song > "3" {
+			t.Fatalf("song %s started before the first three", song)
+		}
+	}
+
+	listen := func(song string) (leave func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		left := make(chan struct{})
+		go func() {
+			defer close(left)
+			serveGrowingFile(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil).WithContext(ctx), downloads[song])
+		}()
+		waitFor(t, "the listener", func() bool { return downloads[song].readers.Load() == 1 })
+		return func() {
+			cancel()
+			<-left
+		}
+	}
+	listen("4")()
+	defer listen("5")()
+
+	var order []string
+	for range 5 {
+		finish <- struct{}{}
+		order = append(order, <-started)
+	}
+	if want := []string{"5", "8", "7", "6", "4"}; !slices.Equal(order, want) {
+		t.Errorf("after the first three came %v, want %v: the song with a listener, then the newest", order, want)
+	}
+	close(finish)
+	for song, d := range downloads {
+		if st, _ := d.wait(context.Background(), func(st streamState) bool { return st.done || st.err != nil }); st.err != nil {
+			t.Errorf("song %s: %v", song, st.err)
+		}
+	}
+}
+
+func TestStreamHub_SongThatWaitedTooLongLeavesTheLine(t *testing.T) {
+	finish := make(chan struct{})
+	hub := &StreamHub{Dir: t.TempDir()}
+	hub.Source = func(ctx context.Context, want ytdlp.Want) (string, io.ReadCloser, error) {
+		<-finish
+		return "vid", io.NopCloser(strings.NewReader("sound")), nil
+	}
+	for i := range streamMaxDownloads {
+		hub.get(nil, fmt.Sprint(i), streamJob{})
+	}
+	late := &streamDownload{turn: make(chan struct{})}
+	hub.mu.Lock()
+	hub.lineUp(late)
+	hub.mu.Unlock()
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := hub.waitTurn(expired, late); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waitTurn = %v, want the context's error", err)
+	}
+	close(finish)
+	waitFor(t, "free slots", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return hub.running == 0 && len(hub.waiting) == 0
+	})
 }
 
 func TestStreamStartLimit(t *testing.T) {

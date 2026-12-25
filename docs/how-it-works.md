@@ -150,7 +150,10 @@ Jobs live in `ingest_jobs` (`pending → processing → done/failed`), one per
 Deezer track; the worker runs three at a time. Likes, saved albums and
 playlists queue their tracks. A track played before it's downloaded is
 fetched by the API while it streams to you, and the finished file goes to
-the worker, so nothing is downloaded twice. Failed jobs are retried about
+the worker, so nothing is downloaded twice. The API fetches three such
+tracks at a time; the next place goes to one somebody is listening to, then
+to the newest, so tracks skipped before they started don't hold up the one
+you stop on. Failed jobs are retried about
 once a day, three times at most; the rest show up on the admin's "Not
 found" page. When YouTube refuses the server itself ("Sign in to confirm
 you're not a bot"), the failures don't count: one such job is tried again
