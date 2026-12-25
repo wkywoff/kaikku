@@ -5,12 +5,14 @@
 </script>
 
 <script>
+  import { onDestroy } from 'svelte';
   import { api } from '../api.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { paths, link, navigate } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playLiked } from '../library.js';
-  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, playlistsLoaded, createPlaylist } from '../stores/collection.js';
+  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, playlistsLoaded, loadCollection, createPlaylist } from '../stores/collection.js';
+  import { refreshOnReturn } from '../refreshOnReturn.js';
   import { recordTypeLabel, tracksCount } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -39,28 +41,35 @@
   let artists = cachedArtists;
   let loading = !cachedAlbums;
   let perRow = 2;
+  let times = cachedTimes;
   let error = '';
   let filter = 'all';
 
-  async function load() {
+  async function loadAlbums() {
     try {
       albums = cachedAlbums = (await api.savedAlbums()).albums;
+      error = '';
     } catch (e) {
-      error = e.message;
+      if (!cachedAlbums) error = e.message;
     } finally {
       loading = false;
     }
   }
+
+  function load() {
+    loadAlbums();
+    api
+      .followedArtists()
+      .then((d) => (artists = cachedArtists = d.artists))
+      .catch(() => {});
+    api
+      .libraryTimes()
+      .then((d) => (times = cachedTimes = d))
+      .catch(() => {});
+  }
   load();
-  api
-    .followedArtists()
-    .then((d) => (artists = cachedArtists = d.artists))
-    .catch(() => {});
-  let times = cachedTimes;
-  api
-    .libraryTimes()
-    .then((d) => (times = cachedTimes = d))
-    .catch(() => {});
+  loadCollection();
+  onDestroy(refreshOnReturn(load));
 
   $: shownAlbums = $collectionLoaded ? albums.filter((a) => $savedAlbumIds.has(a.id)) : albums;
   $: shownArtists = $collectionLoaded ? artists.filter((a) => $followedIds.has(a.id)) : artists;

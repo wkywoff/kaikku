@@ -9,6 +9,7 @@
   import { toast } from '../stores/toast.js';
   import { playPlaylist, playingContext, isContext } from '../library.js';
   import { playlistMenuItems } from '../cardMenu.js';
+  import { toggleFollowPerson } from '../stores/collection.js';
   import { openMenu } from '../stores/contextMenu.js';
   import { longpress } from '../longpress.js';
   import { linkItems } from '../share.js';
@@ -56,7 +57,7 @@
   async function toggle(p) {
     busy = true;
     try {
-      const fresh = await (p.i_follow ? api.unfollowUser(p.id) : api.followUser(p.id));
+      const fresh = await toggleFollowPerson(p);
       if (page.user.id === fresh.id) page.user = fresh;
       if (page.people) page.people = page.people.map((x) => (x.id === fresh.id ? fresh : x));
       page = page;

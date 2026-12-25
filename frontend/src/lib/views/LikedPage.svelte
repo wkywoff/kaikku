@@ -1,4 +1,5 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { api } from '../api.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { paths, link } from '../stores/nav.js';
@@ -6,7 +7,8 @@
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { playRows, playingContext, isContext } from '../library.js';
-  import { likedIds, collectionLoaded } from '../stores/collection.js';
+  import { likedIds, collectionLoaded, loadCollection } from '../stores/collection.js';
+  import { refreshOnReturn } from '../refreshOnReturn.js';
   import { me } from '../stores/me.js';
   import { rowFromCollectionTrack, filterRows } from '../rows.js';
   import FilterBox from '../components/FilterBox.svelte';
@@ -36,12 +38,14 @@
       const data = await api.likedTracks();
       all = data.tracks.map(rowFromCollectionTrack);
     } catch (e) {
-      error = e.message;
+      if (!all.length) error = e.message;
     } finally {
       loading = false;
     }
   }
   load();
+  loadCollection();
+  onDestroy(refreshOnReturn(load));
 
   $: rows = $collectionLoaded ? all.filter((r) => $likedIds.has(r.deezerId)) : all;
   let filter = '';

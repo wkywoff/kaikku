@@ -5,6 +5,7 @@
 </script>
 
 <script>
+  import { onDestroy } from 'svelte';
   import { api } from '../api.js';
   import { player, isPlaying as playerPlaying } from '../stores/player.js';
   import { navStore, paths, link, fromHistory } from '../stores/nav.js';
@@ -14,7 +15,8 @@
   import { setRouteTitle } from '../stores/title.js';
   import { toast } from '../stores/toast.js';
   import { playRows, playingContext, isContext, playAlbum } from '../library.js';
-  import { likedIds, savedAlbumIds, collectionLoaded } from '../stores/collection.js';
+  import { likedIds, savedAlbumIds, collectionLoaded, loadCollection } from '../stores/collection.js';
+  import { refreshOnReturn } from '../refreshOnReturn.js';
   import { rowFromCollectionTrack } from '../rows.js';
   import { recordTypeLabel, year } from '../format.js';
   import { albumMenuItems } from '../cardMenu.js';
@@ -41,6 +43,8 @@
 
   $: id = $navStore.id;
   $: load(id);
+  loadCollection();
+  onDestroy(refreshOnReturn(() => load(id)));
 
   async function load(artistId) {
     error = '';

@@ -14,32 +14,63 @@ export const playlists = writable({ mine: [], others: [] });
 
 const tr = (key, vars) => translate(get(lang), key, vars);
 
-const ids = createLoader(api.collection, (found) => {
-  songSuccessors.set(found.successors || {});
-  likedIds.set(new Set(found.liked));
-  syncLikedContext(get(likedIds));
-  savedAlbumIds.set(new Set(found.albums));
-  followedIds.set(new Set(found.artists || []));
-});
-const lists = createLoader(api.playlists, (found) => playlists.set(found));
+let clock = 0;
+const states = new Map([likedIds, savedAlbumIds, followedIds].map((store) => [store, { server: new Set(), presses: [] }]));
 
-export const collectionLoaded = ids.loaded;
-export const playlistsLoaded = lists.loaded;
-export const collectionTried = derived([ids.tried, lists.tried], (both) => both.every(Boolean));
+const sameIds = (a, b) => a.size === b.size && [...a].every((id) => b.has(id));
 
-export const loadCollection = () => Promise.all([ids.load(), lists.load()]);
-export const refreshPlaylists = lists.reload;
-
-function toggleIn(store, ids, on) {
-  store.update((set) => {
-    const next = new Set(set);
-    for (const each of ids) {
-      if (on) next.add(each);
-      else next.delete(each);
+function show(store) {
+  const { server, presses } = states.get(store);
+  const next = new Set(server);
+  for (const { ids, on } of presses) {
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
     }
-    return next;
-  });
+  }
+  if (!sameIds(next, get(store))) store.set(next);
 }
+
+function setFromServer(store, found, askedAt) {
+  const state = states.get(store);
+  state.server = new Set(found);
+  state.presses = state.presses.filter(({ savedAt }) => savedAt > askedAt);
+  show(store);
+}
+
+async function press(store, ids, on, save) {
+  const state = states.get(store);
+  const mine = { ids, on, savedAt: Infinity };
+  state.presses.push(mine);
+  show(store);
+  try {
+    await save();
+    mine.savedAt = ++clock;
+  } catch (e) {
+    state.presses = state.presses.filter((each) => each !== mine);
+    show(store);
+    throw e;
+  }
+}
+
+const idsLoader = createLoader(
+  async (options) => ({ askedAt: ++clock, ...(await api.collection(options)) }),
+  ({ askedAt, successors, liked, albums, artists }) => {
+    songSuccessors.set(successors || {});
+    setFromServer(likedIds, liked, askedAt);
+    syncLikedContext(get(likedIds));
+    setFromServer(savedAlbumIds, albums, askedAt);
+    setFromServer(followedIds, artists || [], askedAt);
+  },
+);
+const playlistsLoader = createLoader(api.playlists, (found) => playlists.set(found));
+
+export const collectionLoaded = idsLoader.loaded;
+export const playlistsLoaded = playlistsLoader.loaded;
+export const collectionTried = derived([idsLoader.tried, playlistsLoader.tried], (both) => both.every(Boolean));
+
+export const loadCollection = () => Promise.all([idsLoader.load(), playlistsLoader.load()]);
+export const refreshPlaylists = playlistsLoader.reload;
 
 function versionsOf(deezerId) {
   const successors = get(songSuccessors);
@@ -49,40 +80,39 @@ function versionsOf(deezerId) {
 
 export async function toggleLike(deezerId) {
   const on = !get(likedIds).has(deezerId);
-  const versions = versionsOf(deezerId);
-  toggleIn(likedIds, versions, on);
   try {
-    await (on ? api.like(deezerId) : api.unlike(deezerId));
+    await press(likedIds, versionsOf(deezerId), on, () => (on ? api.like(deezerId) : api.unlike(deezerId)));
     if (!on) syncLikedContext(get(likedIds));
     toast(tr(on ? 'collection.liked' : 'collection.unliked'));
   } catch (e) {
-    toggleIn(likedIds, versions, !on);
     toast(e.message, 'error');
   }
 }
 
 export async function toggleSaveAlbum(deezerId) {
   const on = !get(savedAlbumIds).has(deezerId);
-  toggleIn(savedAlbumIds, [deezerId], on);
   try {
-    await (on ? api.saveAlbum(deezerId) : api.unsaveAlbum(deezerId));
+    await press(savedAlbumIds, [deezerId], on, () => (on ? api.saveAlbum(deezerId) : api.unsaveAlbum(deezerId)));
     toast(tr(on ? 'collection.albumSaved' : 'collection.albumRemoved'));
   } catch (e) {
-    toggleIn(savedAlbumIds, [deezerId], !on);
     toast(e.message, 'error');
   }
 }
 
 export async function toggleFollow(deezerArtistId) {
   const on = !get(followedIds).has(deezerArtistId);
-  toggleIn(followedIds, [deezerArtistId], on);
   try {
-    await (on ? api.follow(deezerArtistId) : api.unfollow(deezerArtistId));
+    await press(followedIds, [deezerArtistId], on, () => (on ? api.follow(deezerArtistId) : api.unfollow(deezerArtistId)));
     toast(tr(on ? 'collection.followed' : 'collection.unfollowed'));
   } catch (e) {
-    toggleIn(followedIds, [deezerArtistId], !on);
     toast(e.message, 'error');
   }
+}
+
+export async function toggleFollowPerson(person) {
+  const fresh = await (person.i_follow ? api.unfollowUser(person.id) : api.followUser(person.id));
+  refreshPlaylists();
+  return fresh;
 }
 
 export async function addToPlaylist(playlist, deezerIds) {

@@ -858,7 +858,8 @@ test('an unliked song no longer counts as playing from Liked', async () => {
   const { get } = await import('svelte/store');
   const LIKED = { kind: 'liked', id: '' };
   await playRows([{ deezerId: 'l1', title: 'A' }, { deezerId: 'l2', title: 'B' }, { deezerId: 'l3', title: 'C' }], 0, LIKED);
-  likedIds.set(new Set(['l1', 'l2', 'l3']));
+  serverLiked.splice(0, Infinity, 'l1', 'l2', 'l3');
+  await loadCollection();
 
   failingUnlikes.add('l1');
   await toggleLike('l1');
@@ -873,7 +874,7 @@ test('an unliked song no longer counts as playing from Liked', async () => {
   assert.equal(s.queue[0].deezerId, 'l1', 'трек доигрывает');
   assert.deepEqual(s.queue.map((e) => e.context), [null, LIKED, LIKED], 'остальные всё ещё из Любимых');
 
-  serverLiked.push('l3');
+  serverLiked.splice(0, Infinity, 'l3');
   await loadCollection();
   player.subscribe((v) => (s = v))();
   assert.deepEqual(s.queue.map((e) => e.context), [null, null, LIKED], 'после загрузки медиатеки — по лайкам с сервера');
@@ -903,11 +904,12 @@ test('the old and the new version of a reissued song are liked and unliked toget
 
 test('an unliked song no longer counts as playing from the liked songs of its artist', async () => {
   const { playRows, playingContext, isContext } = await import('../src/lib/library.js');
-  const { likedIds, toggleLike } = await import('../src/lib/stores/collection.js');
+  const { toggleLike, loadCollection } = await import('../src/lib/stores/collection.js');
   const { get } = await import('svelte/store');
   const ctx = { kind: 'liked', id: '27', title: 'Liked Songs by X' };
   await playRows([{ deezerId: 'al1', title: 'A' }, { deezerId: 'al2', title: 'B' }], 0, ctx);
-  likedIds.set(new Set(['al1', 'al2']));
+  serverLiked.splice(0, Infinity, 'al1', 'al2');
+  await loadCollection();
   assert.equal(isContext(get(playingContext), 'liked', '27'), true);
   assert.equal(isContext(get(playingContext), 'liked'), false, 'all liked songs are another place');
 
