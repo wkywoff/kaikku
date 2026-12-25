@@ -33,10 +33,6 @@
   }
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
-
-  function onPlay(albumId) {
-    playAlbum(albumId).catch((e) => (error = e.message));
-  }
 </script>
 
 {#if error}
@@ -57,7 +53,7 @@
             image={a.cover_url}
             title={a.title}
             subtitle={[count(a.plays, 'plays', $lang), a.artist].filter(Boolean).join(' • ')}
-            onPlay={() => onPlay(a.id)}
+            onPlay={() => playAlbum(a.id)}
             playing={isContext(playingCtx, 'album', a.id)}
           />
         {/each}

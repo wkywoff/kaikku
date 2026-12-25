@@ -98,10 +98,6 @@
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
 
-  function onPlay(albumId) {
-    playAlbum(albumId).catch((e) => (error = e.message));
-  }
-
   const subtitle = (a) => [year(a.release_date), recordTypeLabel(a.record_type, $lang)].filter(Boolean).join(' • ');
 </script>
 
@@ -126,7 +122,7 @@
           hidden={a.hidden}
           title={a.title}
           subtitle={subtitle(a)}
-          onPlay={() => onPlay(a.id)}
+          onPlay={() => playAlbum(a.id)}
           playing={isContext(playingCtx, 'album', a.id)}
         />
       {/each}

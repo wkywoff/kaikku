@@ -94,8 +94,6 @@
   $: playingCtx = $playerPlaying ? $playingContext : null;
   $: isPlaying = (kind, id = '') => isContext(playingCtx, kind, id);
 
-  const run = (start) => start().catch((e) => (error = e.message));
-
   async function newPlaylist() {
     const p = await createPlaylist();
     if (p) navigate(paths.playlist(p.id));
@@ -152,7 +150,7 @@
           href={paths.liked()}
           title={$t('liked.title')}
           subtitle={[$t('playlist.kind'), $collectionLoaded && tracksCount($likedCount, $lang)].filter(Boolean).join(' • ')}
-          onPlay={$likedCount || !$collectionLoaded ? () => run(playLiked) : null}
+          onPlay={$likedCount || !$collectionLoaded ? playLiked : null}
           playing={isPlaying('liked')}
         >
           <Artwork slot="art" kind="liked" />
@@ -165,7 +163,7 @@
             menu={() => playlistMenuItems(it.p)}
             title={it.p.title}
             subtitle={`${$t('playlist.kind')} • ${tracksCount(it.p.track_count, $lang)}`}
-            onPlay={it.p.track_count ? () => run(() => playPlaylist(it.p.id)) : null}
+            onPlay={it.p.track_count ? () => playPlaylist(it.p.id) : null}
             playing={isPlaying('playlist', it.p.id)}
           >
             <Artwork slot="art" images={it.p.covers} iconSize={48} eager={i < EAGER} />
@@ -179,7 +177,7 @@
             hidden={it.a.hidden}
             title={it.a.title}
             subtitle={`${recordTypeLabel(it.a.record_type, $lang)} • ${it.a.artist_name}`}
-            onPlay={() => run(() => playAlbum(it.a.id))}
+            onPlay={() => playAlbum(it.a.id)}
             playing={isPlaying('album', it.a.id)}
           />
         {:else}
@@ -191,7 +189,7 @@
             round
             title={it.a.name}
             subtitle={$t('artist.kind')}
-            onPlay={() => run(() => playArtistTop(it.a.id))}
+            onPlay={() => playArtistTop(it.a.id)}
             playing={isPlaying('artist', it.a.id)}
           />
         {/if}

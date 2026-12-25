@@ -8,6 +8,7 @@
   import { t } from '../i18n.js';
   import { canEdit } from '../stores/me.js';
   import { openMenu } from '../stores/contextMenu.js';
+  import { playOrSay } from '../library.js';
   import { longpress } from '../longpress.js';
 
   export let href;
@@ -48,7 +49,7 @@
     {#if hidden}<span class="hidden-badge" title={$t('admin.hiddenRelease')}><EyeOff size={16} /></span>{/if}
     {#if onPlay && (!hidden || $canEdit)}
       <div class="play" class:visible={playing}>
-        <PlayButton size={46} {playing} on:click={(e) => (e.preventDefault(), e.stopPropagation(), onPlay())} />
+        <PlayButton size={46} {playing} on:click={(e) => (e.preventDefault(), e.stopPropagation(), playOrSay(onPlay))} />
       </div>
     {/if}
   </div>

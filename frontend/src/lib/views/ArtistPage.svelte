@@ -156,7 +156,6 @@
   $: playingHere = !!artist && isContext($playingContext, 'artist', artist.id);
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
-  const playCard = (start) => start().catch((e) => toast(e.message, 'error'));
 
   function onPlay() {
     if (playingHere) return player.toggle();
@@ -285,7 +284,7 @@
               hidden={a.hidden}
               title={a.title}
               subtitle={[year(a.release_date), recordTypeLabel(a.record_type, $lang)].filter(Boolean).join(' • ')}
-              onPlay={() => playCard(() => playAlbum(a.id))}
+              onPlay={() => playAlbum(a.id)}
               playing={isContext(playingCtx, 'album', a.id)}
             />
           {/each}
@@ -309,7 +308,7 @@
               round
               title={a.name}
               subtitle={$t('artist.kind')}
-              onPlay={() => playCard(() => playArtistTop(a.id))}
+              onPlay={() => playArtistTop(a.id)}
               playing={isContext(playingCtx, 'artist', a.id)}
             />
           {/each}

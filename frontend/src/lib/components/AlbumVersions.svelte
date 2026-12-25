@@ -5,7 +5,6 @@
   import { albumMenuItems } from '../cardMenu.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { playingContext, isContext, playAlbum } from '../library.js';
-  import { toast } from '../stores/toast.js';
   import MediaCard from './MediaCard.svelte';
   import SectionHead from './SectionHead.svelte';
   import CardGrid from './CardGrid.svelte';
@@ -17,7 +16,6 @@
   const subtitle = (v, mixed) => [year(v.release_date), mixed && $t(v.explicit ? 'album.explicit' : 'album.clean')].filter(Boolean).join(' • ');
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
-  const play = (id) => playAlbum(id).catch((e) => toast(e.message, 'error'));
 </script>
 
 {#if versions.length}
@@ -32,7 +30,7 @@
           hidden={v.hidden}
           title={v.title}
           subtitle={subtitle(v, mixed)}
-          onPlay={() => play(v.id)}
+          onPlay={() => playAlbum(v.id)}
           playing={isContext(playingCtx, 'album', v.id)}
         />
       {/each}

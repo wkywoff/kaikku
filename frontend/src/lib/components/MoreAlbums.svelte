@@ -11,7 +11,6 @@
   import { albumMenuItems } from '../cardMenu.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { playingContext, isContext, playAlbum } from '../library.js';
-  import { toast } from '../stores/toast.js';
   import MediaCard from './MediaCard.svelte';
   import SectionHead from './SectionHead.svelte';
   import CardGrid from './CardGrid.svelte';
@@ -34,7 +33,6 @@
   }
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
-  const play = (id) => playAlbum(id).catch((e) => toast(e.message, 'error'));
 </script>
 
 {#if albums.length}
@@ -53,7 +51,7 @@
           hidden={a.hidden}
           title={a.title}
           subtitle={year(a.release_date)}
-          onPlay={() => play(a.id)}
+          onPlay={() => playAlbum(a.id)}
           playing={isContext(playingCtx, 'album', a.id)}
         />
       {/each}

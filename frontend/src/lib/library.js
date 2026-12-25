@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { player, select } from './stores/player.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
 import { canEdit, me } from './stores/me.js';
+import { toast } from './stores/toast.js';
 
 export function isCurrentRow(row, current) {
   if (!current) return false;
@@ -58,6 +59,14 @@ export function syncLikedContext(ids) {
 function dropContext(matches, stillThere) {
   for (const entry of get(player).queue) {
     if (matches(entry.context) && !stillThere(entry)) player.patchEntry(entry, { context: null });
+  }
+}
+
+export async function playOrSay(start) {
+  try {
+    await start();
+  } catch (e) {
+    toast(e.message, 'error');
   }
 }
 

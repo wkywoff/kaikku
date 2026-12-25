@@ -14,7 +14,6 @@
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { setRouteTitle } from '../stores/title.js';
-  import { toast } from '../stores/toast.js';
   import { playRows, playingContext, isContext, playAlbum } from '../library.js';
   import { likedIds, savedAlbumIds, collectionLoaded, loadCollection } from '../stores/collection.js';
   import { refreshOnReturn } from '../refreshOnReturn.js';
@@ -91,10 +90,6 @@
     playRows(songs, null, context);
   }
 
-  function onPlayRelease(albumId) {
-    playAlbum(albumId).catch((e) => toast(e.message, 'error'));
-  }
-
   const subtitle = (a, language) => [year(a.release_date), recordTypeLabel(a.record_type, language)].filter(Boolean).join(' • ');
 </script>
 
@@ -140,7 +135,7 @@
               hidden={a.hidden}
               title={a.title}
               subtitle={subtitle(a, $lang)}
-              onPlay={() => onPlayRelease(a.id)}
+              onPlay={() => playAlbum(a.id)}
               playing={isContext(playingCtx, 'album', a.id)}
             />
           {/each}

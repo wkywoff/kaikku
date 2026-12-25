@@ -13,7 +13,6 @@
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
   import { isPlaying as playerPlaying } from '../stores/player.js';
-  import { toast } from '../stores/toast.js';
   import { recordTypeLabel, year } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -85,7 +84,6 @@
   $: empty = results && !rows.length && !results.artists?.length && !results.albums?.length && !people.length;
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
-  const playCard = (start) => start().catch((e) => toast(e.message, 'error'));
 </script>
 
 <div class="page-pad search">
@@ -171,7 +169,7 @@
                 title={a.name}
                 subtitle={$t('artist.kind')}
                 round
-                onPlay={() => playCard(() => playArtistTop(a.id))}
+                onPlay={() => playArtistTop(a.id)}
                 playing={isContext(playingCtx, 'artist', a.id)}
               />
             {/each}
@@ -191,7 +189,7 @@
                 hidden={a.hidden}
                 title={a.title}
                 subtitle={[year(a.release_date), recordTypeLabel(a.record_type, $lang), a.artist_name].filter(Boolean).join(' • ')}
-                onPlay={() => playCard(() => playAlbum(a.id))}
+                onPlay={() => playAlbum(a.id)}
                 playing={isContext(playingCtx, 'album', a.id)}
               />
             {/each}

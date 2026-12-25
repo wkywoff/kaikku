@@ -852,6 +852,15 @@ test('a song removed from a playlist no longer counts as playing from it', async
   assert.equal(get(playingContext), null);
 });
 
+test('a card that cannot be played says why', async () => {
+  const { playAlbum, playOrSay } = await import('../src/lib/library.js');
+  const { toasts } = await import('../src/lib/stores/toast.js');
+  const { get } = await import('svelte/store');
+  toasts.set(null);
+  await playOrSay(() => playAlbum('withdrawn'));
+  assert.deepEqual([get(toasts).text, get(toasts).kind], ['not found', 'error']);
+});
+
 test('an unliked song no longer counts as playing from Liked', async () => {
   const { playRows, playingContext, isContext } = await import('../src/lib/library.js');
   const { likedIds, toggleLike, loadCollection } = await import('../src/lib/stores/collection.js');

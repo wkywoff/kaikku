@@ -22,8 +22,6 @@
   import Search from '@lucide/svelte/icons/search';
   import Sparkles from '@lucide/svelte/icons/sparkles';
 
-  let error = '';
-
   let recent = cached.recent;
   let mixes = cached.mixes;
   let releases = cached.releases;
@@ -69,8 +67,6 @@
   $: playingCtx = $playerPlaying ? $playingContext : null;
   $: isPlaying = (kind, id = '') => isContext(playingCtx, kind, id);
 
-  const run = (start) => start().catch((e) => (error = e.message));
-
   const recentKey = (it) => `${it.kind}:${it.album?.id || it.artist?.id || it.playlist?.id || it.mix?.id || ''}`;
 </script>
 
@@ -81,12 +77,10 @@
     {/if}
   </PageHead>
 
-  {#if error}<p class="error-text">{error}</p>{/if}
-
   <div class="sections">
     <Shelf title={$t('home.recent')} items={recent || []} loading={shown === 0} key={recentKey} priority let:item let:eager let:first>
       {#if item.kind === 'liked'}
-        <MediaCard href={paths.liked()} title={$t('liked.title')} subtitle={$t('playlist.kind')} onPlay={() => run(playLiked)} playing={isPlaying('liked')}>
+        <MediaCard href={paths.liked()} title={$t('liked.title')} subtitle={$t('playlist.kind')} onPlay={playLiked} playing={isPlaying('liked')}>
           <Artwork slot="art" kind="liked" />
         </MediaCard>
       {:else if item.kind === 'playlist'}
@@ -95,13 +89,13 @@
           menu={() => playlistMenuItems(item.playlist)}
           title={item.playlist.title}
           subtitle={$t('home.by', { name: item.playlist.owner.username })}
-          onPlay={item.playlist.track_count ? () => run(() => playPlaylist(item.playlist.id)) : null}
+          onPlay={item.playlist.track_count ? () => playPlaylist(item.playlist.id) : null}
           playing={isPlaying('playlist', item.playlist.id)}
         >
           <Artwork slot="art" images={item.playlist.covers} iconSize={48} {eager} />
         </MediaCard>
       {:else if item.kind === 'mix'}
-        <MediaCard href={paths.mix(item.mix.id)} menu={() => mixMenuItems(item.mix)} title={mixTitle(item.mix, $t)} subtitle={mixSubtitle(item.mix, $t)} onPlay={() => run(() => playMix(item.mix.id))} playing={isPlaying('mix', item.mix.id)}>
+        <MediaCard href={paths.mix(item.mix.id)} menu={() => mixMenuItems(item.mix)} title={mixTitle(item.mix, $t)} subtitle={mixSubtitle(item.mix, $t)} onPlay={() => playMix(item.mix.id)} playing={isPlaying('mix', item.mix.id)}>
           <Artwork slot="art" kind="mix" images={item.mix.covers} label={mixTitle(item.mix, $t)} hue={mixHue(item.mix.id)} {eager} />
         </MediaCard>
       {:else if item.kind === 'artist'}
@@ -114,7 +108,7 @@
           round
           title={item.artist.name}
           subtitle={$t('artist.kind')}
-          onPlay={() => run(() => playArtistTop(item.artist.id))}
+          onPlay={() => playArtistTop(item.artist.id)}
           playing={isPlaying('artist', item.artist.id)}
         />
       {:else}
@@ -127,7 +121,7 @@
           hidden={item.album.hidden}
           title={item.album.title}
           subtitle={item.album.artist_name}
-          onPlay={() => run(() => playAlbum(item.album.id))}
+          onPlay={() => playAlbum(item.album.id)}
           playing={isPlaying('album', item.album.id)}
         />
       {/if}
@@ -141,7 +135,7 @@
 
     {#if shown >= 1}
       <Shelf title={$t('home.mixes')} items={mixes || []} loading={shown === 1} let:item>
-        <MediaCard href={paths.mix(item.id)} menu={() => mixMenuItems(item)} title={mixTitle(item, $t)} subtitle={mixSubtitle(item, $t)} onPlay={() => run(() => playMix(item.id))} playing={isPlaying('mix', item.id)}>
+        <MediaCard href={paths.mix(item.id)} menu={() => mixMenuItems(item)} title={mixTitle(item, $t)} subtitle={mixSubtitle(item, $t)} onPlay={() => playMix(item.id)} playing={isPlaying('mix', item.id)}>
           <Artwork slot="art" kind="mix" images={item.covers} label={mixTitle(item, $t)} hue={mixHue(item.id)} />
         </MediaCard>
       </Shelf>
@@ -156,7 +150,7 @@
           hidden={item.hidden}
           title={item.title}
           subtitle={[recordTypeLabel(item.record_type, $lang), albumArtists(item)].filter(Boolean).join(' • ')}
-          onPlay={() => run(() => playAlbum(item.id))}
+          onPlay={() => playAlbum(item.id)}
           playing={isPlaying('album', item.id)}
         />
       </Shelf>
@@ -178,7 +172,7 @@
           round
           title={item.name}
           subtitle={$t('artist.kind')}
-          onPlay={() => run(() => playArtistTop(item.id))}
+          onPlay={() => playArtistTop(item.id)}
           playing={isPlaying('artist', item.id)}
         />
       </Shelf>
@@ -191,7 +185,7 @@
           menu={() => playlistMenuItems(item)}
           title={item.title}
           subtitle={$t('home.by', { name: item.owner.username })}
-          onPlay={item.track_count ? () => run(() => playPlaylist(item.id)) : null}
+          onPlay={item.track_count ? () => playPlaylist(item.id) : null}
           playing={isPlaying('playlist', item.id)}
         >
           <Artwork slot="art" images={item.covers} iconSize={48} />
