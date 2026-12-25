@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { createNewArtists, finishRow, rowFromCatalog, isLinked } from '../../uploads.js';
+  import { createNewArtists, finishRow, rowFromCatalog, isLinked, waitingRows, withoutTwin } from '../../uploads.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -70,26 +70,32 @@
   $: setRouteTitle(`releaseEdit:${id}`, title.trim() || id);
 
   async function load() {
+    if (!libId) libId = (await api.claim('album', id)).id;
+    const got = await api.getAlbum(libId);
+    const saved = await loadTracks();
+    item = got;
+    title = item.title;
+    artists = (item.artists || []).map(ref);
+    recordType = item.record_type || 'album';
+    releaseDate = item.released_at || '';
+    hidden = !!item.hidden;
+    versionOf = null;
+    if (item.version_of) {
+      versionOf = { id: item.version_of, title: item.version_of };
+      api.discoverAlbum(item.version_of).then(
+        ({ album }) => (versionOf = album),
+        () => {},
+      );
+    }
+    rows = saved && [...saved, ...waitingRows(rows || [])];
+    dropImage();
+    await tick();
+    server = current;
+  }
+
+  async function open() {
     try {
-      if (!libId) libId = (await api.claim('album', id)).id;
-      item = await api.getAlbum(libId);
-      title = item.title;
-      artists = (item.artists || []).map(ref);
-      recordType = item.record_type || 'album';
-      releaseDate = item.released_at || '';
-      hidden = !!item.hidden;
-      versionOf = null;
-      if (item.version_of) {
-        versionOf = { id: item.version_of, title: item.version_of };
-        api.discoverAlbum(item.version_of).then(
-          ({ album }) => (versionOf = album),
-          () => {},
-        );
-      }
-      await loadTracks();
-      dropImage();
-      await tick();
-      server = current;
+      await load();
     } catch (e) {
       error = e.message;
     } finally {
@@ -100,9 +106,9 @@
   async function loadTracks() {
     try {
       const { tracks } = await api.albumForEditor(id);
-      const next = tracks.map((tr) => rowFromCatalog(tr, id));
+      const saved = tracks.map((tr) => rowFromCatalog(tr, id));
       await Promise.all(
-        next.filter(isBonus).map(async (r) => {
+        saved.filter(isBonus).map(async (r) => {
           try {
             const st = await api.getOwnTrack(r.id);
             r.artists = st.artists ? st.artists.map(ref) : null;
@@ -110,9 +116,10 @@
           }
         }),
       );
-      rows = next;
-    } catch {
-      rows = null;
+      return saved;
+    } catch (e) {
+      if (rows) throw e;
+      return null;
     }
   }
 
@@ -175,10 +182,12 @@
       if (now.artists.join() !== was.artists.join()) fields.artists = now.artists;
       if (now.tracklist && now.tracklist.join() !== was.tracklist?.join()) fields.tracklist = now.tracklist;
       if (now.version_of !== was.version_of) fields.version_of = now.version_of;
-      await api.updateAlbum(libId, fields);
-      if (newImage) await api.uploadAlbumCover(libId, newImage);
+      item = await api.updateAlbum(libId, fields);
+      if (newImage) item = await api.uploadAlbumCover(libId, newImage);
+      dropImage();
+      server = JSON.stringify(now);
       clearPageCaches();
-      await load();
+      await load().catch(() => {});
       toast($t('upload.saved'));
     } catch (e) {
       toast(e.message, 'error');
@@ -251,7 +260,7 @@
   function bonusUploaded({ row, result }) {
     const fresh = rowFromCatalog(result.track, id);
     finishRow(row, fresh);
-    rows = rows;
+    rows = withoutTwin(rows, row);
     patchSaved((was) => ({
       tracklist: [...(was.tracklist || []).filter((tid) => tid !== row.id), row.id],
       bonus: [...was.bonus.filter((b) => b.id !== row.id), bonusBody(fresh)],
@@ -278,7 +287,7 @@
   function beforeUnload(e) {
     if (dirty || uploading) e.preventDefault();
   }
-  onMount(load);
+  onMount(open);
   onDestroy(() => {
     unguard();
     dropImage();

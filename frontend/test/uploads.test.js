@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, waitingRows, withoutTwin } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -143,6 +143,17 @@ test('a title typed while the file goes up outlives the end of the upload', () =
   assert.equal(upload('Typed by hand'), 'Typed by hand');
   assert.equal(upload(''), '', 'a field that was cleared to type in is not filled in under the cursor');
   assert.equal(upload('01 raw.flac'), 'From the tag');
+});
+
+test('a release read again keeps the songs on their way and lists each once', () => {
+  const song = (id) => rowFromCatalog({ id, title: id, album_id: '77' }, '77');
+  const waiting = pendingRow({ key: 'f0-b.flac', state: 'uploading' }, 'b.flac');
+  const later = pendingRow({ key: 'f1-c.flac', state: 'queued' }, 'c.flac');
+  const shown = [song('501'), waiting, { key: 'disc-1', sep: true }, later];
+  assert.deepEqual(waitingRows(shown), [waiting, later]);
+  const rows = [song('501'), song('k7'), ...waitingRows(shown)];
+  finishRow(waiting, song('k7'));
+  assert.deepEqual(withoutTwin(rows, waiting).map((r) => r.key), ['501', 'f0-b.flac', 'f1-c.flac']);
 });
 
 test('rowFromCatalog tells this release\'s own songs from linked ones', () => {

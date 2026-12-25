@@ -173,6 +173,10 @@ export function finishRow(row, uploaded) {
   return Object.assign(row, uploaded, { key: row.key, title: typed ? row.title : uploaded.title });
 }
 
+export const waitingRows = (rows) => rows.filter((row) => !row.id && !row.sep);
+
+export const withoutTwin = (rows, row) => rows.filter((r) => r === row || r.id !== row.id);
+
 export const artistRef = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
 
 export function rowFromCatalog(tr, albumId) {
