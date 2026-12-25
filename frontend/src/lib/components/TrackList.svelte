@@ -23,9 +23,10 @@
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import { canEdit } from '../stores/me.js';
+  import { onScreen } from '../onScreen.js';
+  import { BLOCK, DRAWN_WHOLE, blocksToDraw, rowTops, spaceAround } from '../rowBlocks.js';
 
   export let rows = [];
-  const restored = fromHistory();
   export let showCover = false;
   export let showAlbum = false;
   export let showAdded = false;
@@ -127,6 +128,7 @@
   $: compact = viewCompact && !hidden.includes('artist');
 
   $: multiDisc = new Set(rows.map((r) => r.discNo || 1)).size > 1;
+  const startsDisc = (list, i) => i === 0 || (list[i - 1].discNo || 1) !== (list[i].discNo || 1);
 
   const dispatch = createEventDispatcher();
   let editingTrack = null;
@@ -134,6 +136,55 @@
   $: current = $nowPlaying;
   let selected = null;
   let listEl;
+  let rowsEl;
+  let drag = null;
+
+  const HEADER_PX = 450;
+  const HEIGHT_OF = { row: '.row:not(.with-adder)', added: '.row.with-adder', disc: '.disc' };
+  const restored = fromHistory();
+  const leftAt = (restored && history.state?.scroll) || 0;
+  let seen = { top: leftAt - HEADER_PX, bottom: leftAt - HEADER_PX + (globalThis.innerHeight || 900) };
+  let heights = { row: rowHeight(view || $settings.trackView), added: 72, disc: 45 };
+  let blocks = { first: 0, last: 0 };
+
+  $: tops = rowTops(rows.length, (i) => (multiDisc && startsDisc(rows, i) ? heights.disc : 0) + (showAddedBy && rows[i].addedBy ? heights.added : heights.row));
+  $: fitBlocks(tops, !!drag?.active);
+  $: space = spaceAround(tops, blocks);
+  $: first = blocks.first * BLOCK;
+  $: keys = rows.map((row, i) => row.itemId || row.deezerId || row.libraryTrackId || i);
+  $: places = new Map(keys.map((key, i) => [key, i]));
+
+  function rowHeight(mode) {
+    if (mode !== 'compact') return 56;
+    return globalThis.matchMedia?.('(max-width: 768px)').matches ? 48 : 32;
+  }
+
+  function fitBlocks(tops, dragging) {
+    const next = blocksToDraw(tops, seen, blocks, dragging);
+    if (next.first === blocks.first && next.last === blocks.last) return;
+    keepFocus();
+    blocks = next;
+  }
+
+  async function keepFocus() {
+    if (!rowsEl?.contains(document.activeElement)) return;
+    await tick();
+    if (document.activeElement === document.body) listEl.focus({ preventScroll: true });
+  }
+
+  function look(part) {
+    seen = part;
+    fitBlocks(tops, !!drag?.active);
+  }
+
+  function measure() {
+    const found = { ...heights };
+    for (const kind in HEIGHT_OF) {
+      const el = rowsEl.querySelector(HEIGHT_OF[kind]);
+      if (el) found[kind] = el.getBoundingClientRect().height;
+    }
+    if (Object.keys(found).some((kind) => Math.abs(found[kind] - heights[kind]) > 0.01)) heights = found;
+  }
 
   $: unavailable = (row) => row.pending || (row.hidden && !$canEdit);
 
@@ -181,10 +232,12 @@
     highlighted = id;
     selected = i;
     await tick();
-    listEl?.querySelectorAll('.row')[i]?.scrollIntoView({ block: 'center' });
+    seen = { top: tops[i], bottom: tops[i + 1] };
+    fitBlocks(tops, false);
+    await tick();
+    rowsEl?.querySelectorAll('.row')[i - first]?.scrollIntoView({ block: 'center' });
   }
 
-  let drag = null;
   let justDragged = false;
   let scrollFrame = 0;
   const DRAG_THRESHOLD = 6;
@@ -213,12 +266,12 @@
   }
 
   function gapAt(y) {
-    const els = listEl.querySelectorAll('.row');
-    for (let i = 0; i < els.length; i++) {
-      const r = els[i].getBoundingClientRect();
-      if (y < r.top + r.height / 2) return i;
+    const els = rowsEl.querySelectorAll('.row');
+    for (let k = 0; k < els.length; k++) {
+      const r = els[k].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return first + k;
     }
-    return els.length;
+    return first + els.length;
   }
 
   function autoScroll() {
@@ -292,6 +345,7 @@
   class:dragging={drag?.active}
   class:album-numbers={numbered && !showCover}
   style:--user-cols={customCols || null}
+  tabindex="-1"
   bind:this={listEl}
 >
   {#if header}
@@ -312,107 +366,111 @@
     </div>
   {/if}
 
-  {#each rows as row, i (row.itemId || row.deezerId || row.libraryTrackId || i)}
-    {@const playing = isCurrentRow(row, current)}
-    {@const liked = !!row.deezerId && $likedIds.has(row.deezerId)}
-    {#if multiDisc && (i === 0 || (rows[i - 1].discNo || 1) !== (row.discNo || 1))}
-      <div class="disc">{$t('tracks.disc', { n: row.discNo || 1 })}</div>
-    {/if}
-    <div
-      class="row"
-      class:playing
-      class:with-adder={showAddedBy && row.addedBy}
-      class:unavailable={unavailable(row)}
-      class:selected={selected === i}
-      class:lifted={drag?.active && drag.from === i}
-      class:drop-before={drag?.active && drag.to === i && drag.to !== drag.from && drag.to !== drag.from + 1}
-      class:drop-after={drag?.active && i === rows.length - 1 && drag.to === rows.length && drag.from !== rows.length - 1}
-      role="button"
-      tabindex="0"
-      aria-label={row.title}
-      on:click={(e) => onRowClick(e, i)}
-      on:dblclick={(e) => onRowDblClick(e, i)}
-      on:keydown={(e) => onKey(e, i)}
-      on:contextmenu={(e) => rowMenu(e, row)}
-      use:longpress={(e) => rowMenu(e, row)}
-      on:pointerdown={(e) => onPointerDown(e, i)}
-    >
-      <span class="c-num">
-        <button class="num-btn" tabindex="-1" aria-label={playing && $playerPlaying ? $t('player.pause') : $t('player.play')} on:click={() => play(i)}>
-          {#if playing && $playerPlaying}
-            <span class="eq" aria-label={$t('tracks.playing')}><i></i><i></i><i></i></span>
-          {:else}
-            <span class="n num">{numbered ? row.trackNo || i + 1 : ''}</span>
-            <svg class="hover-play" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path d="M7 3.9v16.2a1 1 0 0 0 1.52.85l13.06-8.1a1 1 0 0 0 0-1.7L8.52 3.05A1 1 0 0 0 7 3.9z" fill="currentColor" />
-            </svg>
+  <div class="rows" bind:this={rowsEl} use:onScreen={{ rows, look: rows.length > DRAWN_WHOLE ? look : null, measure }} style:padding-top="{space.above}px" style:padding-bottom="{space.below}px">
+    {#each keys.slice(first, blocks.last * BLOCK) as key (key)}
+      {@const i = places.get(key)}
+      {@const row = rows[i]}
+      {@const playing = isCurrentRow(row, current)}
+      {@const liked = !!row.deezerId && $likedIds.has(row.deezerId)}
+      {#if multiDisc && startsDisc(rows, i)}
+        <div class="disc">{$t('tracks.disc', { n: row.discNo || 1 })}</div>
+      {/if}
+      <div
+        class="row"
+        class:playing
+        class:with-adder={showAddedBy && row.addedBy}
+        class:unavailable={unavailable(row)}
+        class:selected={selected === i}
+        class:lifted={drag?.active && drag.from === i}
+        class:drop-before={drag?.active && drag.to === i && drag.to !== drag.from && drag.to !== drag.from + 1}
+        class:drop-after={drag?.active && i === rows.length - 1 && drag.to === rows.length && drag.from !== rows.length - 1}
+        role="button"
+        tabindex="0"
+        aria-label={row.title}
+        on:click={(e) => onRowClick(e, i)}
+        on:dblclick={(e) => onRowDblClick(e, i)}
+        on:keydown={(e) => onKey(e, i)}
+        on:contextmenu={(e) => rowMenu(e, row)}
+        use:longpress={(e) => rowMenu(e, row)}
+        on:pointerdown={(e) => onPointerDown(e, i)}
+      >
+        <span class="c-num">
+          <button class="num-btn" tabindex="-1" aria-label={playing && $playerPlaying ? $t('player.pause') : $t('player.play')} on:click={() => play(i)}>
+            {#if playing && $playerPlaying}
+              <span class="eq" aria-label={$t('tracks.playing')}><i></i><i></i><i></i></span>
+            {:else}
+              <span class="n num">{numbered ? row.trackNo || i + 1 : ''}</span>
+              <svg class="hover-play" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M7 3.9v16.2a1 1 0 0 0 1.52.85l13.06-8.1a1 1 0 0 0 0-1.7L8.52 3.05A1 1 0 0 0 7 3.9z" fill="currentColor" />
+              </svg>
+            {/if}
+          </button>
+        </span>
+
+        <span class="c-title">
+          {#if showCover && !viewCompact}
+            {#if row.coverUrl}<img class="cover" src={sized(row.coverUrl, 64)} alt="" loading={restored ? 'eager' : 'lazy'} draggable="false" />{:else}<span class="cover"></span>{/if}
           {/if}
-        </button>
-      </span>
-
-      <span class="c-title">
-        {#if showCover && !viewCompact}
-          {#if row.coverUrl}<img class="cover" src={sized(row.coverUrl, 64)} alt="" loading={restored ? 'eager' : 'lazy'} draggable="false" />{:else}<span class="cover"></span>{/if}
-        {/if}
-        <span class="text">
-          <span class="title-line">
-            <span class="title">{row.title}</span>
-            {#if row.explicit}<span class="explicit" title={$t('tracks.explicit')}>E</span>{/if}
-            {#if row.hidden && $canEdit}<span class="hidden-mark" title={$t('admin.hiddenRelease')}><EyeOff size={14} /></span>{/if}
+          <span class="text">
+            <span class="title-line">
+              <span class="title">{row.title}</span>
+              {#if row.explicit}<span class="explicit" title={$t('tracks.explicit')}>E</span>{/if}
+              {#if row.hidden && $canEdit}<span class="hidden-mark" title={$t('admin.hiddenRelease')}><EyeOff size={14} /></span>{/if}
+            </span>
+            <span class="artists"><ArtistLinks artists={row.artists} /></span>
+            {#if showAddedBy && row.addedBy}<a class="added-by" href={paths.user(row.addedBy)} use:link>{$t('playlist.addedBy', { name: row.addedBy })}</a>{/if}
           </span>
-          <span class="artists"><ArtistLinks artists={row.artists} /></span>
-          {#if showAddedBy && row.addedBy}<a class="added-by" href={paths.user(row.addedBy)} use:link>{$t('playlist.addedBy', { name: row.addedBy })}</a>{/if}
         </span>
-      </span>
 
-      {#if compact}
-        <span class="c-artist"><ArtistLinks artists={row.artists} /></span>
-      {/if}
+        {#if compact}
+          <span class="c-artist"><ArtistLinks artists={row.artists} /></span>
+        {/if}
 
-      {#if albumCol}
-        <span class="c-album">
-          {#if row.album?.href}<a href={row.album.href} use:link>{row.album.title}</a>{:else}{row.album?.title ?? ''}{/if}
+        {#if albumCol}
+          <span class="c-album">
+            {#if row.album?.href}<a href={row.album.href} use:link>{row.album.title}</a>{:else}{row.album?.title ?? ''}{/if}
+          </span>
+        {/if}
+
+        {#if addedCol}
+          <span class="c-added">{shortDate(row.addedAt, $lang)}</span>
+        {/if}
+
+        {#if playsCol}
+          <span class="c-plays num">{fullNumber(row.plays, $lang)}</span>
+        {/if}
+
+        <span class="c-like" class:liked>
+          {#if row.deezerId}
+            <button
+              class="icon-btn small like"
+              class:on={liked}
+              title={$t(liked ? 'menu.unlike' : 'menu.like')}
+              aria-label={$t(liked ? 'menu.unlike' : 'menu.like')}
+              aria-pressed={liked}
+              on:click|stopPropagation={() => toggleLike(row.deezerId)}
+            >
+              {#if liked}<CircleCheck size={18} />{:else}<CirclePlus size={18} />{/if}
+            </button>
+          {/if}
         </span>
-      {/if}
 
-      {#if addedCol}
-        <span class="c-added">{shortDate(row.addedAt, $lang)}</span>
-      {/if}
+        <span class="c-dur num">{row.pending && !row.durationMs ? '' : formatTime((row.durationMs || 0) / 1000)}</span>
 
-      {#if playsCol}
-        <span class="c-plays num">{fullNumber(row.plays, $lang)}</span>
-      {/if}
+        <span class="c-more">
+          {#if !row.pending}
+            <button class="icon-btn small more" title={$t('menu.more')} aria-label={$t('menu.moreFor', { title: row.title })} on:click={(e) => menu(e, row)}>
+              <Ellipsis size={18} />
+            </button>
+          {/if}
+        </span>
 
-      <span class="c-like" class:liked>
-        {#if row.deezerId}
-          <button
-            class="icon-btn small like"
-            class:on={liked}
-            title={$t(liked ? 'menu.unlike' : 'menu.like')}
-            aria-label={$t(liked ? 'menu.unlike' : 'menu.like')}
-            aria-pressed={liked}
-            on:click|stopPropagation={() => toggleLike(row.deezerId)}
-          >
-            {#if liked}<CircleCheck size={18} />{:else}<CirclePlus size={18} />{/if}
-          </button>
+        {#if reorderable}
+          <span class="grip" aria-hidden="true"><GripVertical size={18} /></span>
         {/if}
-      </span>
-
-      <span class="c-dur num">{row.pending && !row.durationMs ? '' : formatTime((row.durationMs || 0) / 1000)}</span>
-
-      <span class="c-more">
-        {#if !row.pending}
-          <button class="icon-btn small more" title={$t('menu.more')} aria-label={$t('menu.moreFor', { title: row.title })} on:click={(e) => menu(e, row)}>
-            <Ellipsis size={18} />
-          </button>
-        {/if}
-      </span>
-
-      {#if reorderable}
-        <span class="grip" aria-hidden="true"><GripVertical size={18} /></span>
-      {/if}
-    </div>
-  {/each}
+      </div>
+    {/each}
+  </div>
 </div>
 
 {#if editingTrack}
@@ -440,6 +498,9 @@
   }
   .tracklist {
     --cols: 40px minmax(0, 1fr) 32px var(--dur-col, 48px) 32px;
+  }
+  .tracklist:focus-visible {
+    outline: none;
   }
   .tracklist.with-album {
     --cols: 40px minmax(0, 4fr) minmax(0, 3fr) 32px var(--dur-col, 48px) 32px;

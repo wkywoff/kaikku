@@ -7,7 +7,7 @@ working on the code. The code has no comments: names say what it does, and
 | | Version | For |
 |---|---|---|
 | Go | 1.24+ | API and worker |
-| Node.js | 22.13+ | the frontend |
+| Node.js | 22.15+ | the frontend |
 | PostgreSQL | 17+ | |
 | ffmpeg, ffprobe | recent | remuxing, loudness |
 | yt-dlp | latest `yt-dlp[default]` | finding and downloading audio |
@@ -108,6 +108,8 @@ name.
 `npm test` runs `node:test` with fake `Audio`/`AudioContext` for the player
 store (`src/lib/stores/player.js`): queue, volume, crossfade timing,
 retries after a failed track, streaming a track before it's downloaded.
+`test/renderSvelte.js` compiles a component and draws it to HTML, for tests
+of what ends up on a page; there is no DOM, so nothing can be clicked.
 
 ### Live run against Deezer and YouTube
 

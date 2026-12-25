@@ -54,7 +54,10 @@ How it fits together:
   artist are `liked` with the artist's ID; history counts them as liked songs.
 - **Track rows** (`src/lib/rows.js`) come from Deezer responses; downloaded
   tracks play from the server, the rest stream while the server downloads
-  them (`library.js` → `playRows`).
+  them (`library.js` → `playRows`). A list longer than 100 rows draws only
+  the blocks of rows around the screen and keeps the room of the rest
+  (`src/lib/rowBlocks.js`, `onScreen.js`), so the browser's own search on the
+  page finds only what is drawn: use the list's filter.
 - **Library** (`src/lib/stores/collection.js`): likes, saved albums,
   followed artists, playlists; changes apply at once and roll back on error.
   A load that fails is repeated until it works (`src/lib/loader.js`). It is
@@ -89,7 +92,8 @@ How it fits together:
 
 `npm test`: `node:test` with fake `Audio`/`AudioContext` (jsdom has no Web
 Audio): queue, volume, crossfade and gapless, retry on error, saved queue,
-autoplay, history; routes, colors, formats. `npm run lint`: ESLint
+autoplay, history; routes, colors, formats. `test/renderSvelte.js` draws a
+component to HTML, to check what is on a page. `npm run lint`: ESLint
 (`eslint.config.js`). See also [docs/development.md](../docs/development.md).
 
 ## Development
