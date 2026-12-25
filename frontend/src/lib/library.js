@@ -85,7 +85,6 @@ export const playAlbum = (id) =>
   });
 export const playArtistTop = (id) => playFrom('artist', id, async () => (await api.discoverArtist(id)).top.map((tr) => rowFromDeezerTrack(tr)));
 export const playPlaylist = (id) => playFrom('playlist', id, async () => (await api.getPlaylist(id)).tracks.map(rowFromCollectionTrack));
-export const playLiked = () => playFrom('liked', '', async () => (await api.likedTracks()).tracks.map(rowFromCollectionTrack));
 export const playMix = (id) => playFrom('mix', id, async () => (await api.mix(id)).tracks.map(mixRow));
 
 export const mixRow = (tr) => ({ ...rowFromDeezerTrack(tr), trackNo: null, discNo: null });

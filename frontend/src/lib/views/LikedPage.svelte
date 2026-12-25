@@ -1,6 +1,5 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { api } from '../api.js';
   import { loadError } from '../loadError.js';
   import { player, isPlaying as playerPlaying, shuffleOn } from '../stores/player.js';
   import { paths, link } from '../stores/nav.js';
@@ -8,10 +7,11 @@
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { playRows, playingContext, isContext } from '../library.js';
-  import { likedIds, collectionLoaded, loadCollection } from '../stores/collection.js';
+  import { collectionLoaded, loadCollection } from '../stores/collection.js';
+  import { likedSongs, loadLikedSongs } from '../stores/likedSongs.js';
   import { refreshOnReturn } from '../refreshOnReturn.js';
   import { me } from '../stores/me.js';
-  import { rowFromCollectionTrack, filterRows } from '../rows.js';
+  import { filterRows } from '../rows.js';
   import FilterBox from '../components/FilterBox.svelte';
   import SortButton from '../components/SortButton.svelte';
   import { sortRows } from '../sort.js';
@@ -28,27 +28,26 @@
   import Search from '@lucide/svelte/icons/search';
 
   const LIKED = { kind: 'liked', id: '' };
-  let all = [];
-  let loading = true;
   let error = '';
 
   pageTint().color(LIKED_TINT);
 
   async function load() {
     try {
-      const data = await api.likedTracks();
-      all = data.tracks.map(rowFromCollectionTrack);
+      await loadLikedSongs();
+      error = '';
     } catch (e) {
-      error = loadError(e, all.length);
-    } finally {
-      loading = false;
+      error = loadError(e, $likedSongs);
     }
   }
+  const refresh = () => loadCollection().then(load);
+  const loadAfterOutage = () => error && load();
   load();
-  loadCollection();
-  onDestroy(refreshOnReturn(load));
+  refresh();
+  onDestroy(refreshOnReturn(refresh));
+  $: if ($collectionLoaded) loadAfterOutage();
 
-  $: rows = $collectionLoaded ? all.filter((r) => $likedIds.has(r.deezerId)) : all;
+  $: rows = $likedSongs || [];
   let filter = '';
   $: sort = $sortPrefs.liked;
   $: shown = sort.key === 'added' && sort.desc ? filterRows(rows, filter) : sortRows(filterRows(rows, filter), sort.key, sort.desc, $lang);
@@ -99,7 +98,7 @@
         <p class="muted no-match">{$t('list.noMatch', { q: filter })}</p>
       {/if}
     </div>
-  {:else if loading}
+  {:else if !$likedSongs}
     <div class="page-pad"><Skeleton kind="rows" /></div>
   {:else}
     <div class="page-pad">

@@ -7,7 +7,8 @@
   import { nowPlaying, isPlaying as playerPlaying } from '../stores/player.js';
   import { paths, link } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
-  import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playLiked, playMix } from '../library.js';
+  import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playMix } from '../library.js';
+  import { playLiked } from '../stores/likedSongs.js';
   import { mixTitle, mixSubtitle, mixHue } from '../mixes.js';
   import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded } from '../stores/collection.js';
   import { albumArtists, recordTypeLabel, wrappedSeasonYear } from '../format.js';

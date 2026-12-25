@@ -10,7 +10,8 @@
   import { isPlaying as playerPlaying } from '../stores/player.js';
   import { paths, link, navigate } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
-  import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playLiked } from '../library.js';
+  import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist } from '../library.js';
+  import { playLiked } from '../stores/likedSongs.js';
   import { likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, playlistsLoaded, loadCollection, createPlaylist } from '../stores/collection.js';
   import { refreshOnReturn } from '../refreshOnReturn.js';
   import { recordTypeLabel, tracksCount } from '../format.js';

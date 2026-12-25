@@ -63,7 +63,10 @@ How it fits together:
   A load that fails is repeated until it works (`src/lib/loader.js`). It is
   read again when the library or liked songs open and when the app comes
   back after five minutes (`refreshOnReturn.js`), so changes made on another
-  device show up; a press still being saved wins over the answer.
+  device show up; a press still being saved wins over the answer. The list
+  of liked songs is kept between visits (`stores/likedSongs.js`) and asked
+  for again when it is five minutes old, misses a liked song or something
+  was edited.
 - **Track menu** (`src/lib/trackMenu.js`, `ContextMenu.svelte`): right click
   or "…": playlist, like, queue, radio, sleep timer, links, edit (admin;
   own songs also their release's author).
