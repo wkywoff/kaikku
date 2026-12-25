@@ -1,4 +1,4 @@
-import { discsOf, withSeparators } from './uploads.js';
+import { artistRef, discsOf, isLinked, rowFromCatalog, withSeparators } from './uploads.js';
 
 export function unchangedSince(start, now) {
   const before = JSON.parse(start);
@@ -26,6 +26,19 @@ export function renewRows(rows, saved, { justIn = () => false, sepKey } = {}) {
   const last = rows.findLastIndex((row) => row.sep);
   const openedDisc = last >= 0 && rows.slice(last + 1).every(isNew) ? [rows[last]] : [];
   return [...withSeparators(renewed, sepKey), ...openedDisc, ...news];
+}
+
+export async function rowsOfDeezerRelease(tracks, albumId, ownTrack) {
+  const rows = tracks.map((tr) => rowFromCatalog(tr, albumId));
+  await Promise.all(
+    rows
+      .filter((row) => !isLinked(row))
+      .map(async (row) => {
+        const { artists } = await ownTrack(row.id);
+        row.artists = artists ? artists.map(artistRef) : null;
+      }),
+  );
+  return rows;
 }
 
 const KEPT_TOGETHER = ['title', 'released_at', 'record_type'];

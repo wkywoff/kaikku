@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedFields, renewRows, saveTypedLyrics, typedText, unchangedSince } from '../src/lib/releaseForm.js';
+import { changedFields, renewRows, rowsOfDeezerRelease, saveTypedLyrics, typedText, unchangedSince } from '../src/lib/releaseForm.js';
 import { pendingRow } from '../src/lib/uploads.js';
 
 const saved = (id, disc = 1, more = {}) => ({ key: id, id, title: `Song ${id}`, durationMs: 1000, disc, open: false, busy: false, ...more });
@@ -53,6 +53,15 @@ test('a song that arrived meanwhile stays, as it was typed, whether the answer k
     assert.equal(arrived.title, 'Typed');
   }
   assert.equal(keys(renewRows(rows, [saved('502'), saved('501'), saved('k9')], { justIn })), '502 f0-raw.flac 501 b.flac', 'and where it was put, if nothing else moved');
+});
+
+test('a bonus song whose own artists fail to load is not taken for one without them', async () => {
+  const tracks = [{ id: '501', title: 'One', album_id: '77', artist_id: '5', artist: 'Band' }, { id: 'k9', title: 'Bonus', album_id: '77' }];
+  const [one, bonus] = await rowsOfDeezerRelease(tracks, '77', async (id) => ({ id, artists: [{ id: 6, name: 'Guest' }] }));
+  assert.deepEqual(one.artists.map((a) => a.id), ['5']);
+  assert.deepEqual(bonus.artists, [{ id: '6', name: 'Guest', picture_url: null }]);
+  assert.equal((await rowsOfDeezerRelease(tracks, '77', async () => ({ artists: null })))[1].artists, null);
+  await assert.rejects(rowsOfDeezerRelease(tracks, '77', () => Promise.reject(new Error('busy'))));
 });
 
 test('the title, date and type of a Deezer release are sent only when one of them changed', () => {

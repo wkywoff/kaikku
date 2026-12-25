@@ -12,7 +12,7 @@
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
   import { createNewArtists, finishRow, rowFromCatalog, isLinked, withLast, withoutTwin } from '../../uploads.js';
-  import { changedFields, renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
+  import { changedFields, renewRows, rowsOfDeezerRelease, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -135,17 +135,7 @@
 
   async function loadTracks() {
     const { tracks } = await api.albumForEditor(id);
-    const saved = tracks.map((tr) => rowFromCatalog(tr, id));
-    await Promise.all(
-      saved.filter(isBonus).map(async (r) => {
-        try {
-          const st = await api.getOwnTrack(r.id);
-          r.artists = st.artists ? st.artists.map(ref) : null;
-        } catch {
-        }
-      }),
-    );
-    return saved;
+    return rowsOfDeezerRelease(tracks, id, api.getOwnTrack);
   }
 
   function dropImage(image = newImage) {
