@@ -156,6 +156,23 @@ test('an artist added while another one is being created is created too', async 
   assert.deepEqual(created(release).map((a) => a.id), ['k-First', 'k-Second']);
 });
 
+test('a save tried again after a failure does not create the same artist twice', async () => {
+  const release = [newArtist('First'), newArtist('Second')];
+  const made = new Map();
+  const names = [];
+  let broken = true;
+  const create = async (name) => {
+    if (name === 'Second' && broken) throw new Error('Network error');
+    names.push(name);
+    return { id: `k-${name}`, name };
+  };
+  await assert.rejects(createNewArtists(() => [release], create, made));
+  broken = false;
+  const created = await createNewArtists(() => [release], create, made);
+  assert.deepEqual(names, ['First', 'Second']);
+  assert.deepEqual(created(release).map((a) => a.id), ['k-First', 'k-Second']);
+});
+
 test('the upload queue takes YouTube videos one at a time, like files', async () => {
   const ran = [];
   let done;

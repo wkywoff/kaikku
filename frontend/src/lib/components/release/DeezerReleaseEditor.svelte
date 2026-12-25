@@ -50,6 +50,7 @@
   let editingTrack = null;
   let uploading = false;
   let badTitles = false;
+  const madeArtists = new Map();
 
   const ref = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
   const ids = (list) => list.map((a) => a.id);
@@ -176,7 +177,7 @@
     }
     saving = true;
     try {
-      const created = await createNewArtists(() => [artists, ...songs.map((r) => r.artists)], api.createArtist);
+      const created = await createNewArtists(() => [artists, ...songs.map((r) => r.artists)], api.createArtist, madeArtists);
       artists = created(artists);
       for (const r of songs) r.artists = created(r.artists);
       rows = rows;

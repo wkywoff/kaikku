@@ -41,6 +41,7 @@
   let owner = '';
   let artistQuery = '';
   const touched = { title: false, releaseDate: false };
+  const madeArtists = new Map();
   let rows = [];
   let sepSeq = 0;
   const sepKey = () => `disc-${++sepSeq}`;
@@ -221,7 +222,7 @@
     saving = true;
     try {
       await saveTypedLyrics(rows, api.saveTrackLyrics);
-      const created = await createNewArtists(() => [artists, ...rows.map((r) => r.artists)], api.createArtist);
+      const created = await createNewArtists(() => [artists, ...rows.map((r) => r.artists)], api.createArtist, madeArtists);
       artists = created(artists);
       for (const r of rows) r.artists = created(r.artists);
       rows = rows;

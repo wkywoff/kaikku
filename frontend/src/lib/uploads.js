@@ -217,8 +217,7 @@ const NEW_ARTIST = 'new:';
 export const newArtist = (name) => ({ id: NEW_ARTIST + name, name, picture_url: null });
 export const isNewArtist = (a) => a.id.startsWith(NEW_ARTIST);
 
-export async function createNewArtists(lists, create) {
-  const made = new Map();
+export async function createNewArtists(lists, create, made = new Map()) {
   const next = () => lists().flatMap((list) => list || []).find((a) => isNewArtist(a) && !made.has(a.id));
   for (let a = next(); a; a = next()) {
     const got = await create(a.name);

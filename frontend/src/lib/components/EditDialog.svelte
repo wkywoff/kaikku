@@ -39,6 +39,7 @@
   let discNo = '';
   let explicit = false;
   let artists = [];
+  const madeArtists = new Map();
   let initial = { name: '', trackNo: null, discNo: null, explicit: false, artists: '' };
   let toolBusy = '';
   let newImage = null;
@@ -274,7 +275,7 @@
     busy = true;
     try {
       if (editCredits) {
-        const created = await createNewArtists(() => [artists], api.createArtist);
+        const created = await createNewArtists(() => [artists], api.createArtist, madeArtists);
         artists = created(artists);
       }
       if (kind === 'artist') {
