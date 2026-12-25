@@ -10,7 +10,7 @@
   import { paths, link, navigate } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playLiked } from '../library.js';
-  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, createPlaylist } from '../stores/collection.js';
+  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, playlistsLoaded, createPlaylist } from '../stores/collection.js';
   import { recordTypeLabel, tracksCount } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -62,8 +62,8 @@
     .then((d) => (times = cachedTimes = d))
     .catch(() => {});
 
-  $: shownAlbums = albums.filter((a) => $savedAlbumIds.has(a.id));
-  $: shownArtists = artists.filter((a) => $followedIds.has(a.id));
+  $: shownAlbums = $collectionLoaded ? albums.filter((a) => $savedAlbumIds.has(a.id)) : albums;
+  $: shownArtists = $collectionLoaded ? artists.filter((a) => $followedIds.has(a.id)) : artists;
   $: mine = $playlists.mine;
   $: likedCount = $likedIds.size;
   $: items = sortLibrary(
@@ -81,7 +81,7 @@
     { key: 'added', label: $t('sort.recentlyAdded') },
     { key: 'alpha', label: $t('sort.alpha') },
   ];
-  $: empty = !loading && $collectionLoaded && !likedCount && !mine.length && !shownAlbums.length && !shownArtists.length;
+  $: empty = !loading && $collectionLoaded && $playlistsLoaded && !likedCount && !mine.length && !shownAlbums.length && !shownArtists.length;
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
   $: isPlaying = (kind, id = '') => isContext(playingCtx, kind, id);
@@ -143,8 +143,8 @@
         <MediaCard
           href={paths.liked()}
           title={$t('liked.title')}
-          subtitle={`${$t('playlist.kind')} • ${tracksCount(likedCount, $lang)}`}
-          onPlay={likedCount ? () => run(playLiked) : null}
+          subtitle={[$t('playlist.kind'), $collectionLoaded && tracksCount(likedCount, $lang)].filter(Boolean).join(' • ')}
+          onPlay={likedCount || !$collectionLoaded ? () => run(playLiked) : null}
           playing={isPlaying('liked')}
         >
           <Artwork slot="art" kind="liked" />

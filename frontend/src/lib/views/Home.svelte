@@ -9,7 +9,7 @@
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playLiked, playMix } from '../library.js';
   import { mixTitle, mixSubtitle, mixHue } from '../mixes.js';
-  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded } from '../stores/collection.js';
+  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded } from '../stores/collection.js';
   import { albumArtists, recordTypeLabel, wrappedSeasonYear } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -42,7 +42,7 @@
   loadPart(api.suggestions, (d) => (suggestions = cached.suggestions = d), () => (suggestions = suggestions ?? { artists: [], based_on: [] }));
 
   $: ready = [
-    recent !== null && $collectionLoaded,
+    recent !== null && $collectionTried,
     mixes !== null,
     releases !== null || ($collectionLoaded && !$followedIds.size),
     suggestions !== null,
@@ -51,7 +51,7 @@
 
   $: others = $playlists.others;
   $: empty =
-    $collectionLoaded && !recent?.length && !$likedIds.size && !$playlists.mine.length && !$savedAlbumIds.size && !$followedIds.size;
+    $collectionLoaded && $playlistsLoaded && !recent?.length && !$likedIds.size && !$playlists.mine.length && !$savedAlbumIds.size && !$followedIds.size;
   const wrappedYear = wrappedSeasonYear();
 
   const tint = pageTint();

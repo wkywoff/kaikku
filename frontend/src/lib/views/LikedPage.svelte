@@ -6,7 +6,7 @@
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { playRows, playingContext, isContext } from '../library.js';
-  import { likedIds } from '../stores/collection.js';
+  import { likedIds, collectionLoaded } from '../stores/collection.js';
   import { me } from '../stores/me.js';
   import { rowFromCollectionTrack, filterRows } from '../rows.js';
   import FilterBox from '../components/FilterBox.svelte';
@@ -43,7 +43,7 @@
   }
   load();
 
-  $: rows = all.filter((r) => $likedIds.has(r.deezerId));
+  $: rows = $collectionLoaded ? all.filter((r) => $likedIds.has(r.deezerId)) : all;
   let filter = '';
   $: sort = $sortPrefs.liked;
   $: shown = sort.key === 'added' && sort.desc ? filterRows(rows, filter) : sortRows(filterRows(rows, filter), sort.key, sort.desc, $lang);

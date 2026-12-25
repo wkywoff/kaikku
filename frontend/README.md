@@ -57,6 +57,7 @@ How it fits together:
   them (`library.js` → `playRows`).
 - **Library** (`src/lib/stores/collection.js`): likes, saved albums,
   followed artists, playlists; changes apply at once and roll back on error.
+  A load that fails is repeated until it works (`src/lib/loader.js`).
 - **Track menu** (`src/lib/trackMenu.js`, `ContextMenu.svelte`): right click
   or "…": playlist, like, queue, radio, sleep timer, links, edit (admin;
   own songs also their release's author).

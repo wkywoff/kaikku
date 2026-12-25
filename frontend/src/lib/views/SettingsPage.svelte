@@ -8,7 +8,7 @@
   import { api } from '../api.js';
   import { markLastfmLink, takeLastfmLink } from '../lastfmLink.js';
   import { toast } from '../stores/toast.js';
-  import { me as meStore } from '../stores/me.js';
+  import { me } from '../stores/me.js';
   import { directAudio } from '../stores/player.js';
   import { navigate, paths } from '../stores/nav.js';
   import PageHead from '../components/PageHead.svelte';
@@ -16,8 +16,6 @@
   import Segmented from '../components/Segmented.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Copy from '@lucide/svelte/icons/copy';
-
-  export let me = null;
 
   pageTint().none();
 
@@ -64,7 +62,7 @@
 
   function applyLastfm(st) {
     lastfm = { ...st, auth_url: st.auth_url || lastfm?.auth_url };
-    meStore.update((m) => m && { ...m, lastfm_scrobble: !!st.username && !!st.scrobble });
+    me.update((m) => m && { ...m, lastfm_scrobble: !!st.username && !!st.scrobble });
   }
 
   async function lastfmAction(fn, done) {
@@ -316,7 +314,7 @@
     <h2>{$t('settings.account')}</h2>
     <div class="row">
       <div class="label">
-        <span>{$t('settings.loggedInAs', { name: me?.username || '' })}</span>
+        <span>{$t('settings.loggedInAs', { name: $me?.username || '' })}</span>
         <small>{$t('settings.device')}</small>
       </div>
       <button class="pill outline" on:click={signOut}><LogOut size={16} /> {$t('account.logout')}</button>

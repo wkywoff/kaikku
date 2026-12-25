@@ -2,7 +2,6 @@
   import { onDestroy, onMount } from 'svelte';
   import { auth } from './lib/stores/auth.js';
   import { clearAccountData } from './lib/signout.js';
-  import { api } from './lib/api.js';
   import { navStore, scrollMemory, fromHistory, reopensOnForward } from './lib/stores/nav.js';
   import { player, nowPlaying, isPlaying } from './lib/stores/player.js';
   import { pagePalette } from './lib/stores/theme.js';
@@ -11,7 +10,7 @@
   import { sized } from './lib/imageproxy.js';
   import Login from './lib/views/Login.svelte';
   import Home from './lib/views/Home.svelte';
-  import { loadCollection } from './lib/stores/collection.js';
+  import { loadAccount } from './lib/stores/account.js';
   import { closeMenu } from './lib/stores/contextMenu.js';
   import ContextMenu from './lib/components/ContextMenu.svelte';
   import AccountDialogs from './lib/components/AccountDialogs.svelte';
@@ -19,7 +18,7 @@
   import Toast from './lib/components/Toast.svelte';
   import StatusBanner from './lib/components/StatusBanner.svelte';
   import { lang, settings } from './lib/stores/settings.js';
-  import { me as meStore, pageEpoch } from './lib/stores/me.js';
+  import { me, pageEpoch } from './lib/stores/me.js';
   import { routeTitle, APP_NAME } from './lib/stores/title.js';
   import { t } from './lib/i18n.js';
   import TopBar from './lib/components/TopBar.svelte';
@@ -45,24 +44,8 @@
 
   $: authed = !!$auth;
 
-  let me = null;
-  $: if (authed) {
-    loadMe();
-    loadCollection();
-  }
-  else {
-    me = null;
-    meStore.set(null);
-  }
-
-  async function loadMe() {
-    try {
-      me = await api.me();
-    } catch {
-      me = null;
-    }
-    meStore.set(me);
-  }
+  $: if (authed) loadAccount();
+  else me.set(null);
 
   let playerPalette = DEFAULT_PALETTE;
   $: cover = $nowPlaying?.coverUrl || null;
@@ -219,8 +202,6 @@
           {#key $pageEpoch}
           {#if view === 'home'}
             <Home />
-          {:else if loaded[view] && view === 'settings'}
-            <svelte:component this={loaded.settings} {me} />
           {:else if loaded[view] && BY_ID.includes(view)}
             {#key $navStore.id}<svelte:component this={loaded[view]} />{/key}
           {:else if loaded[view]}

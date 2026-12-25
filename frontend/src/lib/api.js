@@ -88,7 +88,7 @@ export const api = {
   health: () => request('/health'),
   registerInfo: () => request('/register'),
   register: (username, password, invite) => request('/register', { method: 'POST', body: { username, password, invite } }),
-  me: () => request('/me'),
+  me: ({ signal } = {}) => request('/me', { signal }),
   createInvite: () => request('/invites', { method: 'POST' }),
   login: (username, password) => request('/login', { method: 'POST', body: { username, password } }),
   changePassword: (oldPassword, newPassword) =>
@@ -101,7 +101,7 @@ export const api = {
 
   search: (q, { signal } = {}) => request(`/search?q=${enc(q)}`, { signal }),
 
-  collection: () => request('/me/collection'),
+  collection: ({ signal } = {}) => request('/me/collection', { signal }),
   likedTracks: () => request('/me/liked'),
   like: (deezerTrackId) => request(`/me/liked/${enc(deezerTrackId)}`, { method: 'PUT' }),
   unlike: (deezerTrackId) => request(`/me/liked/${enc(deezerTrackId)}`, { method: 'DELETE' }),
@@ -139,7 +139,7 @@ export const api = {
     return request(`/me/wrapped/albums?tz=${enc(tz)}&year=${enc(year)}`);
   },
   suggestions: () => request('/me/suggestions'),
-  playlists: () => request('/playlists'),
+  playlists: ({ signal } = {}) => request('/playlists', { signal }),
   createPlaylist: (fields) => request('/playlists', { method: 'POST', body: fields }),
   getPlaylist: (id) => request(`/playlists/${enc(id)}`),
   updatePlaylist: (id, fields) => request(`/playlists/${enc(id)}`, { method: 'PUT', body: fields }),
