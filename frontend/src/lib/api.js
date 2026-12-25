@@ -152,8 +152,11 @@ export const api = {
   getPlaylist: (id) => request(`/playlists/${enc(id)}`),
   updatePlaylist: (id, fields) => request(`/playlists/${enc(id)}`, { method: 'PUT', body: fields }),
   deletePlaylist: (id) => request(`/playlists/${enc(id)}`, { method: 'DELETE' }),
-  addToPlaylist: (id, deezerIds, { download } = {}) =>
-    request(`/playlists/${enc(id)}/tracks`, { method: 'POST', body: { deezer_ids: deezerIds, ...(download === false ? { download } : {}) } }),
+  addToPlaylist: (id, deezerIds, { download, skipExisting } = {}) =>
+    request(`/playlists/${enc(id)}/tracks`, {
+      method: 'POST',
+      body: { deezer_ids: deezerIds, ...(download === false && { download }), ...(skipExisting && { skip_existing: true }) },
+    }),
   importSpotify: (link) => request(`/import/spotify?link=${enc(link)}`),
   importMatch: (tracks) => request('/import/match', { method: 'POST', body: { tracks } }),
   importAlbums: (tracks) => request('/import/albums', { method: 'POST', body: { tracks } }),

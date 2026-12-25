@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,6 +175,42 @@ func playlistOrder(t *testing.T, router http.Handler, token, id string) ([]strin
 		items = append(items, tr.ItemID)
 	}
 	return ids, items
+}
+
+func TestSongsSentTwiceAreAddedOnce(t *testing.T) {
+	_, router, token := newTestRouter(t)
+	var pl struct{ ID string }
+	json.Unmarshal(call(t, router, "POST", "/api/playlists", token, `{"title":"Imported"}`, http.StatusCreated), &pl)
+	add := func(body string) (added int) {
+		t.Helper()
+		var got struct{ Added int }
+		json.Unmarshal(call(t, router, "POST", "/api/playlists/"+pl.ID+"/tracks", token, body, http.StatusOK), &got)
+		return got.Added
+	}
+	const part = `{"deezer_ids":["12345","888"],"skip_existing":true}`
+	results := make(chan int, 2)
+	for range 2 {
+		go func() {
+			var got struct{ Added int }
+			json.Unmarshal(postJSON(router, "/api/playlists/"+pl.ID+"/tracks", part, token).Body.Bytes(), &got)
+			results <- got.Added
+		}()
+	}
+	if a, b := <-results, <-results; a+b != 2 {
+		t.Errorf("two requests at once added %d and %d, want 2 songs in all", a, b)
+	}
+	if again := add(part); again != 0 {
+		t.Errorf("sent again: added %d", again)
+	}
+	if more := add(`{"deezer_ids":["888","501"],"skip_existing":true}`); more != 1 {
+		t.Errorf("one new song of two: added %d", more)
+	}
+	if songs, _ := playlistOrder(t, router, token, pl.ID); !slices.Equal(songs, []string{"12345", "888", "501"}) {
+		t.Errorf("songs = %v", songs)
+	}
+	if added := add(`{"deezer_ids":["888"]}`); added != 1 {
+		t.Errorf("a song added by hand may repeat: added %d", added)
+	}
 }
 
 func TestPlaylistReorder(t *testing.T) {

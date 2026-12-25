@@ -124,7 +124,7 @@
         title: title.trim() || $t('import.defaultTitle'),
         description: source.spotify ? $t('import.fromSpotify') : '',
       });
-      adder ||= createSongAdder(created.id, ids, { download: false });
+      adder ||= createSongAdder(created.id, ids, { download: false, skipExisting: true });
       step = 'adding';
       done = ids.length - adder.left;
       await adder.run((n) => (done = n));

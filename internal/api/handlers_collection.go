@@ -615,8 +615,9 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
 	id := r.PathValue("id")
 	var req struct {
-		DeezerIDs []string `json:"deezer_ids"`
-		Download  *bool    `json:"download"`
+		DeezerIDs    []string `json:"deezer_ids"`
+		Download     *bool    `json:"download"`
+		SkipExisting bool     `json:"skip_existing"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.DeezerIDs) == 0 || len(req.DeezerIDs) > maxPlaylistAdd {
 		writeError(w, http.StatusBadRequest, "deezer_ids: 1–200 song IDs are required")
@@ -642,18 +643,14 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var last float64
 	if err := tx.QueryRow(`SELECT 1 FROM playlists WHERE id = $1 FOR UPDATE`, id).Scan(new(int)); err != nil {
 		serverError(w, r, "could not add the songs", err)
 		return
 	}
-	tx.QueryRow(`SELECT COALESCE(max(position), 0) FROM playlist_items WHERE playlist_id = $1`, id).Scan(&last)
-	for i, dz := range req.DeezerIDs {
-		if _, err := tx.Exec(`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by) VALUES ($1, $2, $3, $4, $5)`,
-			id, last+float64(i+1), dz, metas[i], userID); err != nil {
-			serverError(w, r, "could not add the songs", err)
-			return
-		}
+	added, err := appendSongs(tx, id, userID, req.DeezerIDs, metas, req.SkipExisting)
+	if err != nil {
+		serverError(w, r, "could not add the songs", err)
+		return
 	}
 	tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, id)
 	if err := tx.Commit(); err != nil {
@@ -663,7 +660,7 @@ func (s *Server) handleAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 	if req.Download == nil || *req.Download {
 		s.downloadTracks(userID, req.DeezerIDs...)
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"added": len(req.DeezerIDs)})
+	writeJSON(w, http.StatusOK, map[string]int64{"added": added})
 }
 
 func (s *Server) songSnapshots(v viewer, ids []string) ([]string, error) {
@@ -842,7 +839,7 @@ func (s *Server) changePlaylistSongs(v viewer, playlistID string, removed []int6
 	if _, err := tx.Exec(`DELETE FROM playlist_items WHERE playlist_id = $1 AND id = ANY($2)`, playlistID, pq.Array(removed)); err != nil {
 		return err
 	}
-	if err := appendSongs(tx, playlistID, v.userID, songs, snapshots); err != nil {
+	if _, err := appendSongs(tx, playlistID, v.userID, songs, snapshots, false); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, playlistID); err != nil {
@@ -855,14 +852,18 @@ func (s *Server) changePlaylistSongs(v viewer, playlistID string, removed []int6
 	return nil
 }
 
-func appendSongs(tx *sql.Tx, playlistID, userID string, songs, snapshots []string) error {
-	_, err := tx.Exec(
+func appendSongs(tx *sql.Tx, playlistID, userID string, songs, snapshots []string, skipExisting bool) (added int64, err error) {
+	res, err := tx.Exec(
 		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by)
 		 SELECT $1::uuid, last.position + n.position, n.song, n.meta::jsonb, $2::uuid
 		   FROM (SELECT coalesce(max(position), 0) AS position FROM playlist_items WHERE playlist_id = $1::uuid) last,
-		        unnest($3::text[], $4::text[]) WITH ORDINALITY AS n(song, meta, position)`,
-		playlistID, userID, pq.Array(songs), pq.Array(snapshots))
-	return err
+		        unnest($3::text[], $4::text[]) WITH ORDINALITY AS n(song, meta, position)
+		  WHERE NOT ($5 AND EXISTS (SELECT 1 FROM playlist_items i WHERE i.playlist_id = $1::uuid AND i.deezer_id = n.song))`,
+		playlistID, userID, pq.Array(songs), pq.Array(snapshots), skipExisting)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *Server) createPlaylistOf(v viewer, title string, songs []string) (id string, err error) {
@@ -878,7 +879,7 @@ func (s *Server) createPlaylistOf(v viewer, title string, songs []string) (id st
 	if err := tx.QueryRow(`INSERT INTO playlists (user_id, title) VALUES ($1, $2) RETURNING id`, v.userID, title).Scan(&id); err != nil {
 		return "", err
 	}
-	if err := appendSongs(tx, id, v.userID, songs, snapshots); err != nil {
+	if _, err := appendSongs(tx, id, v.userID, songs, snapshots, false); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {
