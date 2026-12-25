@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { createNewArtists, finishRow, rowFromCatalog, isLinked, withoutTwin } from '../../uploads.js';
+  import { createNewArtists, finishRow, rowFromCatalog, isLinked, withLast, withoutTwin } from '../../uploads.js';
   import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
@@ -286,7 +286,7 @@
     rows = withoutTwin(rows, row);
     patchSaved((was) => ({
       tracklist: [...(was.tracklist || []).filter((tid) => tid !== row.id), row.id],
-      bonus: [...was.bonus.filter((b) => b.id !== row.id), bonusBody(fresh)],
+      bonus: withLast(was.bonus, bonusBody(fresh)),
     }));
     clearPageCaches();
   }

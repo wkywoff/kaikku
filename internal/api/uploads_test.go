@@ -22,6 +22,38 @@ import (
 	"kaikku/internal/lyrics"
 )
 
+func sameSet(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+func whileAlbumIsLocked(t *testing.T, db *sql.DB, albumDeezerID string, waiting func(), change func(tx *sql.Tx)) {
+	t.Helper()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`SELECT 1 FROM albums WHERE deezer_id = $1 FOR UPDATE`, albumDeezerID).Scan(new(int)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		waiting()
+	}()
+	for start, blocked := time.Now(), false; !blocked; time.Sleep(5 * time.Millisecond) {
+		db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&blocked)
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("nothing waits for the album")
+		}
+	}
+	change(tx)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+}
+
 func testJPEG(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -183,11 +215,85 @@ func TestUploads_SaveAndPublish(t *testing.T) {
 		t.Errorf("uploads = %+v", mine.Releases)
 	}
 
-	call(t, router, "PUT", "/api/uploads/releases/"+id, admin, `{"title":"X","tracks":[{"id":"`+tracks[0]+`","title":"A"}]}`, http.StatusConflict)
 	call(t, router, "PUT", "/api/uploads/releases/"+id, admin, `{"title":"X","artists":["k999999"],"tracks":[]}`, http.StatusBadRequest)
 
 	call(t, router, "PUT", "/api/uploads/releases/"+id, admin, strings.Replace(body, `"published":true`, `"published":false`, 1), http.StatusOK)
 	call(t, router, "GET", "/api/discover/albums/"+id, listener, "", http.StatusNotFound)
+}
+
+func TestUploads_SongThatArrivedDuringASaveStaysLast(t *testing.T) {
+	db, router, admin, srv := newTestServer(t)
+	id, tracks := newDraft(t, db, router, admin, 2)
+	path := "/api/uploads/releases/" + id
+	var lib string
+	if err := db.QueryRow(`SELECT id FROM albums WHERE deezer_id = $1`, id).Scan(&lib); err != nil {
+		t.Fatal(err)
+	}
+	arrive := func(title string) string {
+		t.Helper()
+		added, _, err := srv.insertOwnTrack(releaseRow{id: id, libraryID: lib}, title, receivedAudio{key: "uploads/" + title + ".m4a", durationMs: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO track_overrides (deezer_id, explicit) VALUES ($1, true)`, added); err != nil {
+			t.Fatal(err)
+		}
+		return added
+	}
+	type row struct {
+		ID, Title string
+		Explicit  bool
+		Disc      int
+	}
+	save := func(want int, songs string) []row {
+		t.Helper()
+		var st struct{ Tracks []row }
+		json.Unmarshal(call(t, router, "PUT", path, admin, `{"title":"Mix","tracks":[`+songs+`]}`, want), &st)
+		return st.Tracks
+	}
+	song := func(id, title string, disc int) string {
+		return fmt.Sprintf(`{"id":%q,"title":%q,"disc":%d}`, id, title, disc)
+	}
+	a, b := tracks[0], tracks[1]
+
+	first := arrive("First")
+	second := arrive("Second")
+	want := []row{{b, "B", false, 1}, {a, "A", false, 2}, {first, "First", true, 2}, {second, "Second", true, 2}}
+	if got := save(http.StatusOK, song(b, "B", 1)+","+song(a, "A", 2)); !slices.Equal(got, want) {
+		t.Errorf("own songs only: %+v, want %+v", got, want)
+	}
+	var page struct{ Tracks []tracklistTrack }
+	getJSON(t, router, "/api/discover/albums/"+id, admin, false, &page)
+	if got, want := trackIDs(page.Tracks), b+" "+a+" "+first+" "+second+" "; got != want {
+		t.Errorf("the page has %s, want %s", got, want)
+	}
+
+	third := arrive("Third")
+	want = []row{{"12345", "Test Song", false, 1}, {second, "Second", false, 1}, {first, "First", false, 1}, {a, "A", false, 1}, {b, "B", false, 1}, {third, "Third", true, 1}}
+	if got := save(http.StatusOK, `{"id":"12345","disc":1},`+song(second, "Second", 1)+","+song(first, "First", 1)+","+song(a, "A", 1)+","+song(b, "B", 1)); !slices.Equal(got, want) {
+		t.Errorf("with a linked song: %+v, want %+v", got, want)
+	}
+	if got := mustIDs(db, `SELECT unnest(tracklist) FROM albums WHERE deezer_id = $1`, id); !slices.Equal(got, []string{"12345", second, first, a, b, third}) {
+		t.Errorf("saved tracklist = %v", got)
+	}
+
+	call(t, router, "DELETE", "/api/uploads/tracks/"+third, admin, "", http.StatusNoContent)
+	save(http.StatusBadRequest, song(a, "A", 1)+","+song(third, "Third", 1))
+	fourth := arrive("Fourth")
+	var late *httptest.ResponseRecorder
+	whileAlbumIsLocked(t, db, id, func() {
+		late = adminRequest(router, "PUT", path, admin, []byte(`{"title":"Mix","tracks":[`+song(fourth, "Fourth", 1)+`]}`), "application/json")
+	}, func(tx *sql.Tx) {
+		if _, err := tx.Exec(`DELETE FROM tracks WHERE deezer_id = $1`, fourth); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if late.Code != http.StatusConflict {
+		t.Errorf("a song deleted while the save was waiting: %d %s", late.Code, late.Body.String())
+	}
+	if got := save(http.StatusOK, ""); len(got) != 4 {
+		t.Errorf("an empty list from a page that knew no songs: %+v", got)
+	}
 }
 
 func TestUploads_Version(t *testing.T) {

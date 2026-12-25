@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog } from '../../uploads.js';
+  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog, withLast, withoutTwin } from '../../uploads.js';
   import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
@@ -130,7 +130,8 @@
   function uploaded(row, { track, tags, cover_url }) {
     const fresh = rowFrom(track);
     finishRow(row, fresh);
-    server.tracks = [...server.tracks, trackBody(fresh, fresh.disc)];
+    rows = withoutTwin(rows, row);
+    server.tracks = withLast(server.tracks, trackBody(fresh, fresh.disc));
     server = server;
     const pre = prefillFromTags({ title, artists }, tags, touched);
     if (pre.title) title = pre.title;

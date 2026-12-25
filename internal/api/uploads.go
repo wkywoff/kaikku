@@ -345,7 +345,8 @@ func (s *Server) handleSaveRelease(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "save failed", err)
 		return
 	}
-	if have, err = idsIn(tx, `SELECT deezer_id FROM tracks WHERE album_id = $1`, rel.libraryID); err != nil {
+	if have, err = idsIn(tx, `SELECT deezer_id FROM tracks WHERE album_id = $1
+		ORDER BY disc_no NULLS FIRST, track_no NULLS LAST, created_at`, rel.libraryID); err != nil {
 		serverError(w, r, "save failed", err)
 		return
 	}
@@ -357,16 +358,24 @@ func (s *Server) handleSaveRelease(w http.ResponseWriter, r *http.Request) {
 			mine = append(mine, t.ID)
 		}
 	}
-	if !sameSet(have, mine) {
+	added := slices.DeleteFunc(slices.Clone(have), func(id string) bool { return slices.Contains(mine, id) })
+	if len(mine)+len(added) != len(have) {
 		writeError(w, http.StatusConflict, "the release's tracks changed meanwhile, reload the page")
 		return
+	}
+	lastDisc := 1
+	if n := len(req.Tracks); n > 0 {
+		lastDisc = req.Tracks[n-1].Disc
 	}
 	var tracklist []string
 	var discs []int64
 	if len(other) > 0 {
-		tracklist = sent
+		tracklist = append(sent, added...)
 		for _, t := range req.Tracks {
 			discs = append(discs, int64(t.Disc))
+		}
+		for range added {
+			discs = append(discs, int64(lastDisc))
 		}
 	}
 	var discsArg any
@@ -390,6 +399,12 @@ func (s *Server) handleSaveRelease(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := saveOwnTrack(tx, t.ID, req.Tracks[i].Title, t.Explicit, trackArtists[i]); err != nil {
+			serverError(w, r, "save failed", err)
+			return
+		}
+	}
+	for i, id := range added {
+		if _, err := tx.Exec(`UPDATE tracks SET track_no = $2, disc_no = $3 WHERE deezer_id = $1`, id, onDisc[lastDisc]+i+1, lastDisc); err != nil {
 			serverError(w, r, "save failed", err)
 			return
 		}
@@ -510,16 +525,6 @@ func nullArray(ids []string) any {
 		return nil
 	}
 	return pq.Array(ids)
-}
-
-func sameSet(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
 }
 
 type querier interface {
