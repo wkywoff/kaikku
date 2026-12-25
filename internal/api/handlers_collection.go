@@ -164,6 +164,7 @@ func (s *Server) handleLike(w http.ResponseWriter, r *http.Request) {
 	s.downloadTracks(userID, id)
 	s.lastfmLove(userID, track, true)
 	s.forgetMixes(userID)
+	s.forgetLibrary(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -184,6 +185,7 @@ func (s *Server) handleUnlike(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.forgetMixes(userID)
+	s.forgetLibrary(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -198,10 +200,13 @@ type collectionTrack struct {
 	AddedBy *playlistOwner `json:"added_by,omitempty"`
 }
 
-func (s *Server) handleLikedTracks(w http.ResponseWriter, r *http.Request) {
-	userID := currentUser(r)
-	tracks, err := s.collectionTracks(
+func (s *Server) likedTracks(userID string) ([]collectionTrack, error) {
+	return s.collectionTracks(
 		`SELECT 0, l.meta, l.added_at FROM liked_tracks l WHERE l.user_id = $1 AND `+likedOncePerSong+` ORDER BY l.added_at DESC`, userID)
+}
+
+func (s *Server) handleLikedTracks(w http.ResponseWriter, r *http.Request) {
+	tracks, err := s.likedTracks(currentUser(r))
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return
@@ -271,6 +276,7 @@ func (s *Server) handleSaveAlbum(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "could not save the album", err)
 		return
 	}
+	s.forgetLibrary(userID)
 	if !isLocalID(id) {
 		s.downloadAlbum(userID, album)
 	}
@@ -283,11 +289,16 @@ func (s *Server) handleUnsaveAlbum(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "could not remove the album", err)
 		return
 	}
+	s.forgetLibrary(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) albumsSavedBy(userID string) ([]deezer.Album, error) {
+	return s.savedAlbums(`SELECT meta FROM saved_albums WHERE user_id = $1 ORDER BY added_at DESC`, userID)
+}
+
 func (s *Server) handleSavedAlbums(w http.ResponseWriter, r *http.Request) {
-	albums, err := s.savedAlbums(`SELECT meta FROM saved_albums WHERE user_id = $1 ORDER BY added_at DESC`, currentUser(r))
+	albums, err := s.albumsSavedBy(currentUser(r))
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return

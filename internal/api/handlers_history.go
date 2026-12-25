@@ -453,6 +453,7 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "could not follow the artist", err)
 		return
 	}
+	s.forgetLibrary(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -462,6 +463,7 @@ func (s *Server) handleUnfollow(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "could not unfollow the artist", err)
 		return
 	}
+	s.forgetLibrary(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -482,14 +484,20 @@ func (s *Server) followedArtists(userID string) ([]deezer.Artist, error) {
 	return artists, rows.Err()
 }
 
-func (s *Server) handleFollowedArtists(w http.ResponseWriter, r *http.Request) {
-	userID := currentUser(r)
+func (s *Server) followedNow(userID string) ([]deezer.Artist, error) {
 	artists, err := s.followedArtists(userID)
+	if err == nil {
+		s.overlayFor(artistPtrs(artists), nil, nil)
+	}
+	return artists, err
+}
+
+func (s *Server) handleFollowedArtists(w http.ResponseWriter, r *http.Request) {
+	artists, err := s.followedNow(currentUser(r))
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return
 	}
-	s.overlayFor(artistPtrs(artists), nil, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"artists": artists})
 }
 

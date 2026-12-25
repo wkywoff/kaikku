@@ -322,6 +322,84 @@ func TestSubsonicLibrary(t *testing.T) {
 	}
 }
 
+func TestSubsonicLibraryIsReadOnceForTheWholeSync(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	db.Exec(`TRUNCATE liked_tracks, saved_albums, followed_artists`)
+	c := newSubClient(t, router, token)
+	me := userIDOf(t, router, token)
+	like := func(id string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO liked_tracks (user_id, deezer_id, meta) VALUES ($1, $2::text, jsonb_build_object('id', $2::text, 'title', 'S', 'artist', 'A', 'artist_id', '1', 'album_id', '9'))`, me, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	library := func() string {
+		t.Helper()
+		found := c.get("search3", url.Values{"query": {""}})
+		return strings.Join(slices.Concat(ids(jsonList(t, found, "searchResult3", "song")), ids(jsonList(t, found, "searchResult3", "album")), ids(jsonList(t, found, "searchResult3", "artist"))), " ")
+	}
+	like("701")
+	like("702")
+	before := library()
+	like("703")
+	if got := library(); got != before {
+		t.Errorf("the next page read the whole library again: %s, then %s", before, got)
+	}
+
+	for _, change := range []struct {
+		what string
+		do   func()
+		has  string
+		not  string
+	}{
+		{"a like on the site", func() { call(t, router, "PUT", "/api/me/liked/12345", token, "", http.StatusNoContent) }, "t12345", ""},
+		{"a like taken back on the site", func() { call(t, router, "DELETE", "/api/me/liked/12345", token, "", http.StatusNoContent) }, "t703", "t12345"},
+		{"a star in an app", func() { c.get("star", url.Values{"id": {"t888"}}) }, "t888", ""},
+		{"a star taken off in an app", func() { c.get("unstar", url.Values{"id": {"t888"}}) }, "", "t888"},
+		{"a saved album", func() { call(t, router, "PUT", "/api/me/albums/10", token, "", http.StatusNoContent) }, "al10", ""},
+		{"an album saved in an app", func() { c.get("star", url.Values{"albumId": {"al11"}}) }, "al11", ""},
+		{"an album no longer saved", func() { call(t, router, "DELETE", "/api/me/albums/10", token, "", http.StatusNoContent) }, "", "al10"},
+		{"a followed artist", func() { call(t, router, "PUT", "/api/me/artists/30", token, "", http.StatusNoContent) }, "ar30", ""},
+		{"an artist no longer followed", func() { call(t, router, "DELETE", "/api/me/artists/30", token, "", http.StatusNoContent) }, "", "ar30"},
+		{"a hidden release", func() {
+			call(t, router, "PUT", "/api/albums/deezer/9/hidden", token, `{"hidden":true}`, http.StatusOK)
+		}, "al11", "t701"},
+	} {
+		library()
+		change.do()
+		got := strings.Fields(library())
+		if change.has != "" && !slices.Contains(got, change.has) || slices.Contains(got, change.not) {
+			t.Errorf("after %s: %v, want %q and not %q", change.what, got, change.has, change.not)
+		}
+	}
+}
+
+func TestSubsonicSharedLibraryStaysAsItIs(t *testing.T) {
+	_, router, token, srv := newTestServer(t)
+	c := newSubClient(t, router, token)
+	c.get("star", url.Values{"id": {"t12345", "t888", "t501"}, "albumId": {"al11", "al10"}, "artistId": {"ar31", "ar2"}})
+	me := &subCtx{s: srv, userID: userIDOf(t, router, token)}
+	shared := func() string {
+		t.Helper()
+		lib, err := me.library()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal([]any{lib.liked, lib.albums, lib.followed, lib.artists, lib.counts})
+		return string(body)
+	}
+	before := shared()
+	for method, params := range map[string]url.Values{
+		"getArtists": nil, "getIndexes": nil, "getStarred": nil, "getStarred2": nil, "getAlbumList2": {"type": {"random"}},
+		"search3": {"query": {""}, "songCount": {"1"}, "songOffset": {"1"}, "albumCount": {"1"}, "artistCount": {"1"}}, "search2": {"query": {""}},
+	} {
+		c.get(method, params)
+		if after := shared(); after != before {
+			t.Fatalf("%s changed the library that is kept:\n%s\n%s", method, before, after)
+		}
+	}
+}
+
 func TestSubsonicAlbumXML(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	c := newSubClient(t, router, token)

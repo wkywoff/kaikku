@@ -56,28 +56,33 @@ type subLibrary struct {
 	counts   map[string]int
 }
 
+const (
+	libraryTTL  = time.Minute
+	libraryKeys = "library:"
+)
+
+func (s *Server) forgetLibrary(userID string) { s.cache.forget(libraryKeys + userID) }
+
 func (c *subCtx) library() (subLibrary, error) {
-	var liked struct {
-		Tracks []collectionTrack `json:"tracks"`
-	}
-	var saved struct {
-		Albums []deezer.Album `json:"albums"`
-	}
-	var followed struct {
-		Artists []deezer.Artist `json:"artists"`
-	}
-	if err := c.call(c.s.handleLikedTracks, "GET", "/", nil, nil, &liked); err != nil {
+	return cached(&c.s.cache, libraryKeys+c.userID, libraryTTL, func() (subLibrary, error) { return c.s.loadLibrary(c.userID) })
+}
+
+func (s *Server) loadLibrary(userID string) (subLibrary, error) {
+	liked, err := s.likedTracks(userID)
+	if err != nil {
 		return subLibrary{}, err
 	}
-	if err := c.call(c.s.handleSavedAlbums, "GET", "/", nil, nil, &saved); err != nil {
+	albums, err := s.albumsSavedBy(userID)
+	if err != nil {
 		return subLibrary{}, err
 	}
-	if err := c.call(c.s.handleFollowedArtists, "GET", "/", nil, nil, &followed); err != nil {
+	followed, err := s.followedNow(userID)
+	if err != nil {
 		return subLibrary{}, err
 	}
-	lib := subLibrary{albums: saved.Albums, followed: followed.Artists, counts: map[string]int{}}
+	lib := subLibrary{albums: albums, followed: followed, counts: map[string]int{}}
 	lib.artists = slices.Clone(lib.followed)
-	for _, t := range liked.Tracks {
+	for _, t := range liked {
 		lib.liked = append(lib.liked, t.Track)
 	}
 

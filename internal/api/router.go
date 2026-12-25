@@ -305,6 +305,7 @@ func (s *Server) authed(next http.HandlerFunc) http.Handler {
 		next(w, r.WithContext(ctx))
 		if editsCatalog(r) {
 			s.cache.forget(mixesKeys)
+			s.cache.forget(libraryKeys)
 		}
 	})
 }
