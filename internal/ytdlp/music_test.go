@@ -229,6 +229,29 @@ func TestFindMatches_YouTubeMusicFirst(t *testing.T) {
 	}
 }
 
+func TestFindMatches_NotFoundNeedsAnAnswerFromYouTubeMusic(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status   int
+		body     string
+		notFound bool
+	}{
+		"broken":        {http.StatusBadRequest, `{"error":{"code":400}}`, false},
+		"found nothing": {http.StatusOK, `{"contents":{}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			musicServer(t, tc.status, tc.body)
+			calls := fakeYtDlp(t, searchLine("live", "Song (Live)", 200))
+			_, err := FindMatches(context.Background(), Want{Artist: "Artist", Title: "Song", DurationMs: 200000}, 15, 4000)
+			if err == nil || errors.Is(err, ErrNoMatch) != tc.notFound {
+				t.Errorf("error %v, want not found = %v", err, tc.notFound)
+			}
+			if len(*calls) != 3 {
+				t.Errorf("%d plain searches, want all three: %q", len(*calls), *calls)
+			}
+		})
+	}
+}
+
 func TestFindMatches_FallsBackToYouTubeSearch(t *testing.T) {
 	for name, srv := range map[string]struct {
 		status int

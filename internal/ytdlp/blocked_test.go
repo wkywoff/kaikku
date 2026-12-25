@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +53,74 @@ func TestFindMatches_BlockedSearchStopsTheCascade(t *testing.T) {
 	}
 	if len(*calls) != 1 {
 		t.Errorf("searches: %q, want only the first one", *calls)
+	}
+}
+
+func fakeSearches(t *testing.T, results ...string) *[]string {
+	t.Helper()
+	var calls []string
+	var fakes []func(context.Context, string, ...string) *exec.Cmd
+	for _, r := range results {
+		fakeYtDlp(t, r)
+		fakes = append(fakes, execCommand)
+	}
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		calls = append(calls, strings.Join(args, " "))
+		return fakes[min(len(calls), len(fakes))-1](ctx, name, args...)
+	}
+	return &calls
+}
+
+func TestFindMatches_NotFoundOnlyWhenEverySearchAnswered(t *testing.T) {
+	want := Want{Artist: "Artist", Title: "Song", Album: "Album", DurationMs: 200000}
+	other, right := searchLine("live", "Song (Live)", 200), searchLine("okA", "Song", 200)
+	for name, tc := range map[string]struct {
+		searches []string
+		runs     int
+		is       error
+		says     string
+	}{
+		"nothing fits":               {[]string{other}, 4, ErrNoMatch, "Artist Song\": only other versions"},
+		"refused after the first":    {[]string{other, "BLOCKED"}, 2, ErrBlocked, "not a bot"},
+		"refused after a failure":    {[]string{"FAILED", "BLOCKED"}, 2, ErrBlocked, "not a bot"},
+		"one search failed":          {[]string{other, "FAILED", other}, 4, nil, "Connection refused"},
+		"found in spite of failures": {[]string{"FAILED", other, right}, 3, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := fakeSearches(t, tc.searches...)
+			_, err := FindMatches(context.Background(), want, 15, 4000)
+			if tc.says == "" && err != nil || tc.says != "" && (err == nil || !strings.Contains(err.Error(), tc.says)) {
+				t.Errorf("error %v, want %q in it", err, tc.says)
+			}
+			for _, kind := range []error{ErrNoMatch, ErrBlocked} {
+				if errors.Is(err, kind) != (tc.is == kind) {
+					t.Errorf("error %v: is %q = %v", err, kind, errors.Is(err, kind))
+				}
+			}
+			if len(*calls) != tc.runs {
+				t.Errorf("%d searches, want %d: %q", len(*calls), tc.runs, *calls)
+			}
+		})
+	}
+}
+
+func TestFindMatches_OutOfTimeIsNotNotFound(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := fakeYtDlp(t, searchLine("live", "Song (Live)", 200))
+	fake := execCommand
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if len(*calls) == 1 {
+			cancel()
+		}
+		return fake(ctx, name, args...)
+	}
+	_, err := FindMatches(ctx, Want{Artist: "Artist", Title: "Song", DurationMs: 200000}, 15, 4000)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNoMatch) {
+		t.Errorf("error %v, want the canceled context", err)
+	}
+	if len(*calls) != 2 {
+		t.Errorf("searches after the time ran out: %q", *calls)
 	}
 }
 

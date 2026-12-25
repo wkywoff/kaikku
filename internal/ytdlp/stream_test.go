@@ -66,6 +66,10 @@ func TestHelperProcess(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "ERROR: [youtube:search] Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.")
 			os.Exit(1)
 		}
+		if results == "FAILED" {
+			fmt.Fprintln(os.Stderr, "ERROR: Unable to download API page: Connection refused")
+			os.Exit(1)
+		}
 		fmt.Print(results)
 		os.Exit(0)
 	}

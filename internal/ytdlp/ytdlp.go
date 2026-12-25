@@ -145,13 +145,16 @@ func FindMatches(ctx context.Context, want Want, resultCount, toleranceMs int) (
 	if err == nil {
 		return ids, nil
 	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var notFound, failure error
 	if !errors.Is(err, errMusicDisabled) {
 		log.Printf("youtube music: %q: %v, trying youtube search", want.Title, err)
+		if !errors.Is(err, ErrNoMatch) {
+			failure = fmt.Errorf("youtube music: %w", err)
+		}
 	}
-	if ctx.Err() != nil {
-		return nil, err
-	}
-	var firstErr error
 	for i, q := range searchQueries(want) {
 		started := time.Now()
 		candidates, err := search(ctx, fmt.Sprintf("ytsearch%d:%s", resultCount, q))
@@ -170,14 +173,21 @@ func FindMatches(ctx context.Context, want Want, resultCount, toleranceMs int) (
 			}
 			err = fmt.Errorf("%q: %w", q, err)
 		}
-		if firstErr == nil {
-			firstErr = err
-		}
-		if ctx.Err() != nil || errors.Is(err, ErrBlocked) {
-			break
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.Is(err, ErrBlocked):
+			return nil, err
+		case !errors.Is(err, ErrNoMatch):
+			failure = err
+		case notFound == nil:
+			notFound = err
 		}
 	}
-	return nil, firstErr
+	if failure != nil {
+		return nil, failure
+	}
+	return nil, notFound
 }
 
 func searchQueries(want Want) []string {
