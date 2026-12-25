@@ -47,6 +47,7 @@ type StreamHub struct {
 	Dir        string
 	StagingDir string
 	Source     StreamSource
+	Wake       func()
 
 	mu       sync.Mutex
 	active   map[string]*streamDownload
@@ -98,7 +99,7 @@ func NewStreamHub(dir, stagingDir string) (*StreamHub, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	return &StreamHub{Dir: dir, StagingDir: stagingDir, Source: defaultStreamSource}, nil
+	return &StreamHub{Dir: dir, StagingDir: stagingDir, Source: defaultStreamSource, Wake: ytdlp.Wake}, nil
 }
 
 type streamDownload struct {

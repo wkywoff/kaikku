@@ -301,12 +301,15 @@ func fakeWarmHelper() {
 		json.Unmarshal(sc.Bytes(), &req)
 		reply := map[string]any{"id": req.ID}
 		switch {
+		case req.Op == "wake":
 		case req.Op == "search":
 			var entries []json.RawMessage
 			for _, line := range strings.Split(strings.TrimSpace(os.Getenv("FAKE_SEARCH")), "\n") {
 				entries = append(entries, json.RawMessage(line))
 			}
 			reply["entries"] = entries
+		case req.Op != "extract":
+			reply["error"] = "unknown op " + req.Op
 		case strings.HasPrefix(req.Video, "crash"):
 			os.Exit(3)
 		case strings.HasPrefix(req.Video, "gone"):
@@ -448,6 +451,29 @@ func TestWarm_SleepsWhenIdleAndWakesWithoutFallback(t *testing.T) {
 	openOK(t, want)
 	if countCalls(*calls, "-c ") != 2 || countCalls(*calls, "-j --no-warnings") != 0 {
 		t.Errorf("calls %q: want the helper started again and no yt-dlp fallback", *calls)
+	}
+}
+
+func TestWarm_WakesBeforeTheFirstSong(t *testing.T) {
+	calls := fakeYtDlp(t, searchLine("okA", "Song", 200))
+	enableWarmForTest(t)
+	c := warm.Load()
+	openOK(t, Want{Artist: "Artist", Title: "Song", DurationMs: 200000})
+	asleep := c.proc
+	c.maintain(time.Now().Add(warmSleepAfter + time.Minute))
+	waitDead(t, asleep)
+
+	if err := c.wake(); err != nil {
+		t.Fatalf("wake: %v", err)
+	}
+	awake := c.proc
+	if awake == nil || countCalls(*calls, "-c ") != 2 {
+		t.Fatalf("calls %q: want the helper started again", *calls)
+	}
+	c.maintain(time.Now().Add(warmSleepAfter - time.Minute))
+	openOK(t, Want{Artist: "Artist", Title: "Song", DurationMs: 200000})
+	if c.proc != awake || countCalls(*calls, "-c ") != 2 {
+		t.Errorf("calls %q: want the song found by the helper that was woken", *calls)
 	}
 }
 

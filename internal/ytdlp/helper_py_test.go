@@ -49,6 +49,10 @@ class YoutubeDL:
                 open(os.path.join(players, '%s-%d.json' % (video, i)), 'w').close()
         return {'url': 'https://media.test/' + video + ('?signed-in' if signed_in else ''),
                 'protocol': 'https', 'http_headers': {}}
+
+    def get_info_extractor(self, name):
+        from yt_dlp.extractor.youtube._base import YoutubeBaseInfoExtractor
+        return YoutubeBaseInfoExtractor()
 `
 
 type helperCall struct {
@@ -202,6 +206,35 @@ func TestHelperPy_FailedSearchIsNotAnEmptyOne(t *testing.T) {
 		if c.Cookies {
 			t.Errorf("signed in although YouTube didn't ask: %+v", c)
 		}
+	}
+}
+
+func TestHelperPy_WakeFetchesTheConfigAhead(t *testing.T) {
+	ask, calls := startHelperPy(t, false, map[string]string{
+		"yt_dlp/extractor/__init__.py":         "",
+		"yt_dlp/extractor/youtube/__init__.py": "",
+		"yt_dlp/extractor/youtube/_base.py": `import json
+import os
+
+
+class YoutubeBaseInfoExtractor:
+    def _download_ytcfg(self, client, video_id):
+        with open(os.environ['FAKE_YTDLP_LOG'], 'a') as f:
+            f.write(json.dumps({'url': 'config'}) + '\n')
+        return {'VISITOR_DATA': 'visitor'}
+`,
+	})
+	if r := ask(`"op": "wake"`); r["error"] != nil {
+		t.Fatalf("wake: %v", r)
+	}
+	if c := calls(); len(c) != 1 || c[0].URL != "config" {
+		t.Fatalf("wake asked for %+v, want YouTube's config", c)
+	}
+	if r := ask(`"op": "extract", "video": "okA"`); r["url"] != "https://media.test/okA" {
+		t.Fatalf("extraction: %v", r)
+	}
+	if c := calls(); len(c) != 2 || c[1].URL == "config" {
+		t.Errorf("after waking the first video took %+v, want only the video itself", c[1:])
 	}
 }
 

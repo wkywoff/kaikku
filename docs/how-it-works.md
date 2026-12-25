@@ -206,7 +206,9 @@ nothing fits, the job fails: wrong audio is worse than none.
 
 A "warm" Python helper keeps yt-dlp loaded in the API, so a track that
 isn't downloaded yet starts in a second or two instead of waiting for
-yt-dlp to start.
+yt-dlp to start. After half an hour without work it's turned off to free
+its memory, and started again when someone opens the site or an app after
+a break.
 
 ## Lyrics
 

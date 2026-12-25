@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"kaikku/internal/safe"
 )
 
 //go:embed helper.py
@@ -25,16 +27,24 @@ var warm atomic.Pointer[warmClient]
 func EnableWarm() {
 	c := &warmClient{}
 	warm.Store(c)
-	go func() {
-		if _, err := c.process(); err != nil {
-			log.Printf("ytdlp helper: %v", err)
-		}
-	}()
+	Wake()
 	go func() {
 		for now := range time.Tick(warmCheckEvery) {
 			c.maintain(now)
 		}
 	}()
+}
+
+func Wake() {
+	c := warm.Load()
+	if c == nil {
+		return
+	}
+	safe.Go("ytdlp helper", func() {
+		if err := c.wake(); err != nil {
+			log.Printf("ytdlp helper: %v", err)
+		}
+	})
 }
 
 var errWarmUnavailable = errors.New("ytdlp helper unavailable")
@@ -47,6 +57,7 @@ const (
 	warmRecycleRSS   = 120 << 20
 	warmRecycleAge   = 6 * time.Hour
 	warmCheckEvery   = time.Minute
+	warmWakeTimeout  = time.Minute
 	warmMallocArenas = "MALLOC_ARENA_MAX=2"
 )
 
@@ -271,6 +282,13 @@ func (c *warmClient) call(ctx context.Context, req map[string]any) (warmReply, e
 		p.mu.Unlock()
 		return warmReply{}, ctx.Err()
 	}
+}
+
+func (c *warmClient) wake() error {
+	ctx, cancel := context.WithTimeout(context.Background(), warmWakeTimeout)
+	defer cancel()
+	_, err := c.call(ctx, map[string]any{"op": "wake"})
+	return err
 }
 
 func (c *warmClient) search(ctx context.Context, query string) ([]candidate, error) {

@@ -260,6 +260,9 @@ def handle(req):
             i = extract(req['video'])
             reply({'id': req['id'], 'url': i.get('url'), 'protocol': i.get('protocol'),
                    'http_headers': i.get('http_headers')})
+        elif req['op'] == 'wake':
+            visitor_data()
+            reply({'id': req['id']})
         else:
             reply({'id': req['id'], 'error': 'unknown op ' + repr(req['op'])})
     except Exception as e:

@@ -158,6 +158,7 @@ func (c *subCtx) login() error {
 		return subFail(subErrWrongCreds, "wrong username or app password")
 	}
 	c.s.subsonicLogins.succeeded(key)
+	c.s.listenerSeen(id)
 	c.userID, c.user, c.admin = id, name, admin
 	ctx := context.WithValue(c.r.Context(), userIDCtxKey, id)
 	c.r = c.r.WithContext(context.WithValue(ctx, isAdminCtxKey, admin))

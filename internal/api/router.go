@@ -55,6 +55,7 @@ type Server struct {
 	ogCache       ttlCache
 	ogMisses      ogMissBudget
 	streamStarts  streamStartLimit
+	sessions      sessionStarts
 	uploadsOnDisk uploadReserve
 }
 
@@ -290,6 +291,7 @@ func (s *Server) authed(next http.HandlerFunc) http.Handler {
 				w.Header().Set("X-Auth-Token", fresh)
 			}
 		}
+		s.listenerSeen(claims.UserID)
 		ctx := context.WithValue(r.Context(), userIDCtxKey, claims.UserID)
 		ctx = context.WithValue(ctx, isAdminCtxKey, isAdmin)
 		next(w, r.WithContext(ctx))
