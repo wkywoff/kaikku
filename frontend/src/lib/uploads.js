@@ -117,7 +117,7 @@ export function createQueue(run, onChange, { maxRetries = 5, wait = (ms) => new 
           item.state = 'uploading';
           onChange();
           await wait((e.retryAfter || 10) * 1000);
-          continue;
+          if (!stopped) continue;
         }
         item.state = 'error';
         item.error = e?.message || String(e);

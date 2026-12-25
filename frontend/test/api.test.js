@@ -60,6 +60,12 @@ test('an upload answered with 401 logs out', async () => {
   assert.equal(get(auth), null);
 });
 
+test('an upload canceled before it began is not sent', async () => {
+  sent = [];
+  await assert.rejects(api.addReleaseAudio('k1', file, { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.deepEqual(sent, []);
+});
+
 test('only the release editor asks for songs that failed to load', async () => {
   fetched = [];
   await api.discoverAlbum('77');

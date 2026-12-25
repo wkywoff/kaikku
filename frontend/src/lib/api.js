@@ -52,6 +52,8 @@ async function request(path, options = {}) {
 
 function sendFile(method, path, file, { onProgress, signal } = {}) {
   return new Promise((resolve, reject) => {
+    const canceled = () => reject(new DOMException('aborted', 'AbortError'));
+    if (signal?.aborted) return canceled();
     const token = get(auth);
     const xhr = new XMLHttpRequest();
     xhr.open(method, BASE + path);
@@ -76,7 +78,7 @@ function sendFile(method, path, file, { onProgress, signal } = {}) {
       reject(err);
     };
     xhr.onerror = () => reject(new Error('Network error'));
-    xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'));
+    xhr.onabort = canceled;
     signal?.addEventListener('abort', () => xhr.abort(), { once: true });
     xhr.send(file);
   });

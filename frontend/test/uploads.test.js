@@ -112,6 +112,21 @@ test('createQueue uploads one at a time and retries a busy server', async () => 
   assert.equal(q.items[1].result.track.id, 'k-b');
 });
 
+test('a file waiting for the server to be free is not sent once the editor is left', async () => {
+  let tries = 0;
+  const q = createQueue(
+    async () => {
+      tries++;
+      throw Object.assign(new Error('busy'), { status: 503, retryAfter: 20 });
+    },
+    () => {},
+    { wait: async () => q.stop() },
+  );
+  q.add([{ name: 'a' }, { name: 'b' }]);
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.equal(tries, 1);
+});
+
 test('createNewArtists creates each new artist once, at save', async () => {
   const names = [];
   const create = async (name) => {
