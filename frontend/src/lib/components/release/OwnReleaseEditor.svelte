@@ -370,6 +370,6 @@
 
 {#if editingTrack}
   {#await import('../EditDialog.svelte') then m}
-    <svelte:component this={m.default} kind="track" deezerId={editingTrack} albumId={id} on:close={() => (editingTrack = null)} on:saved={() => trackSaved(editingTrack)} />
+    <svelte:component this={m.default} kind="track" deezerId={editingTrack} albumId={id} inEditor on:close={() => (editingTrack = null)} on:saved={() => trackSaved(editingTrack)} />
   {/await}
 {/if}

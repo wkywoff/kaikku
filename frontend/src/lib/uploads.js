@@ -202,6 +202,8 @@ export function rowFromCatalog(tr, albumId) {
 
 export const isLinked = (row) => !!(row.other || row.catalog);
 
+export const canReplaceSong = ({ songId, releaseId, inEditor }) => !inEditor && !!releaseId && !isLocalId(releaseId) && !isLocalId(songId);
+
 const NEW_ARTIST = 'new:';
 export const newArtist = (name) => ({ id: NEW_ARTIST + name, name, picture_url: null });
 export const isNewArtist = (a) => a.id.startsWith(NEW_ARTIST);

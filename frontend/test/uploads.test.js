@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, waitingRows, withoutTwin } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, waitingRows, withoutTwin, canReplaceSong } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -154,6 +154,15 @@ test('a release read again keeps the songs on their way and lists each once', ()
   const rows = [song('501'), song('k7'), ...waitingRows(shown)];
   finishRow(waiting, song('k7'));
   assert.deepEqual(withoutTwin(rows, waiting).map((r) => r.key), ['501', 'f0-b.flac', 'f1-c.flac']);
+});
+
+test('the song window offers a replacement on a Deezer release page, not in the release editor', () => {
+  const song = { songId: '501', releaseId: '77' };
+  assert.equal(canReplaceSong(song), true);
+  assert.equal(canReplaceSong({ ...song, inEditor: true }), false, 'the row has its own, and it is saved with the release');
+  assert.equal(canReplaceSong({ ...song, releaseId: null }), false);
+  assert.equal(canReplaceSong({ ...song, releaseId: 'k5' }), false);
+  assert.equal(canReplaceSong({ ...song, songId: 'k9' }), false);
 });
 
 test('rowFromCatalog tells this release\'s own songs from linked ones', () => {

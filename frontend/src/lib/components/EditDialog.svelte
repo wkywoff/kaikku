@@ -9,7 +9,7 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import ArtistPicker from './upload/ArtistPicker.svelte';
-  import { createNewArtists } from '../uploads.js';
+  import { canReplaceSong, createNewArtists } from '../uploads.js';
   import MicVocal from '@lucide/svelte/icons/mic-vocal';
   import { sized } from '../imageproxy.js';
   import { toast } from '../stores/toast.js';
@@ -25,6 +25,7 @@
   export let id = null;
   export let deezerId = null;
   export let albumId = null;
+  export let inEditor = false;
   const byDeezer = kind === 'track';
   const own = kind === 'track' && isLocalId(deezerId);
 
@@ -420,7 +421,7 @@
       </div>
     {/if}
 
-    {#if kind === 'track' && albumId && !isLocalId(albumId) && !own}
+    {#if kind === 'track' && canReplaceSong({ songId: deezerId, releaseId: albumId, inEditor })}
       <div class="credits">
         <span class="caption">{$t('edit.swapTrack')}</span>
         <div class="add-artist">
