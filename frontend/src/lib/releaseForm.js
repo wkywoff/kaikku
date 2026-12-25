@@ -28,6 +28,14 @@ export function renewRows(rows, saved, { justIn = () => false, sepKey } = {}) {
   return [...withSeparators(renewed, sepKey), ...openedDisc, ...news];
 }
 
+const KEPT_TOGETHER = ['title', 'released_at', 'record_type'];
+
+export function changedFields(was, now) {
+  const changed = (f) => JSON.stringify(was[f]) !== JSON.stringify(now[f]);
+  const kept = KEPT_TOGETHER.some(changed) ? KEPT_TOGETHER : [];
+  return Object.fromEntries([...kept, ...['artists', 'tracklist', 'version_of'].filter(changed)].map((f) => [f, now[f]]));
+}
+
 export async function saveTypedLyrics(rows, save) {
   for (const row of rows) {
     const { id, lyrics } = row;

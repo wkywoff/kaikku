@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../src/lib/releaseForm.js';
+import { changedFields, renewRows, saveTypedLyrics, typedText, unchangedSince } from '../src/lib/releaseForm.js';
 import { pendingRow } from '../src/lib/uploads.js';
 
 const saved = (id, disc = 1, more = {}) => ({ key: id, id, title: `Song ${id}`, durationMs: 1000, disc, open: false, busy: false, ...more });
@@ -53,6 +53,15 @@ test('a song that arrived meanwhile stays, as it was typed, whether the answer k
     assert.equal(arrived.title, 'Typed');
   }
   assert.equal(keys(renewRows(rows, [saved('502'), saved('501'), saved('k9')], { justIn })), '502 f0-raw.flac 501 b.flac', 'and where it was put, if nothing else moved');
+});
+
+test('the title, date and type of a Deezer release are sent only when one of them changed', () => {
+  const was = { title: 'Night', artists: ['1'], released_at: '2020-01-01', record_type: 'album', version_of: '', tracklist: ['501', '502'], bonus: [] };
+  assert.deepEqual(changedFields(was, was), {});
+  assert.deepEqual(changedFields(was, { ...was, bonus: [{ id: 'k1' }] }), {}, 'songs of its own are saved apart');
+  assert.deepEqual(changedFields(was, { ...was, artists: ['1', '2'], tracklist: ['502', '501'], version_of: '9' }), { artists: ['1', '2'], tracklist: ['502', '501'], version_of: '9' });
+  assert.deepEqual(changedFields(was, { ...was, record_type: 'ep' }), { title: 'Night', released_at: '2020-01-01', record_type: 'ep' });
+  assert.deepEqual(changedFields({ ...was, tracklist: null }, { ...was, tracklist: null }), {});
 });
 
 test('lyrics typed while the previous ones are being saved still count as unsaved', async () => {

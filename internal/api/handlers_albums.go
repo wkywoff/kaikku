@@ -35,6 +35,13 @@ func (s *Server) handleGetAlbum(w http.ResponseWriter, r *http.Request) {
 		log.Printf("album %s: artists: %v", id, err)
 	} else {
 		a.Artists = albumRefs(al)
+		a.Title = al.Title
+		if nullableDate(al.ReleaseDate) != nil {
+			a.ReleasedAt = &al.ReleaseDate
+		}
+		if al.RecordType != "" {
+			a.RecordType = &al.RecordType
+		}
 		if a.ImageURL == "" {
 			a.ImageURL = al.CoverURL
 		}

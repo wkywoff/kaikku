@@ -50,7 +50,7 @@ func (s *Server) handleUpdateArtist(w http.ResponseWriter, r *http.Request) {
 }
 
 type albumEdit struct {
-	Title      string   `json:"title"`
+	Title      *string  `json:"title"`
 	ReleasedAt string   `json:"released_at"`
 	RecordType string   `json:"record_type"`
 	Artists    []string `json:"artists"`
@@ -59,11 +59,18 @@ type albumEdit struct {
 	VersionOf  *string  `json:"version_of"`
 }
 
+func (e albumEdit) validTitle() bool {
+	if e.Title == nil {
+		return e.ReleasedAt == "" && e.RecordType == ""
+	}
+	return validName(*e.Title)
+}
+
 var recordTypes = map[string]bool{"album": true, "ep": true, "single": true, "compile": true}
 
 func (s *Server) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 	var req albumEdit
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !validName(req.Title) {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.validTitle() {
 		writeError(w, http.StatusBadRequest, "title is required (up to 300 characters)")
 		return
 	}
@@ -79,12 +86,22 @@ func (s *Server) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 		}
 		released = req.ReleasedAt
 	}
-	res, err := s.DB.Exec(
-		`UPDATE albums SET title = $1, released_at = $2, record_type = COALESCE(NULLIF($3, ''), record_type), edited = true WHERE id = $4`,
-		strings.TrimSpace(req.Title), released, req.RecordType, r.PathValue("id"),
-	)
-	if !s.affected(w, r, res, err, "album") {
+	var dz string
+	if err := s.DB.QueryRow(`SELECT deezer_id FROM albums WHERE id = $1`, r.PathValue("id")).Scan(&dz); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "album not found")
 		return
+	} else if err != nil {
+		serverError(w, r, "query failed", err)
+		return
+	}
+	if req.Title != nil {
+		if _, err := s.DB.Exec(
+			`UPDATE albums SET title = $1, released_at = $2, record_type = COALESCE(NULLIF($3, ''), record_type), edited = true WHERE id = $4`,
+			strings.TrimSpace(*req.Title), released, req.RecordType, r.PathValue("id"),
+		); err != nil {
+			serverError(w, r, "update failed", err)
+			return
+		}
 	}
 	if req.Artists != nil {
 		if err := s.saveAlbumCredits(r.PathValue("id"), req.Artists); err != nil {
@@ -105,12 +122,7 @@ func (s *Server) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.Tracklist != nil {
-		var dz string
-		err := s.DB.QueryRow(`SELECT deezer_id FROM albums WHERE id = $1`, r.PathValue("id")).Scan(&dz)
-		if err == nil {
-			err = s.saveTracklist(viewerOf(r), dz, req.Tracklist)
-		}
-		if err != nil {
+		if err := s.saveTracklist(viewerOf(r), dz, req.Tracklist); err != nil {
 			writeSaveError(w, r, err)
 			return
 		}

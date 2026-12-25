@@ -76,6 +76,47 @@ func TestEditsOverlayDeezerAlbum(t *testing.T) {
 	}
 }
 
+func TestEditDeezerAlbum_TitleIsKeptOnlyWhenItWasSent(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	path := "/api/albums/" + claimID(t, router, "/api/albums/deezer/9/claim", token)
+	if _, err := db.Exec(`UPDATE albums SET title = 'Tset Album', released_at = '2019-01-01'`); err != nil {
+		t.Fatal(err)
+	}
+	type album struct {
+		Title      string
+		ReleasedAt string `json:"released_at"`
+		Edited     bool
+	}
+	edited := func() (edited bool) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT edited FROM albums`).Scan(&edited); err != nil {
+			t.Fatal(err)
+		}
+		return edited
+	}
+	var got album
+	json.Unmarshal(call(t, router, "GET", path, token, "", http.StatusOK), &got)
+	if want := (album{"Test Album", "2020-01-02", false}); got != want {
+		t.Errorf("the editor gets %+v, want %+v, as on the page", got, want)
+	}
+
+	for _, body := range []string{`{"artists":["2"]}`, `{"tracklist":["501","12345"]}`, `{"version_of":""}`, `{"hidden":false}`} {
+		json.Unmarshal(call(t, router, "PUT", path, token, body, http.StatusOK), &got)
+		if got.Title != "Test Album" || edited() {
+			t.Errorf("%s: title %q, edited %v", body, got.Title, edited())
+		}
+	}
+	for _, body := range []string{`{"title":" "}`, `{"released_at":"2001-02-03"}`, `{"record_type":"ep"}`} {
+		call(t, router, "PUT", path, token, body, http.StatusBadRequest)
+	}
+	call(t, router, "PUT", "/api/albums/00000000-0000-0000-0000-000000000000", token, `{"hidden":true}`, http.StatusNotFound)
+
+	json.Unmarshal(call(t, router, "PUT", path, token, `{"title":"By hand","released_at":"2001-02-03","record_type":"ep"}`, http.StatusOK), &got)
+	if want := (album{"By hand", "2001-02-03", true}); got != want || !edited() {
+		t.Errorf("edited by hand: %+v, want %+v", got, want)
+	}
+}
+
 func TestUploadAlbumCover(t *testing.T) {
 	db, _, token := newTestRouter(t)
 	dir := t.TempDir()

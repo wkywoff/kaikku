@@ -12,7 +12,7 @@
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
   import { createNewArtists, finishRow, rowFromCatalog, isLinked, withLast, withoutTwin } from '../../uploads.js';
-  import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
+  import { changedFields, renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -200,11 +200,9 @@
       }
       await saveTypedLyrics(songs, api.saveTrackLyrics);
       rows = rows;
-      const fields = { title: now.title, released_at: now.released_at, record_type: now.record_type };
-      if (now.artists.join() !== was.artists.join()) fields.artists = now.artists;
-      if (now.tracklist && now.tracklist.join() !== was.tracklist?.join()) fields.tracklist = now.tracklist;
-      if (now.version_of !== was.version_of) fields.version_of = now.version_of;
-      let album = await api.updateAlbum(libId, fields);
+      const fields = changedFields(was, now);
+      let album = null;
+      if (Object.keys(fields).length) album = await api.updateAlbum(libId, fields);
       if (start.image) album = await api.uploadAlbumCover(libId, start.image);
       server = start.form;
       clearPageCaches();
