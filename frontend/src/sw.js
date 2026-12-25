@@ -18,17 +18,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put('/', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match('/').then((hit) => hit || Response.error())),
-    );
+    event.respondWith(openPage(req));
     return;
   }
 
@@ -48,3 +38,15 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+const isPage = (res) => res.ok && (res.headers.get('Content-Type') || '').startsWith('text/html');
+
+async function openPage(req) {
+  const res = await fetch(req).catch(() => Response.error());
+  if (isPage(res)) {
+    const copy = res.clone();
+    caches.open(CACHE).then((c) => c.put('/', copy));
+  }
+  const unavailable = res.type === 'error' || res.status >= 500;
+  return (unavailable && (await caches.match('/'))) || res;
+}

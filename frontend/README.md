@@ -144,7 +144,9 @@ checked on desktop and in browser emulation.
 `public/manifest.json`, `src/sw.js` (the build writes it to `/sw.js` with
 the build id in the cache name, see `vite.config.js`; registered in
 `src/main.js`, production builds only) and the icons. The service worker
-caches the app shell only: music and API calls always go to the network.
+caches the app shell only: music and API calls always go to the network. The
+shell is also shown when a page is answered with an error 5xx, as while the
+server restarts.
 
 The mark is a K whose arms are sound waves. `public/icon.svg` is the tab icon and the logo in the interface
 (one wave per arm, so it reads at 16 px); `brand/icon-app.svg` is the app
