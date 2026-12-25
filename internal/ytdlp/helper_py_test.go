@@ -25,10 +25,14 @@ class YoutubeDL:
         with open(os.environ['FAKE_YTDLP_LOG'], 'a') as f:
             f.write(json.dumps({'url': url, 'cookies': signed_in, 'cache': self.params.get('cachedir') or ''}) + '\n')
         if url.startswith('ytsearch'):
+            found = {'id': 'okA', 'title': 'Song', 'channel': 'A - Topic', 'duration': 200}
             if 'botsearch' in url and not signed_in:
                 self.params['logger'].error("ERROR: [youtube:search] Sign in to confirm you're not a bot")
-                return None
-            return {'entries': [{'id': 'okA', 'title': 'Song', 'channel': 'A - Topic', 'duration': 200}]}
+                return {'entries': [None]}
+            if 'deadproxy' in url:
+                self.params['logger'].error('ERROR: query "x" page 1: Unable to download API page: Connection refused')
+                return {'entries': [found, None] if 'secondpage' in url else [None]}
+            return {'entries': [] if 'nothing' in url else [found]}
         video = url.rsplit('=', 1)[-1]
         if not signed_in and video.startswith('age'):
             raise Exception('ERROR: [youtube] %s: Sign in to confirm your age. This video may be inappropriate '
@@ -179,6 +183,24 @@ func TestHelperPy_WithoutCookies(t *testing.T) {
 	for _, c := range calls() {
 		if c.Cookies {
 			t.Errorf("cookies used without any: %+v", c)
+		}
+	}
+}
+
+func TestHelperPy_FailedSearchIsNotAnEmptyOne(t *testing.T) {
+	ask, calls := startHelperPy(t, true)
+	if r := ask(`"op": "search", "query": "ytsearch15:deadproxy"`); !strings.Contains(fmt.Sprint(r["error"]), "Connection refused") {
+		t.Errorf("search through a dead proxy: %v, want its error", r)
+	}
+	if r := ask(`"op": "search", "query": "ytsearch15:nothing"`); r["error"] != nil || len(r["entries"].([]any)) != 0 {
+		t.Errorf("search that finds nothing: %v, want an empty list and no error", r)
+	}
+	if r := ask(`"op": "search", "query": "ytsearch15:deadproxy secondpage"`); r["error"] != nil || len(r["entries"].([]any)) != 1 {
+		t.Errorf("search that broke off after its first video: %v, want that video", r)
+	}
+	for _, c := range calls() {
+		if c.Cookies {
+			t.Errorf("signed in although YouTube didn't ask: %+v", c)
 		}
 	}
 }

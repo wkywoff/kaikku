@@ -232,12 +232,13 @@ def extract_signed_in(video, url, why):
 def search(query, signed_in=False):
     local.last_error = None
     r = ydl('search', signed_in=signed_in).extract_info(query, download=False) or {}
+    entries = [e for e in (r.get('entries') or []) if e]
     err = local.last_error
-    if not r.get('entries') and err and wants_sign_in(err):
-        if COOKIES and not signed_in:
-            return search(query, signed_in=True)
-        raise Exception(err)
-    return r
+    if entries or not err:
+        return entries
+    if COOKIES and not signed_in and wants_sign_in(err):
+        return search(query, signed_in=True)
+    raise Exception(err)
 
 
 lock = threading.Lock()
@@ -252,9 +253,8 @@ def reply(msg):
 def handle(req):
     try:
         if req['op'] == 'search':
-            r = search(req['query'])
             entries = [{k: e.get(k) for k in ('id', 'title', 'channel', 'uploader', 'duration')}
-                       for e in (r.get('entries') or []) if e]
+                       for e in search(req['query'])]
             reply({'id': req['id'], 'entries': entries})
         elif req['op'] == 'extract':
             i = extract(req['video'])
