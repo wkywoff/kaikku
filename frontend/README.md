@@ -49,9 +49,11 @@ How it fits together:
   the lock screen.
 - **Where it plays from**: each queue item has a `context` (album,
   playlist, artist, liked songs, mix). History is recorded from it (after
-  30 s), and Play buttons in headers and cards know whether they are playing
-  (`src/lib/library.js`: `playingContext`, `playFrom`). The liked songs of one
-  artist are `liked` with the artist's ID; history counts them as liked songs.
+  30 s; what doesn't reach the server is sent again for three minutes,
+  `src/lib/resend.js`), and Play buttons in headers and cards know whether
+  they are playing (`src/lib/library.js`: `playingContext`, `playFrom`). The
+  liked songs of one artist are `liked` with the artist's ID; history counts
+  them as liked songs.
 - **Track rows** (`src/lib/rows.js`) come from Deezer responses; downloaded
   tracks play from the server, the rest stream while the server downloads
   them (`library.js` → `playRows`). A list longer than 100 rows draws only

@@ -70,6 +70,78 @@ func TestPlayHistoryAndRecent(t *testing.T) {
 	}
 }
 
+type sentPlay struct {
+	ID    int64
+	Known bool
+}
+
+func sendPlay(t *testing.T, router http.Handler, token string, playedAt, sentAt time.Time) (play sentPlay) {
+	t.Helper()
+	body := fmt.Sprintf(`{"deezer_id":"12345","played_at":%d,"sent_at":%d}`, playedAt.UnixMilli(), sentAt.UnixMilli())
+	json.Unmarshal(postJSON(router, "/api/me/plays", body, token).Body.Bytes(), &play)
+	return play
+}
+
+func TestPlaySentAgainKeepsItsListeningTime(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	at := time.Now().Add(-time.Minute)
+	first, again := sendPlay(t, router, token, at, time.Now()), sendPlay(t, router, token, at, time.Now())
+	next := sendPlay(t, router, token, at.Add(time.Millisecond), time.Now())
+	srv.cache.forget("play:")
+	restarted := sendPlay(t, router, token, at, time.Now())
+	if first.ID == 0 || again.ID != first.ID || next.ID == first.ID || restarted.ID != first.ID || first.Known || !restarted.Known {
+		t.Fatalf("first %+v, sent again %+v, a later one %+v, sent again after a restart %+v", first, again, next, restarted)
+	}
+	call(t, router, "POST", fmt.Sprintf("/api/me/plays/%d/listened", again.ID), token, `{"ms":90000}`, http.StatusNoContent)
+	var plays, listened int
+	db.QueryRow(`SELECT count(*), max(listened_ms) FROM plays`).Scan(&plays, &listened)
+	if plays != 2 || listened != 90000 {
+		t.Errorf("%d plays, %d ms listened, want 2 plays and 90000 ms", plays, listened)
+	}
+}
+
+func TestPlaySentTwiceAtOnceIsStoredOnce(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	clean := func() {
+		db.Exec(`DROP TRIGGER IF EXISTS test_slow_play ON plays`)
+		db.Exec(`DROP FUNCTION IF EXISTS test_slow_play()`)
+	}
+	clean()
+	t.Cleanup(clean)
+	if _, err := db.Exec(`
+		CREATE FUNCTION test_slow_play() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$;
+		CREATE TRIGGER test_slow_play BEFORE INSERT ON plays FOR EACH ROW EXECUTE FUNCTION test_slow_play()`); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	sent := make(chan sentPlay, 2)
+	for range 2 {
+		go func() { sent <- sendPlay(t, router, token, at, at) }()
+	}
+	a, b := <-sent, <-sent
+	var plays int
+	db.QueryRow(`SELECT count(*) FROM plays`).Scan(&plays)
+	if plays != 1 || a.ID == 0 || a.ID != b.ID {
+		t.Errorf("%d plays stored, answers %+v and %+v; want one play and its ID twice", plays, a, b)
+	}
+}
+
+func TestPlayTimeSurvivesAWrongClock(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	const heardAgo = 2 * time.Minute
+	for name, off := range map[string]time.Duration{"right": 0, "20 s ahead": 20 * time.Second, "3 hours behind": -3 * time.Hour, "3 hours ahead": 3 * time.Hour, "2 years behind": -2 * 365 * 24 * time.Hour} {
+		theirNow := time.Now().Add(off)
+		play := sendPlay(t, router, token, theirNow.Add(-heardAgo), theirNow)
+		var secondsAgo float64
+		if err := db.QueryRow(`SELECT extract(epoch FROM now() - played_at) FROM plays WHERE id = $1`, play.ID).Scan(&secondsAgo); err != nil {
+			t.Fatal(err)
+		}
+		if wrong := time.Duration(secondsAgo*float64(time.Second)) - heardAgo; wrong.Abs() > 30*time.Second {
+			t.Errorf("a clock that is %s: the play is off by %v", name, wrong)
+		}
+	}
+}
+
 func TestRecentAlbumWithoutCoverInSnapshot(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	call(t, router, "POST", "/api/me/plays", token, `{"deezer_id":"888"}`, http.StatusOK)

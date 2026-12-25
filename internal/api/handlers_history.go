@@ -1,9 +1,9 @@
 package api
 
 import (
-	"database/sql"
+	"cmp"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -24,7 +24,16 @@ type playContext struct {
 const (
 	maxPlayAge   = 365 * 24 * time.Hour
 	maxClockLead = time.Minute
+	resendMemory = 10 * time.Minute
 )
+
+func onOurClock(ms, sentMs int64) int64 {
+	ahead := time.Until(time.UnixMilli(sentMs))
+	if sentMs <= 0 || ahead.Abs() <= maxClockLead {
+		return ms
+	}
+	return ms - ahead.Milliseconds()
+}
 
 func playedAt(ms int64) time.Time {
 	now := time.Now()
@@ -41,6 +50,7 @@ func (s *Server) handleRecordPlay(w http.ResponseWriter, r *http.Request) {
 		DeezerID string      `json:"deezer_id"`
 		Context  playContext `json:"context"`
 		PlayedAt int64       `json:"played_at"`
+		SentAt   int64       `json:"sent_at"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !validCatalogID(req.DeezerID) {
 		writeError(w, http.StatusBadRequest, "deezer_id must be a song ID")
@@ -55,24 +65,38 @@ func (s *Server) handleRecordPlay(w http.ResponseWriter, r *http.Request) {
 	if ctx.Kind == "album" && ctx.ID != track.AlbumID {
 		s.asTracklistOf(ctx.ID, track)
 	}
-	meta, _ := json.Marshal(track)
-	var id int64
-	err = s.DB.QueryRow(
-		`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, context_meta, played_at)
-		 SELECT $1::uuid, $2::text, $3::jsonb, $4::text, $5::text, $6::jsonb, $7::timestamptz
-		  WHERE NOT EXISTS (SELECT 1 FROM plays WHERE user_id = $1::uuid AND deezer_id = $2::text AND played_at = $7::timestamptz)
-		 RETURNING id`,
-		userID, req.DeezerID, meta, ctx.Kind, ctx.ID, ctxMeta, playedAt(req.PlayedAt),
-	).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
+	at := playedAt(onOurClock(req.PlayedAt, req.SentAt))
+	key := fmt.Sprintf("play:%s:%s:%d", userID, req.DeezerID, cmp.Or(req.PlayedAt, at.UnixNano()))
+	play, err := cached(&s.cache, key, resendMemory, func() (recordedPlay, error) {
+		return s.savePlay(userID, req.DeezerID, track, ctx, ctxMeta, at)
+	})
 	if err != nil {
 		serverError(w, r, "could not record the play", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"id": id})
+	writeJSON(w, http.StatusOK, play)
+}
+
+type recordedPlay struct {
+	ID    int64 `json:"id"`
+	Known bool  `json:"known,omitempty"`
+}
+
+func (s *Server) savePlay(userID, songID string, track *deezer.Track, ctx playContext, ctxMeta []byte, at time.Time) (play recordedPlay, err error) {
+	meta, _ := json.Marshal(track)
+	err = s.DB.QueryRow(
+		`WITH added AS (
+			INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, context_meta, played_at)
+			SELECT $1::uuid, $2::text, $3::jsonb, $4::text, $5::text, $6::jsonb, $7::timestamptz
+			 WHERE NOT EXISTS (SELECT 1 FROM plays WHERE user_id = $1::uuid AND deezer_id = $2::text AND played_at = $7::timestamptz)
+			RETURNING id)
+		 SELECT id, false FROM added
+		 UNION ALL
+		 SELECT id, true FROM plays WHERE user_id = $1::uuid AND deezer_id = $2::text AND played_at = $7::timestamptz
+		 LIMIT 1`,
+		userID, songID, meta, ctx.Kind, ctx.ID, ctxMeta, at,
+	).Scan(&play.ID, &play.Known)
+	return play, err
 }
 
 func (s *Server) handlePlayListened(w http.ResponseWriter, r *http.Request) {

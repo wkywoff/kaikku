@@ -220,13 +220,11 @@ func subsonicScrobble(c *subCtx) error {
 }
 
 func (c *subCtx) submitPlay(songID string, at time.Time) error {
-	var play struct {
-		ID int64 `json:"id"`
-	}
+	var play recordedPlay
 	if err := c.call(c.s.handleRecordPlay, "POST", "/", nil, map[string]any{"deezer_id": songID, "played_at": at.UnixMilli()}, &play); err != nil {
 		return err
 	}
-	if play.ID == 0 || time.Since(at) > lastfmMaxAge {
+	if play.Known || time.Since(at) > lastfmMaxAge {
 		return nil
 	}
 	if err := c.call(c.s.handleScrobble, "POST", "/", nil, map[string]any{"deezer_id": songID, "started_at": at.Unix()}, nil); err != nil {

@@ -575,8 +575,8 @@ func TestSubsonicScrobble_OfflinePlays(t *testing.T) {
 		t.Errorf("clock 20 s ahead: plays = %v, want one at %v", got, soon)
 	}
 
-	noon := ago(2 * time.Hour)
-	for _, unknown := range []string{"t404", "junk"} {
+	for i, unknown := range []string{"t404", "junk"} {
+		noon := ago(time.Duration(i+2) * time.Hour)
 		db.Exec(`TRUNCATE plays`)
 		for range 2 {
 			if code := subErrorCode(t, c.raw("scrobble", url.Values{"f": {"json"}, "id": {unknown, "t501"}, "time": {ms(noon), ms(noon)}})); code != subErrNotFound {

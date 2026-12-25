@@ -115,8 +115,13 @@ export const api = {
   follow: (deezerArtistId) => request(`/me/artists/${enc(deezerArtistId)}`, { method: 'PUT' }),
   unfollow: (deezerArtistId) => request(`/me/artists/${enc(deezerArtistId)}`, { method: 'DELETE' }),
   newReleases: () => request('/me/releases'),
-  recordPlay: (deezerTrackId, context) => request('/me/plays', { method: 'POST', body: { deezer_id: deezerTrackId, context: context || {} } }),
-  playListened: (playId, ms) => request(`/me/plays/${enc(playId)}/listened`, { method: 'POST', body: { ms }, keepalive: true }),
+  recordPlay: (deezerTrackId, context, playedAt, { signal } = {}) =>
+    request('/me/plays', {
+      method: 'POST',
+      body: { deezer_id: deezerTrackId, context: context || {}, played_at: playedAt, sent_at: Date.now() },
+      signal,
+    }),
+  playListened: (playId, ms, { signal } = {}) => request(`/me/plays/${enc(playId)}/listened`, { method: 'POST', body: { ms }, keepalive: true, signal }),
   recent: () => request('/me/recent'),
   libraryTimes: () => request('/me/library/times'),
   mixes: () => request('/me/mixes'),
@@ -131,7 +136,8 @@ export const api = {
   newSubsonicPassword: () => request('/me/subsonic', { method: 'POST' }),
   disableSubsonic: () => request('/me/subsonic', { method: 'DELETE' }),
   lastfmNowPlaying: (deezerTrackId) => request('/me/now-playing', { method: 'POST', body: { deezer_id: deezerTrackId } }),
-  lastfmScrobble: (deezerTrackId, startedAt) => request('/me/scrobbles', { method: 'POST', body: { deezer_id: deezerTrackId, started_at: startedAt } }),
+  lastfmScrobble: (deezerTrackId, startedAt, { signal } = {}) =>
+    request('/me/scrobbles', { method: 'POST', body: { deezer_id: deezerTrackId, started_at: startedAt }, signal }),
   wrapped: (year) => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     return request(`/me/wrapped?tz=${enc(tz)}${year ? `&year=${enc(year)}` : ''}`);

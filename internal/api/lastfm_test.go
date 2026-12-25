@@ -139,6 +139,28 @@ func TestLastfm_ScrobbleQueuedAndSent(t *testing.T) {
 	}
 }
 
+func TestLastfm_ScrobbleSentAgainIsQueuedOnce(t *testing.T) {
+	db, router, token, srv, _ := newLastfmTestServer(t)
+	call(t, router, "POST", "/api/me/lastfm", token, `{"token":"tok"}`, http.StatusOK)
+	scrobble := func(started time.Time) (queued int) {
+		t.Helper()
+		call(t, router, "POST", "/api/me/scrobbles", token, fmt.Sprintf(`{"deezer_id":"12345","started_at":%d}`, started.Unix()), http.StatusNoContent)
+		db.QueryRow(`SELECT count(*) FROM lastfm_queue`).Scan(&queued)
+		return queued
+	}
+	started := time.Now().Add(-10 * time.Minute)
+	if first, again := scrobble(started), scrobble(started); first != 1 || again != 1 {
+		t.Errorf("queued %d, after the same one again %d, want 1 and 1", first, again)
+	}
+	srv.flushLastfm(context.Background())
+	if again := scrobble(started); again != 0 {
+		t.Errorf("a scrobble Last.fm already has was queued again: %d", again)
+	}
+	if next := scrobble(started.Add(5 * time.Minute)); next != 1 {
+		t.Errorf("the same song played later: queued %d, want 1", next)
+	}
+}
+
 func TestLastfm_RetryThenRevoked(t *testing.T) {
 	db, router, token, srv, f := newLastfmTestServer(t)
 	call(t, router, "POST", "/api/me/lastfm", token, `{"token":"tok"}`, http.StatusOK)

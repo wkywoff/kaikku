@@ -4,6 +4,7 @@ import { player, select } from './stores/player.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack, rowsOfAlbum } from './rows.js';
 import { canEdit, me } from './stores/me.js';
 import { toast } from './stores/toast.js';
+import { resend } from './resend.js';
 
 export function isCurrentRow(row, current) {
   if (!current) return false;
@@ -156,14 +157,15 @@ player.setHooks({
     completeArtists(entry);
     if (entry.deezerId && get(me)?.lastfm_scrobble) api.lastfmNowPlaying(entry.deezerId).catch(() => {});
   },
-  onPlayed(entry, play) {
-    if (entry.deezerId) play.recorded = api.recordPlay(entry.deezerId, entry.context).catch(() => null);
+  onPlayed({ deezerId, context }, play) {
+    const playedAt = Date.now();
+    if (deezerId) play.recorded = resend((options) => api.recordPlay(deezerId, context, playedAt, options)).catch(() => null);
   },
   onListened(play, ms) {
-    play.recorded?.then((r) => r?.id && api.playListened(r.id, ms).catch(() => {}));
+    play.recorded?.then((r) => r?.id && resend((options) => api.playListened(r.id, ms, options)).catch(() => {}));
   },
-  onScrobble(entry, startedAt) {
-    if (entry.deezerId && get(me)?.lastfm_scrobble) api.lastfmScrobble(entry.deezerId, startedAt).catch(() => {});
+  onScrobble({ deezerId }, startedAt) {
+    if (deezerId && get(me)?.lastfm_scrobble) resend((options) => api.lastfmScrobble(deezerId, startedAt, options)).catch(() => {});
   },
   async autoplay(last, queue) {
     const artistId = mainArtistId(last);

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -185,10 +186,13 @@ func (s *Server) handleScrobble(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lt := lastfmTrack(track)
-	if _, err := s.DB.Exec(
-		`INSERT INTO lastfm_queue (user_id, artist, track, album, duration, played_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		currentUser(r), lt.Artist, lt.Title, lt.Album, lt.Duration, started,
-	); err != nil {
+	key := fmt.Sprintf("scrobble:%s:%s:%d", currentUser(r), req.DeezerID, req.StartedAt)
+	if _, err := cached(&s.cache, key, resendMemory, func() (queued bool, err error) {
+		_, err = s.DB.Exec(
+			`INSERT INTO lastfm_queue (user_id, artist, track, album, duration, played_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+			currentUser(r), lt.Artist, lt.Title, lt.Album, lt.Duration, started)
+		return err == nil, err
+	}); err != nil {
 		serverError(w, r, "could not queue the scrobble", err)
 		return
 	}
