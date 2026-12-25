@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -217,11 +218,122 @@ func TestMixes_CachedUntilLike(t *testing.T) {
 	}
 	play("905")
 	if got := mixIDs(); got != "" {
-		t.Fatalf("within a minute the plan comes from the cache: %q", got)
+		t.Fatalf("the plan comes from the cache: %q", got)
 	}
 	call(t, router, "PUT", "/api/me/liked/888", token, "", http.StatusNoContent)
 	if got := mixIDs(); got != "on-repeat" {
 		t.Fatalf("a like recomputes the mixes: %q", got)
+	}
+}
+
+func TestMixesFollowAdminEdits(t *testing.T) {
+	db, router, admin, _ := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, liked_tracks, artist_tags`) }
+	clean()
+	t.Cleanup(clean)
+	listener := invitedUser(t, router, admin, "ears")
+	me := userIDOf(t, router, listener)
+	for i := range 8 {
+		id, album := fmt.Sprint(910+i), "9"
+		if i < 6 {
+			album = "77"
+		}
+		meta := fmt.Sprintf(`{"id":%q,"title":"Song %s","artist":"A","artist_id":"1","album":"Al","album_id":%q,"cover_url":"http://x/%s.jpg"}`, id, id, album, id)
+		for range 2 {
+			if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, $2, $3, 'album', $4)`, me, id, meta, album); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	songs := func() int {
+		t.Helper()
+		var got struct{ Tracks []deezer.Track }
+		json.Unmarshal(call(t, router, "GET", "/api/me/mixes/on-repeat", listener, "", http.StatusOK), &got)
+		return len(got.Tracks)
+	}
+	if n := songs(); n != 8 {
+		t.Fatalf("%d songs on repeat, want 8", n)
+	}
+	call(t, router, "PUT", "/api/albums/deezer/9/hidden", admin, `{"hidden":true}`, http.StatusOK)
+	if n := songs(); n != 6 {
+		t.Errorf("a release was hidden, but the mix still has %d songs, want 6", n)
+	}
+	call(t, router, "PUT", "/api/albums/deezer/9/hidden", admin, `{"hidden":false}`, http.StatusOK)
+	if n := songs(); n != 8 {
+		t.Errorf("the release is back, but the mix has %d songs, want 8", n)
+	}
+	if _, err := db.Exec(`UPDATE albums SET hidden = true WHERE deezer_id = '9'`); err != nil {
+		t.Fatal(err)
+	}
+	if n := songs(); n != 6 {
+		t.Errorf("hidden without a request, and the kept mix still has %d songs, want 6", n)
+	}
+}
+
+func TestLikeDuringTheGenrePageIsNotLost(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, liked_tracks, artist_tags`) }
+	clean()
+	t.Cleanup(clean)
+	me := userIDOf(t, router, token)
+	db.Exec(`INSERT INTO artist_tags (deezer_id, tags) VALUES ('1', '[{"name":"phonk","count":100}]')`)
+	history, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Rollback()
+	if _, err := history.Exec(`LOCK TABLE plays IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/genres/phonk", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		router.ServeHTTP(rec, req)
+	}()
+	plan := mixesKey(me) + "false"
+	for deadline := time.Now().Add(5 * time.Second); !srv.cache.has(plan); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("the page reads the history before anything can tell it that the history has changed")
+			break
+		}
+	}
+	srv.forgetMixes(me)
+	history.Rollback()
+	<-opened
+	if srv.cache.has(plan) {
+		t.Error("the mixes were made before the like and are kept for half an hour")
+	}
+}
+
+func TestNewGenresReachTheMixes(t *testing.T) {
+	db, router, admin, _ := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, liked_tracks, artist_tags`) }
+	clean()
+	t.Cleanup(clean)
+	me := userIDOf(t, router, admin)
+	for i, artist := range []string{"1", "2"} {
+		id := fmt.Sprint(920 + i)
+		meta := fmt.Sprintf(`{"id":%q,"title":"Song","artist":"A","artist_id":%q,"album":"Al","album_id":"77","cover_url":"http://x/%s.jpg"}`, id, artist, id)
+		if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, $2, $3, 'album', '77')`, me, id, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mixes := func() string { return string(call(t, router, "GET", "/api/me/mixes", admin, "", http.StatusOK)) }
+	genres := func() string { return string(call(t, router, "GET", "/api/genres", admin, "", http.StatusOK)) }
+	if got := mixes(); strings.Contains(got, "phonk") {
+		t.Fatalf("no genres yet: %s", got)
+	}
+	for _, artist := range []string{"1", "2"} {
+		call(t, router, "PUT", "/api/discover/artists/"+artist+"/tags", admin, `{"tags":["phonk"]}`, http.StatusOK)
+	}
+	if got := mixes(); !strings.Contains(got, `"tag-phonk"`) {
+		t.Errorf("mixes after the edit: %s", got)
+	}
+	if got := genres(); !strings.Contains(got, `"phonk"`) {
+		t.Errorf("genres after the edit: %s", got)
 	}
 }
 

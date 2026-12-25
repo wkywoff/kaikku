@@ -149,23 +149,40 @@ func shuffleBySong(tracks []tasteTrack, seed string) {
 	slices.SortFunc(tracks, func(a, b tasteTrack) int { return strings.Compare(place[a.ID], place[b.ID]) })
 }
 
-const mixesTTL = time.Minute
+const (
+	mixesTTL  = 30 * time.Minute
+	mixesKeys = "mixes:"
+)
 
-func mixesKey(userID string) string { return "mixes:" + userID + ":" }
+type listenerMixes struct {
+	plans  []mixPlan
+	genres []string
+}
+
+func mixesKey(userID string) string { return mixesKeys + userID + ":" }
 
 func (s *Server) forgetMixes(userID string) { s.cache.forget(mixesKey(userID)) }
 
 func (s *Server) planMixes(r *http.Request, userID string) ([]mixPlan, error) {
-	return cached(&s.cache, fmt.Sprintf("%s%t", mixesKey(userID), showHidden(r)), mixesTTL, func() ([]mixPlan, error) {
-		return s.computeMixes(r, userID)
+	m, err := s.mixesOf(r, userID)
+	return m.plans, err
+}
+
+func (s *Server) mixesOf(r *http.Request, userID string) (listenerMixes, error) {
+	return s.mixesFrom(r, userID, func() ([]tasteTrack, error) { return s.tasteOf(r, userID) })
+}
+
+func (s *Server) mixesFrom(r *http.Request, userID string, taste func() ([]tasteTrack, error)) (listenerMixes, error) {
+	return cached(&s.cache, fmt.Sprintf("%s%t", mixesKey(userID), showHidden(r)), mixesTTL, func() (listenerMixes, error) {
+		known, err := taste()
+		if err != nil {
+			return listenerMixes{}, err
+		}
+		return s.computeMixes(userID, known)
 	})
 }
 
-func (s *Server) computeMixes(r *http.Request, userID string) ([]mixPlan, error) {
-	taste, err := s.tasteOf(r, userID)
-	if err != nil {
-		return nil, err
-	}
+func (s *Server) computeMixes(userID string, taste []tasteTrack) (listenerMixes, error) {
 	now := time.Now()
 	var plans []mixPlan
 	if p, ok := onRepeatMix(taste, now); ok {
@@ -178,11 +195,37 @@ func (s *Server) computeMixes(r *http.Request, userID string) ([]mixPlan, error)
 	top := topArtists(weights, mixTopArtists)
 	tags, err := s.tagsOf(top)
 	if err != nil {
-		return nil, err
+		return listenerMixes{}, err
 	}
 	plans = append(plans, tagMixes(taste, weights, names, top, tags)...)
 	distinctCovers(plans)
-	return plans, nil
+	return listenerMixes{plans: plans, genres: favoriteTags(weights, top, tags)}, nil
+}
+
+func tagScores(weights map[string]int, top []string, tags map[string][]artistTag) map[string]float64 {
+	score := map[string]float64{}
+	for _, id := range top {
+		for _, t := range tags[id] {
+			score[t.Name] += float64(weights[id]) * float64(t.Count) / 100
+		}
+	}
+	return score
+}
+
+func sortByScore(names []string, score map[string]float64) {
+	sort.Slice(names, func(i, j int) bool {
+		if score[names[i]] != score[names[j]] {
+			return score[names[i]] > score[names[j]]
+		}
+		return names[i] < names[j]
+	})
+}
+
+func favoriteTags(weights map[string]int, top []string, tags map[string][]artistTag) []string {
+	score := tagScores(weights, top, tags)
+	names := slices.Collect(maps.Keys(score))
+	sortByScore(names, score)
+	return names
 }
 
 func distinctCovers(plans []mixPlan) {
@@ -304,11 +347,10 @@ func topArtists(w map[string]int, n int) []string {
 }
 
 func tagMixes(taste []tasteTrack, weights map[string]int, names map[string]string, top []string, tags map[string][]artistTag) []mixPlan {
-	score := map[string]float64{}
+	score := tagScores(weights, top, tags)
 	members := map[string][]string{}
 	for _, id := range top {
 		for _, t := range tags[id] {
-			score[t.Name] += float64(weights[id]) * float64(t.Count) / 100
 			members[t.Name] = append(members[t.Name], id)
 		}
 	}
@@ -318,17 +360,14 @@ func tagMixes(taste []tasteTrack, weights map[string]int, names map[string]strin
 			order = append(order, name)
 		}
 	}
-	sort.Slice(order, func(i, j int) bool {
-		if score[order[i]] != score[order[j]] {
-			return score[order[i]] > score[order[j]]
-		}
-		return order[i] < order[j]
-	})
+	sortByScore(order, score)
 
 	own := map[string][]deezer.Track{}
 	byArtist := map[string][]tasteTrack{}
 	for _, t := range taste {
-		byArtist[t.ArtistID] = append(byArtist[t.ArtistID], t)
+		if slices.Contains(top, t.ArtistID) {
+			byArtist[t.ArtistID] = append(byArtist[t.ArtistID], t)
+		}
 	}
 	for id, ts := range byArtist {
 		sort.SliceStable(ts, func(i, j int) bool {
@@ -484,10 +523,11 @@ func (s *Server) mixTracks(r *http.Request, userID, id string) (mix, []deezer.Tr
 		return mix{}, nil, errNoMix
 	}
 	p := plans[i]
-	if p.Kind != "tag" {
-		return p.mix, p.tracks, nil
+	tracks := p.tracks
+	if p.Kind == "tag" {
+		tracks = s.tagMixTracks(p, dailyRand(userID, id, time.Now()))
 	}
-	tracks := cloneTracks(s.tagMixTracks(p, dailyRand(userID, id, time.Now())))
+	tracks = cloneTracks(tracks)
 	s.overlayFor(nil, nil, tracks)
 	return p.mix, visibleTracks(r, tracks), nil
 }

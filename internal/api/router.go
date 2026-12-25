@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -302,7 +303,16 @@ func (s *Server) authed(next http.HandlerFunc) http.Handler {
 		ctx := context.WithValue(r.Context(), userIDCtxKey, claims.UserID)
 		ctx = context.WithValue(ctx, isAdminCtxKey, isAdmin)
 		next(w, r.WithContext(ctx))
+		if editsCatalog(r) {
+			s.cache.forget(mixesKeys)
+		}
 	})
+}
+
+var catalogEdits = []string{"/api/artists/", "/api/albums/", "/api/tracks/", "/api/uploads/"}
+
+func editsCatalog(r *http.Request) bool {
+	return r.Method != http.MethodGet && slices.ContainsFunc(catalogEdits, func(prefix string) bool { return strings.HasPrefix(r.URL.Path, prefix) })
 }
 
 func currentUser(r *http.Request) string {

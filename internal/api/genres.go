@@ -31,32 +31,10 @@ type genre struct {
 func (s *Server) handleGenres(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
 	list, err := cached(&s.cache, "genres:"+userID, genresTTL, func() ([]genre, error) {
-		taste, err := s.tasteOf(r, userID)
+		mine, err := s.mixesOf(r, userID)
 		if err != nil {
 			return nil, err
 		}
-		weights, _ := artistWeights(taste)
-		top := topArtists(weights, mixTopArtists)
-		tags, err := s.tagsOf(top)
-		if err != nil {
-			return nil, err
-		}
-		score := map[string]float64{}
-		for _, id := range top {
-			for _, t := range tags[id] {
-				score[t.Name] += float64(weights[id]) * float64(t.Count) / 100
-			}
-		}
-		mine := make([]string, 0, len(score))
-		for name := range score {
-			mine = append(mine, name)
-		}
-		sort.Slice(mine, func(i, j int) bool {
-			if score[mine[i]] != score[mine[j]] {
-				return score[mine[i]] > score[mine[j]]
-			}
-			return mine[i] < mine[j]
-		})
 		popular, err := s.idList(`
 			SELECT t->>'name' FROM artist_tags, jsonb_array_elements(tags) t
 			 GROUP BY 1 HAVING count(*) >= 2 ORDER BY count(*) DESC, 1 LIMIT $1`, genreTiles)
@@ -65,7 +43,7 @@ func (s *Server) handleGenres(w http.ResponseWriter, r *http.Request) {
 		}
 		out := []genre{}
 		seen := map[string]bool{}
-		for _, name := range append(mine, popular...) {
+		for _, name := range slices.Concat(mine.genres, popular) {
 			slug := tagSlug(name)
 			if slug == "" || seen[slug] || len(out) == genreTiles {
 				continue
@@ -150,9 +128,18 @@ func (s *Server) genrePage(r *http.Request, userID, slug string) (*genrePage, er
 
 	page := &genrePage{Genre: genre{Slug: slug, Name: name}, Own: []deezer.Track{}, Artists: []deezer.Artist{}, Tracks: []deezer.Track{}}
 
-	taste, err := s.tasteOf(r, userID)
-	if err != nil {
-		return nil, err
+	var taste []tasteTrack
+	mine, err := s.mixesFrom(r, userID, func() (list []tasteTrack, err error) {
+		taste, err = s.tasteOf(r, userID)
+		return taste, err
+	})
+	if err == nil && slices.ContainsFunc(mine.plans, func(p mixPlan) bool { return p.ID == "tag-"+slug }) {
+		page.MixID = "tag-" + slug
+	}
+	if taste == nil {
+		if taste, err = s.tasteOf(r, userID); err != nil {
+			return nil, err
+		}
 	}
 	sort.SliceStable(taste, func(i, j int) bool {
 		if taste[i].plays != taste[j].plays {
@@ -160,10 +147,10 @@ func (s *Server) genrePage(r *http.Request, userID, slug string) (*genrePage, er
 		}
 		return taste[i].liked.After(taste[j].liked)
 	})
-	mine := map[string]bool{}
+	played := map[string]bool{}
 	for _, t := range taste {
 		if inGenre[t.ArtistID] {
-			mine[t.ArtistID] = true
+			played[t.ArtistID] = true
 			if len(page.Own) < genreOwnTracks {
 				page.Own = append(page.Own, t.Track)
 			}
@@ -172,7 +159,7 @@ func (s *Server) genrePage(r *http.Request, userID, slug string) (*genrePage, er
 
 	var others []string
 	for _, id := range ids {
-		if !mine[id] && !isLocalID(id) && len(others) < genreArtists {
+		if !played[id] && !isLocalID(id) && len(others) < genreArtists {
 			others = append(others, id)
 		}
 	}
@@ -207,12 +194,6 @@ func (s *Server) genrePage(r *http.Request, userID, slug string) (*genrePage, er
 	}
 	if t := interleave(tops, genreMaxTracks); t != nil {
 		page.Tracks = t
-	}
-
-	if plans, err := s.planMixes(r, userID); err == nil {
-		if slices.ContainsFunc(plans, func(p mixPlan) bool { return p.ID == "tag-"+slug }) {
-			page.MixID = "tag-" + slug
-		}
 	}
 	return page, nil
 }

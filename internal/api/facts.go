@@ -111,11 +111,17 @@ func (s *Server) fetchFacts(ctx context.Context, id, name string) error {
 		return err
 	}
 	js, _ := json.Marshal(tags)
-	_, err = s.DB.Exec(
+	before, _ := s.artistTags(id)
+	if _, err := s.DB.Exec(
 		`INSERT INTO artist_tags (deezer_id, tags, name) VALUES ($1, $2, $3)
 		 ON CONFLICT (deezer_id) DO UPDATE SET tags = EXCLUDED.tags, name = EXCLUDED.name, updated_at = now()
-		 WHERE NOT artist_tags.custom`, id, js, name)
-	return err
+		 WHERE NOT artist_tags.custom`, id, js, name); err != nil {
+		return err
+	}
+	if after, _ := s.artistTags(id); !slices.Equal(before, after) {
+		s.forgetGenres()
+	}
+	return nil
 }
 
 func (s *Server) factsOf(ctx context.Context, a *musicbrainz.Artist) (factsRow, error) {

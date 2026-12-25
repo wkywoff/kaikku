@@ -115,6 +115,30 @@ func TestArtistFacts_FromMusicBrainz(t *testing.T) {
 	}
 }
 
+func TestArtistFacts_NewGenresReachTheMixes(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, artist_tags, artist_facts`) }
+	clean()
+	t.Cleanup(clean)
+	srv.MusicBrainz = newFakeMusicBrainz(t).client()
+	kept := func() bool { return srv.cache.has(mixesKey(userIDOf(t, router, token)) + "false") }
+	open := func() { call(t, router, "GET", "/api/me/mixes", token, "", http.StatusOK) }
+	open()
+	if err := srv.fetchFacts(context.Background(), "1", "Test Artist"); err != nil {
+		t.Fatal(err)
+	}
+	if kept() {
+		t.Error("the artist has genres now, but the mixes made without them are kept")
+	}
+	open()
+	if err := srv.fetchFacts(context.Background(), "1", "Test Artist"); err != nil {
+		t.Fatal(err)
+	}
+	if !kept() {
+		t.Error("nothing has changed, but everyone's mixes are gone")
+	}
+}
+
 func TestArtistFacts_PendingWhileLoading(t *testing.T) {
 	router, token, f := newBioTestServer(t)
 	var queued []func()

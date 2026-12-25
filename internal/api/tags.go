@@ -137,6 +137,7 @@ func (s *Server) handleDeleteArtistTags(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) forgetGenres() {
+	s.cache.forget(mixesKeys)
 	s.cache.forget("genres:")
 	s.cache.forget("genre:")
 }

@@ -79,6 +79,13 @@ func cachedUntil[T any](c *ttlCache, key string, load func() (T, time.Time, erro
 	return v, e.err
 }
 
+func (c *ttlCache) has(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[key]
+	return ok && (e.loading() || e.fresh(time.Now()))
+}
+
 func (c *ttlCache) entry(key string) (e *ttlEntry, mine bool) {
 	now := time.Now()
 	c.mu.Lock()
