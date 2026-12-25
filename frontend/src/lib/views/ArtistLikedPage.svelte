@@ -16,7 +16,7 @@
   import { setRouteTitle } from '../stores/title.js';
   import { playRows, playingContext, isContext, playAlbum } from '../library.js';
   import { likedIds, savedAlbumIds, collectionLoaded, loadCollection } from '../stores/collection.js';
-  import { refreshOnReturn } from '../refreshOnReturn.js';
+  import { refreshAfterOutage, refreshOnReturn } from '../refresh.js';
   import { rowFromCollectionTrack } from '../rows.js';
   import { recordTypeLabel, year } from '../format.js';
   import { albumMenuItems } from '../cardMenu.js';
@@ -45,6 +45,7 @@
   $: load(id);
   loadCollection();
   onDestroy(refreshOnReturn(() => load(id)));
+  onDestroy(refreshAfterOutage(() => load(id)));
 
   async function load(artistId) {
     error = '';

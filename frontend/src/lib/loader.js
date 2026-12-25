@@ -4,7 +4,7 @@ import { retryDelay } from './stores/player/outage.js';
 
 const TIMEOUT_MS = 15000;
 
-export function createLoader(request, apply) {
+export function createLoader(request, apply, afterOutage = () => {}) {
   const loaded = writable(false);
   const tried = writable(false);
   let turn = 0;
@@ -28,9 +28,11 @@ export function createLoader(request, apply) {
     if (mine !== turn) return;
     flight = null;
     if (answer) {
+      const outage = tries > 0;
       tries = 0;
       apply(answer);
       loaded.set(true);
+      if (outage) afterOutage();
     } else retry = setTimeout(reload, retryDelay(tries++));
     tried.set(true);
   }

@@ -3,7 +3,9 @@
 </script>
 
 <script>
+  import { onDestroy } from 'svelte';
   import { api } from '../api.js';
+  import { refreshAfterOutage } from '../refresh.js';
   import { nowPlaying, isPlaying as playerPlaying } from '../stores/player.js';
   import { paths, link } from '../stores/nav.js';
   import { pageTint } from '../stores/theme.js';
@@ -35,10 +37,14 @@
       giveUp();
     }
   }
-  loadPart(api.recent, (d) => (recent = cached.recent = d.items), () => (recent = recent ?? []));
-  loadPart(api.mixes, (d) => (mixes = cached.mixes = d.mixes), () => (mixes = mixes ?? []));
-  loadPart(api.newReleases, (d) => (releases = cached.releases = d.albums), () => (releases = releases ?? []));
-  loadPart(api.suggestions, (d) => (suggestions = cached.suggestions = d), () => (suggestions = suggestions ?? { artists: [], based_on: [] }));
+  function load() {
+    loadPart(api.recent, (d) => (recent = cached.recent = d.items), () => (recent = recent ?? []));
+    loadPart(api.mixes, (d) => (mixes = cached.mixes = d.mixes), () => (mixes = mixes ?? []));
+    loadPart(api.newReleases, (d) => (releases = cached.releases = d.albums), () => (releases = releases ?? []));
+    loadPart(api.suggestions, (d) => (suggestions = cached.suggestions = d), () => (suggestions = suggestions ?? { artists: [], based_on: [] }));
+  }
+  load();
+  onDestroy(refreshAfterOutage(load));
 
   $: ready = [
     recent !== null && $collectionTried,

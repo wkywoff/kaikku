@@ -1,6 +1,7 @@
 import { derived, writable, get } from 'svelte/store';
 import { api } from '../api.js';
 import { createLoader } from '../loader.js';
+import { outageOver } from '../refresh.js';
 import { PART, createSongAdder } from '../songAdder.js';
 import { toast } from './toast.js';
 import { translate } from '../i18n.js';
@@ -68,6 +69,7 @@ const idsLoader = createLoader(
     setFromServer(savedAlbumIds, albums, askedAt);
     setFromServer(followedIds, artists || [], askedAt);
   },
+  outageOver,
 );
 const playlistsLoader = createLoader(api.playlists, (found) => playlists.set(found));
 

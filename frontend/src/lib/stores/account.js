@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { createLoader } from '../loader.js';
-import { refreshOnReturn } from '../refreshOnReturn.js';
+import { refreshOnReturn } from '../refresh.js';
 import { loadCollection } from './collection.js';
 import { me } from './me.js';
 

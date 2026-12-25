@@ -75,6 +75,7 @@ function hold(request) {
   };
 }
 
+const { refreshAfterOutage } = await import('../src/lib/refresh.js');
 const { loadAccount } = await import('../src/lib/stores/account.js');
 const { me } = await import('../src/lib/stores/me.js');
 const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson, addToPlaylist: copyInto, createPlaylist } =
@@ -209,6 +210,30 @@ test('a refused press goes back to what the server has', async () => {
   server.liked = [];
   await loadCollection();
   assert.deepEqual(likes(), []);
+});
+
+test('once the connection is back, pages ask again for what they could not get', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let refreshed = 0;
+    const leave = refreshAfterOutage(() => refreshed++);
+    await loadCollection();
+    assert.equal(refreshed, 0, 'no outage, nothing to repeat');
+    down.add('/api/me/collection');
+    await loadCollection();
+    await pass(1000);
+    down.clear();
+    await pass(2000);
+    assert.equal(refreshed, 1);
+    leave();
+    down.add('/api/me/collection');
+    await loadCollection();
+    down.clear();
+    await pass(1000);
+    assert.equal(refreshed, 1, 'a page that was left is not asked');
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('following a person back brings their playlists at once', async () => {

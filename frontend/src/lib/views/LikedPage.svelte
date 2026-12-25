@@ -7,9 +7,9 @@
   import { t } from '../i18n.js';
   import { pageTint, LIKED_TINT } from '../stores/theme.js';
   import { playRows, playingContext, isContext } from '../library.js';
-  import { collectionLoaded, loadCollection } from '../stores/collection.js';
+  import { loadCollection } from '../stores/collection.js';
   import { likedSongs, loadLikedSongs } from '../stores/likedSongs.js';
-  import { refreshOnReturn } from '../refreshOnReturn.js';
+  import { refreshAfterOutage, refreshOnReturn } from '../refresh.js';
   import { me } from '../stores/me.js';
   import { filterRows } from '../rows.js';
   import FilterBox from '../components/FilterBox.svelte';
@@ -41,11 +41,10 @@
     }
   }
   const refresh = () => loadCollection().then(load);
-  const loadAfterOutage = () => error && load();
   load();
   refresh();
   onDestroy(refreshOnReturn(refresh));
-  $: if ($collectionLoaded) loadAfterOutage();
+  onDestroy(refreshAfterOutage(load));
 
   $: rows = $likedSongs || [];
   let filter = '';

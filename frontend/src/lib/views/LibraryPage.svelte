@@ -13,7 +13,7 @@
   import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist } from '../library.js';
   import { playLiked } from '../stores/likedSongs.js';
   import { likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, playlistsLoaded, loadCollection, createPlaylist } from '../stores/collection.js';
-  import { refreshOnReturn } from '../refreshOnReturn.js';
+  import { refreshAfterOutage, refreshOnReturn } from '../refresh.js';
   import { recordTypeLabel, tracksCount } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -71,6 +71,7 @@
   load();
   loadCollection();
   onDestroy(refreshOnReturn(load));
+  onDestroy(refreshAfterOutage(load));
 
   $: shownAlbums = $collectionLoaded ? albums.filter((a) => $savedAlbumIds.has(a.id)) : albums;
   $: shownArtists = $collectionLoaded ? artists.filter((a) => $followedIds.has(a.id)) : artists;
@@ -90,7 +91,7 @@
     { key: 'added', label: $t('sort.recentlyAdded') },
     { key: 'alpha', label: $t('sort.alpha') },
   ];
-  $: empty = !loading && $collectionLoaded && $playlistsLoaded && !$likedCount && !mine.length && !shownAlbums.length && !shownArtists.length;
+  $: empty = !loading && $collectionLoaded && $playlistsLoaded && !$likedCount && !mine.length && !$savedAlbumIds.size && !$followedIds.size;
 
   $: playingCtx = $playerPlaying ? $playingContext : null;
   $: isPlaying = (kind, id = '') => isContext(playingCtx, kind, id);
