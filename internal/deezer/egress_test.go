@@ -497,3 +497,80 @@ func TestRegion_ClosedWayDoesntHaveTheLastWord(t *testing.T) {
 		t.Errorf("without an open way the closed one's answer is all there is, got %v", err)
 	}
 }
+
+type flakyRT struct {
+	n     atomic.Int32
+	bad   int32
+	delay time.Duration
+}
+
+func (rt *flakyRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	if rt.n.Add(1) <= rt.bad {
+		time.Sleep(rt.delay)
+		return nil, errors.New("connection reset by peer")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func onlyWayIsProxy(t *testing.T, rt http.RoundTripper) (*Client, *egress) {
+	t.Helper()
+	open, _ := regionServer(t, true)
+	c, p := clientVia(t, open.URL, open.URL)
+	p.http = &http.Client{Transport: rt}
+	c.egresses[0].setClosed(true, "HK")
+	return c, p
+}
+
+func TestRegion_QuickProxyFailureIsTriedOnceMore(t *testing.T) {
+	rt := &flakyRT{bad: 1}
+	c, p := onlyWayIsProxy(t, rt)
+	if albums, err := c.GetArtistAlbums("27", 10); err != nil || len(albums) != 1 {
+		t.Fatalf("one dropped connection failed the list: %+v %v", albums, err)
+	}
+	if rt.n.Load() != 2 || !p.up() {
+		t.Errorf("%d tries, up %v; want 2 tries and no pause", rt.n.Load(), p.up())
+	}
+	if _, err := c.GetArtistAlbums("28", 10); err != nil {
+		t.Errorf("the next list: %v", err)
+	}
+
+	rt = &flakyRT{bad: 100}
+	c, p = onlyWayIsProxy(t, rt)
+	if _, err := c.GetArtistAlbums("27", 10); err == nil {
+		t.Error("a dead proxy gave a list")
+	}
+	if rt.n.Load() != 2 || p.fails != 1 {
+		t.Errorf("a dead proxy: %d tries, %d failures; want 2 and 1", rt.n.Load(), p.fails)
+	}
+}
+
+func TestRegion_AlbumDoesntWaitForTheProxysSecondTry(t *testing.T) {
+	c, closedHits, _ := closedAndOpen(t, answer(okTrack), answer(okTrack), 1, 5*time.Second)
+	p := c.egresses[1]
+	p.http = &http.Client{Transport: &flakyRT{bad: 100}}
+	p.fails, p.downUntil = 1, time.Now()
+	start := time.Now()
+	if _, err := c.GetTrack("1"); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second || closedHits.Load() != 1 {
+		t.Errorf("took %s, the free direct way was asked %d times", d, closedHits.Load())
+	}
+	if p.probing || p.fails != 1 {
+		t.Errorf("one try proves nothing: probing %v, %d failures", p.probing, p.fails)
+	}
+}
+
+func TestRegion_SlowProxyFailureIsNotRepeated(t *testing.T) {
+	old := quickFailure
+	quickFailure = 20 * time.Millisecond
+	t.Cleanup(func() { quickFailure = old })
+	rt := &flakyRT{bad: 100, delay: 60 * time.Millisecond}
+	c, _ := onlyWayIsProxy(t, rt)
+	if _, err := c.GetArtistAlbums("27", 10); err == nil {
+		t.Error("a dead proxy gave a list")
+	}
+	if rt.n.Load() != 1 {
+		t.Errorf("%d tries after a timeout, want 1", rt.n.Load())
+	}
+}

@@ -40,6 +40,7 @@ type egress struct {
 var (
 	proxyDownFor        = time.Minute
 	proxyOnlyWayDownFor = 10 * time.Second
+	quickFailure        = time.Second
 )
 
 const proxyDownMax = 10 * time.Minute
@@ -143,6 +144,12 @@ func (e *egress) claim() bool {
 	}
 	e.probing = true
 	return true
+}
+
+func (e *egress) unclaim() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.probing = false
 }
 
 func noAnswer(err error) bool {

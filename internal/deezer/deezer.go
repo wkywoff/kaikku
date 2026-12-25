@@ -255,9 +255,13 @@ func (c *Client) fetch(path string, out any, closedOK bool) (closed bool, err er
 			}
 			return false, c.unavailable()
 		}
-		err := c.getOnce(e, path, out)
+		certain, err := c.ask(e, path, out, closedOK)
 		if e.proxy {
-			e.done(err, c.pauseLimit(e))
+			if certain {
+				e.done(err, c.pauseLimit(e))
+			} else {
+				e.unclaim()
+			}
 			if noAnswer(err) && avoid == nil {
 				avoid, proxyErr = e, err
 				continue
@@ -277,6 +281,23 @@ func (c *Client) fetch(path string, out any, closedOK bool) (closed bool, err er
 		}
 		return e.isClosed(), err
 	}
+}
+
+func (c *Client) ask(e *egress, path string, out any, closedOK bool) (certain bool, err error) {
+	started := time.Now()
+	err = c.getOnce(e, path, out)
+	if !e.proxy || !noAnswer(err) || c.openOther(e) || time.Since(started) > quickFailure {
+		return true, err
+	}
+	if e.limiter != nil {
+		if ok, _ := e.limiter.tryTake(); !ok {
+			if closedOK {
+				return false, err
+			}
+			c.waits.waited(e.limiter.wait())
+		}
+	}
+	return true, c.getOnce(e, path, out)
 }
 
 func (c *Client) getOnce(e *egress, path string, out any) error {

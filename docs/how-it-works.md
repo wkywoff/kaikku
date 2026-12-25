@@ -55,7 +55,9 @@ top tracks and search need `DEEZER_PROXY`; with no open way out they fail
 instead of showing empty pages. Single albums, tracklists, artists and tracks
 are still served to a closed IP, so they use it too when the open way out has
 no room left. Such an IP may be told that a release doesn't exist when it only
-isn't sold in that country, so this answer is checked through the open way. Changes are logged as
+isn't sold in that country, so this answer is checked through the open way. When
+the proxy is the only open way, a request that fails quickly is tried through it
+once more before it rests for 10 seconds. Changes are logged as
 `deezer: direct is closed`. The worker only looks up single tracks, so it stays
 on the direct IP.
 
