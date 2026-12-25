@@ -2,6 +2,7 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { modal } from '../modal.js';
+  import { pressOutside } from '../pressOutside.js';
   import { t } from '../i18n.js';
   import X from '@lucide/svelte/icons/x';
 
@@ -23,8 +24,7 @@
   });
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="backdrop" use:modal={{ close: dismiss, lift }} transition:fade={{ duration: 120 }} on:click|self={dismiss} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
+<div class="backdrop" use:modal={{ close: dismiss, lift }} transition:fade={{ duration: 120 }} use:pressOutside={dismiss} role="dialog" tabindex="-1" aria-modal="true" aria-label={title}>
   <form class="dialog" style:width="min({width}px, 100%)" transition:scale={{ start: 0.96, duration: 150 }} on:submit|preventDefault={onSubmit}>
     <div class="head">
       <h2>{title}</h2>
