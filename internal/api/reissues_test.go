@@ -1,0 +1,171 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"kaikku/internal/deezer"
+)
+
+const goneAnswer = `{"error":{"type":"DataException","message":"no data","code":800}}`
+
+func reissueServer(t *testing.T) (*sql.DB, http.Handler, string, *Server, string) {
+	t.Helper()
+	db, router, token, srv := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, liked_tracks, artist_tags, track_checks`) }
+	clean()
+	t.Cleanup(clean)
+	old := reissueLimit
+	reissueLimit = deezer.NewLimiter(1000, time.Second)
+	t.Cleanup(func() { reissueLimit = old })
+
+	mux := http.NewServeMux()
+	cdn := httptest.NewServer(mux)
+	t.Cleanup(cdn.Close)
+	song := func(path string, id int, readable bool, isrc string, seconds, album int, cover string) {
+		mux.HandleFunc("/track/"+path, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"id":%d,"title":"Song %d","readable":%t,"isrc":%q,"duration":%d,"artist":{"id":1,"name":"Test Artist"},"album":{"id":%d,"title":"Release %d","cover_xl":"%s/cover/%s"}}`,
+				id, id, readable, isrc, seconds, album, album, cdn.URL, cover)
+		})
+	}
+	album := func(id int, answer string) {
+		mux.HandleFunc(fmt.Sprintf("/album/%d", id), func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(answer)) })
+	}
+	song("601", 601, false, "MOVED", 124, 61, "dead")
+	song("isrc:MOVED", 602, true, "MOVED", 125, 62, "new")
+	album(61, `{"id":62,"title":"Release 62"}`)
+	song("603", 603, false, "DELETED", 100, 63, "dead")
+	song("isrc:DELETED", 603, false, "DELETED", 100, 63, "dead")
+	album(63, goneAnswer)
+	song("604", 604, true, "FINE", 100, 64, "fine")
+	song("605", 605, false, "REGION", 100, 65, "fine")
+	song("isrc:REGION", 606, true, "REGION", 100, 66, "new")
+	album(65, `{"id":65,"title":"Release 65"}`)
+	song("607", 607, false, "EDIT", 100, 63, "dead")
+	song("isrc:EDIT", 608, true, "EDIT", 180, 67, "new")
+	mux.HandleFunc("/track/609", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(goneAnswer)) })
+	mux.HandleFunc("/cover/dead", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/cover/d41d8cd98f00b204e9800998ecf8427e/1.jpg", http.StatusFound)
+	})
+	mux.HandleFunc("/cover/", func(http.ResponseWriter, *http.Request) {})
+	srv.Deezer = deezer.NewClientWithBaseURL(cdn.URL)
+	return db, router, token, srv, cdn.URL
+}
+
+func savedSong(id, album int, isrc, cover string) string {
+	return fmt.Sprintf(`{"id":"%d","title":"Song %d","artist":"Test Artist","artist_id":"1","album":"Release %d","album_id":"%d","cover_url":%q,"duration_ms":124000,"isrc":%q}`,
+		id, id, album, album, cover, isrc)
+}
+
+func like(t *testing.T, db *sql.DB, user string, id int, meta string) {
+	t.Helper()
+	if _, err := db.Exec(`INSERT INTO liked_tracks (user_id, deezer_id, meta) VALUES ($1, $2, $3)`, user, fmt.Sprint(id), meta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReissueBatch(t *testing.T) {
+	db, router, token, srv, cdn := reissueServer(t)
+	me := userIDOf(t, router, token)
+	dead := cdn + "/cover/dead"
+	for id, album := range map[int]int{601: 61, 603: 63, 604: 64, 605: 65, 607: 63} {
+		like(t, db, me, id, savedSong(id, album, "", dead))
+	}
+	like(t, db, me, 609, savedSong(609, 61, "MOVED", dead))
+
+	if srv.reissueBatch(context.Background()) {
+		t.Error("everything fits into one batch")
+	}
+	got := map[string]string{}
+	rows, err := db.Query(`SELECT deezer_id, COALESCE(successor_id, '-') || ' ' || (dead_cover IS NOT NULL)::text FROM track_checks`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id, state string
+		rows.Scan(&id, &state)
+		got[id] = state
+	}
+	rows.Close()
+	want := map[string]string{
+		"601": "602 true", "603": "- true", "604": "- false", "605": "- false", "607": "- true", "609": "602 true",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("checks: %v\nwant %v", got, want)
+	}
+
+	db.Exec(`UPDATE track_checks SET checked_at = '2020-01-01'`)
+	db.Exec(`UPDATE track_checks SET checked_at = now() WHERE deezer_id <> '601'`)
+	srv.reissueBatch(context.Background())
+	var stale int
+	db.QueryRow(`SELECT count(*) FROM track_checks WHERE checked_at < now() - interval '1 day'`).Scan(&stale)
+	if stale != 0 {
+		t.Errorf("%d old checks were not repeated", stale)
+	}
+}
+
+func TestReissuedSongTakesTheNewRelease(t *testing.T) {
+	db, router, token, srv, cdn := reissueServer(t)
+	me := userIDOf(t, router, token)
+	dead, fresh := cdn+"/cover/dead", cdn+"/cover/new"
+	like(t, db, me, 601, savedSong(601, 61, "MOVED", dead))
+	like(t, db, me, 603, savedSong(603, 63, "DELETED", dead))
+	for i, id := range []int{601, 603} {
+		if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at) VALUES ($1, $2, $3, 'album', $4, now() - $5 * interval '1 hour')`,
+			me, fmt.Sprint(id), savedSong(id, id-540, "", dead), fmt.Sprint(id-540), i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var playlist struct{ ID string }
+	json.Unmarshal(call(t, router, "POST", "/api/playlists", token, `{"title":"Mine"}`, http.StatusCreated), &playlist)
+	for i, id := range []int{603, 601} {
+		if _, err := db.Exec(`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta) VALUES ($1, $2, $3, $4)`,
+			playlist.ID, i, fmt.Sprint(id), savedSong(id, id-540, "", dead)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.reissueBatch(context.Background())
+
+	state := func(path string) string {
+		var body struct{ Tracks []deezer.Track }
+		json.Unmarshal(call(t, router, "GET", path, token, "", http.StatusOK), &body)
+		var out []string
+		for _, tr := range body.Tracks {
+			out = append(out, fmt.Sprintf("%s:%s:%s:%s", tr.ID, tr.AlbumID, tr.Album, strings.TrimPrefix(tr.CoverURL, cdn)))
+		}
+		return strings.Join(out, " ")
+	}
+	const moved, deleted = "601:62:Release 62:/cover/new", "603:63:Release 63:"
+	if got := state("/api/me/liked"); got != deleted+" "+moved && got != moved+" "+deleted {
+		t.Errorf("liked: %s", got)
+	}
+	if got := state("/api/playlists/" + playlist.ID); got != deleted+" "+moved {
+		t.Errorf("playlist: %s", got)
+	}
+	var lists struct{ Mine []playlistInfo }
+	json.Unmarshal(call(t, router, "GET", "/api/playlists", token, "", http.StatusOK), &lists)
+	if len(lists.Mine) != 1 || strings.Join(lists.Mine[0].Covers, " ") != fresh {
+		t.Errorf("playlist covers: %+v", lists.Mine)
+	}
+	var recent struct{ Items []recentItem }
+	json.Unmarshal(call(t, router, "GET", "/api/me/recent", token, "", http.StatusOK), &recent)
+	if len(recent.Items) != 2 || recent.Items[0].Album.ID != "62" || recent.Items[0].Album.CoverURL != fresh ||
+		recent.Items[1].Album.ID != "63" || recent.Items[1].Album.CoverURL != "" {
+		t.Errorf("recent: %+v", recent.Items)
+	}
+
+	if _, err := db.Exec(`WITH a AS (INSERT INTO artists (name, deezer_id) VALUES ('Test Artist', '1') RETURNING id)
+		INSERT INTO albums (artist_id, title, deezer_id, edited) SELECT id, 'My title', '61', true FROM a`); err != nil {
+		t.Fatal(err)
+	}
+	if got := state("/api/me/liked"); !strings.Contains(got, "601:61:My title:/cover/new") {
+		t.Errorf("an admin's edit of the old release must win: %s", got)
+	}
+}

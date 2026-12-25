@@ -1,0 +1,217 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/lib/pq"
+
+	"kaikku/internal/deezer"
+)
+
+const (
+	reissueFirstPass = 10 * time.Minute
+	reissueEvery     = time.Hour
+	reissuePasses    = 4
+	reissueBatchSize = 300
+	reissueRecheck   = 14 * 24 * time.Hour
+)
+
+var reissueLimit = deezer.NewLimiter(3, 5*time.Second)
+
+type trackCheck struct {
+	albumID   string
+	deadCover string
+	successor *deezer.Track
+	albumKept bool
+}
+
+func (c trackCheck) apply(t *deezer.Track) {
+	if c.successor != nil && !c.albumKept && t.AlbumID == c.albumID {
+		t.AlbumID, t.Album, t.CoverURL = c.successor.AlbumID, c.successor.Album, c.successor.CoverURL
+		return
+	}
+	if c.deadCover == "" || t.CoverURL != c.deadCover {
+		return
+	}
+	t.CoverURL = ""
+	if c.successor != nil {
+		t.CoverURL = c.successor.CoverURL
+	}
+}
+
+func (s *Server) followReissues(tracks []deezer.Track) {
+	if len(tracks) == 0 {
+		return
+	}
+	ids := make([]string, len(tracks))
+	for i, t := range tracks {
+		ids[i] = t.ID
+	}
+	checks := s.reissuesOf(ids)
+	for i := range tracks {
+		checks[tracks[i].ID].apply(&tracks[i])
+	}
+}
+
+func (s *Server) reissuesOf(ids []string) map[string]trackCheck {
+	out := map[string]trackCheck{}
+	rows, err := s.DB.Query(`
+		SELECT c.deezer_id, COALESCE(c.album_id, ''), COALESCE(c.dead_cover, ''), c.successor,
+		       COALESCE(a.edited OR a.cover_custom OR a.hidden OR a.artist_ids IS NOT NULL OR a.tracklist IS NOT NULL, false)
+		  FROM track_checks c LEFT JOIN albums a ON a.deezer_id = c.album_id
+		 WHERE c.deezer_id = ANY($1) AND (c.successor_id IS NOT NULL OR c.dead_cover IS NOT NULL)`, pq.Array(ids))
+	if err != nil {
+		log.Printf("reissues: %v", err)
+		return out
+	}
+	for rows.Next() {
+		var id string
+		var c trackCheck
+		var successor []byte
+		if rows.Scan(&id, &c.albumID, &c.deadCover, &successor, &c.albumKept) != nil {
+			continue
+		}
+		if successor != nil && json.Unmarshal(successor, &c.successor) != nil {
+			c.successor = nil
+		}
+		out[id] = c
+	}
+	closeRows("reissues", rows)
+	return out
+}
+
+func (s *Server) StartReissues(ctx context.Context) {
+	go every(ctx, reissueFirstPass, reissueEvery, func() {
+		inPasses(ctx, "reissues", reissuePasses, s.reissueBatch)
+	})
+}
+
+func (s *Server) reissueBatch(ctx context.Context) bool {
+	todo, err := s.idList(`
+		SELECT x.deezer_id FROM (
+			SELECT deezer_id, 0 AS turn FROM liked_tracks
+			UNION ALL SELECT deezer_id, 1 FROM playlist_items
+			UNION ALL SELECT deezer_id, 2 FROM plays WHERE played_at > now() - interval '180 days') x
+		  LEFT JOIN track_checks c ON c.deezer_id = x.deezer_id
+		 WHERE x.deezer_id ~ '^[1-9][0-9]*$'
+		   AND (c.checked_at IS NULL OR c.checked_at < now() - $1 * interval '1 second')
+		 GROUP BY x.deezer_id
+		 ORDER BY min(x.turn), random()
+		 LIMIT $2`, int(reissueRecheck.Seconds()), reissueBatchSize)
+	if err != nil {
+		log.Printf("reissues: %v", err)
+		return false
+	}
+	return workThrough(ctx, "reissues", todo, s.checkReissue) && len(todo) == reissueBatchSize
+}
+
+func (s *Server) checkReissue(ctx context.Context, id string) error {
+	if err := reissueLimit.WaitContext(ctx); err != nil {
+		return err
+	}
+	known, playable, err := s.Deezer.LiveTrack(id)
+	if deezer.NotFound(err) {
+		known, err = s.savedTrack(id)
+	}
+	if err != nil {
+		return err
+	}
+	check := trackCheck{albumID: known.AlbumID}
+	if !playable {
+		if check, err = s.checkGoneTrack(ctx, id, known); err != nil {
+			return err
+		}
+	}
+	return s.storeTrackCheck(id, check)
+}
+
+func (s *Server) checkGoneTrack(ctx context.Context, id string, known deezer.Track) (trackCheck, error) {
+	check := trackCheck{albumID: known.AlbumID}
+	if !validDeezerID(known.AlbumID) {
+		return check, nil
+	}
+	if err := reissueLimit.WaitContext(ctx); err != nil {
+		return check, err
+	}
+	if gone, err := s.Deezer.AlbumGone(known.AlbumID); err != nil || !gone {
+		return check, err
+	}
+	if known.CoverURL != "" {
+		gone, err := s.Deezer.CoverGone(known.CoverURL)
+		if err != nil {
+			return check, err
+		}
+		if gone {
+			check.deadCover = known.CoverURL
+		}
+	}
+	var err error
+	check.successor, err = s.findSuccessor(ctx, id, known)
+	return check, err
+}
+
+func (s *Server) findSuccessor(ctx context.Context, id string, known deezer.Track) (*deezer.Track, error) {
+	if known.ISRC == "" {
+		return nil, nil
+	}
+	if err := reissueLimit.WaitContext(ctx); err != nil {
+		return nil, err
+	}
+	found, playable, err := s.Deezer.LiveTrack("isrc:" + known.ISRC)
+	if deezer.NotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !playable || found.ID == id || !sameLength(found.DurationMs, known.DurationMs) {
+		return nil, nil
+	}
+	return &found, nil
+}
+
+func sameLength(a, b int) bool {
+	return a-b <= sameRecordingDurationMs && b-a <= sameRecordingDurationMs
+}
+
+func (s *Server) savedTrack(id string) (deezer.Track, error) {
+	var t deezer.Track
+	var meta []byte
+	err := s.DB.QueryRow(`
+		SELECT meta FROM (
+			SELECT meta FROM liked_tracks WHERE deezer_id = $1
+			UNION ALL SELECT meta FROM playlist_items WHERE deezer_id = $1
+			UNION ALL SELECT meta FROM plays WHERE deezer_id = $1) x
+		 ORDER BY COALESCE(meta->>'isrc', '') = '' LIMIT 1`, id).Scan(&meta)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, nil
+	}
+	if err != nil {
+		return t, err
+	}
+	return t, json.Unmarshal(meta, &t)
+}
+
+func (s *Server) storeTrackCheck(id string, c trackCheck) error {
+	var successorID, successor any
+	if c.successor != nil {
+		raw, err := json.Marshal(c.successor)
+		if err != nil {
+			return err
+		}
+		successorID, successor = c.successor.ID, raw
+		s.Deezer.ForgetAlbum(c.albumID)
+	}
+	_, err := s.DB.Exec(`
+		INSERT INTO track_checks (deezer_id, album_id, dead_cover, successor_id, successor)
+		VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5)
+		ON CONFLICT (deezer_id) DO UPDATE SET checked_at = now(), album_id = EXCLUDED.album_id,
+		   dead_cover = EXCLUDED.dead_cover, successor_id = EXCLUDED.successor_id, successor = EXCLUDED.successor`,
+		id, c.albumID, c.deadCover, successorID, successor)
+	return err
+}

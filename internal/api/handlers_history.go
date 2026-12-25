@@ -198,18 +198,24 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type row struct {
-		kind, id      string
-		meta, ctxMeta []byte
+		kind, id string
+		ctxMeta  []byte
 	}
 	var found []row
+	var played []deezer.Track
 	for rows.Next() {
 		var x row
-		if err := rows.Scan(&x.kind, &x.id, &x.meta, &x.ctxMeta); err != nil {
+		var meta []byte
+		if err := rows.Scan(&x.kind, &x.id, &meta, &x.ctxMeta); err != nil {
 			rows.Close()
 			serverError(w, r, "scan failed", err)
 			return
 		}
-		found = append(found, x)
+		var t deezer.Track
+		if json.Unmarshal(meta, &t) != nil {
+			continue
+		}
+		found, played = append(found, x), append(played, t)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -217,10 +223,14 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	saved := slices.Clone(played)
+	s.followReissues(played)
+
 	items := []recentItem{}
 	var albums []*deezer.Album
 	var artists []*deezer.Artist
-	for _, x := range found {
+	shown := map[string]bool{}
+	for i, x := range found {
 		if len(items) == recentLimit {
 			break
 		}
@@ -228,17 +238,24 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 		case "liked":
 			items = append(items, recentItem{Kind: "liked"})
 		case "album":
-			var t deezer.Track
-			if json.Unmarshal(x.meta, &t) != nil || x.id == "" {
+			if x.id == "" {
 				continue
 			}
+			t := played[i]
+			if saved[i].AlbumID == x.id {
+				x.id = t.AlbumID
+			}
+			if shown[x.id] {
+				continue
+			}
+			shown[x.id] = true
 			if t.AlbumID != "" && t.AlbumID != x.id {
 				if a := s.albumCard(x.id); a != nil {
 					items = append(items, recentItem{Kind: "album", Album: a})
 				}
 				continue
 			}
-			if t.CoverURL == "" {
+			if saved[i].CoverURL == "" {
 				if a := s.albumCard(x.id); a != nil {
 					items = append(items, recentItem{Kind: "album", Album: a})
 					continue
@@ -261,8 +278,11 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 			}
 			items = append(items, recentItem{Kind: "playlist", Playlist: &p})
 		case "mix":
-			var m mix
-			if json.Unmarshal(x.ctxMeta, &m) == nil && m.ID != "" {
+			m, current := s.mixCard(r, userID, x.id)
+			if !current && json.Unmarshal(x.ctxMeta, &m) != nil {
+				continue
+			}
+			if m.ID != "" {
 				items = append(items, recentItem{Kind: "mix", Mix: &m})
 			}
 		}

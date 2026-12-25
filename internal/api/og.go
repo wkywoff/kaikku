@@ -123,8 +123,8 @@ func (s *Server) ogMetaFor(kind, id, track string) ogMeta {
 		var n int
 		err := s.DB.QueryRow(`
 			SELECT p.title, u.username, COALESCE('/media/' || p.cover_key,
-			         (SELECT i.meta->>'cover_url' FROM playlist_items i
-			           WHERE i.playlist_id = p.id AND COALESCE(i.meta->>'cover_url', '') <> ''
+			         (SELECT `+playlistItemCover+` FROM playlist_items i
+			           WHERE i.playlist_id = p.id AND COALESCE(`+playlistItemCover+`, '') <> ''
 			             AND NOT EXISTS (SELECT 1 FROM tracks t JOIN albums a ON a.id = t.album_id
 			                              WHERE t.deezer_id = i.deezer_id AND (a.draft OR a.hidden))
 			           ORDER BY i.position LIMIT 1)),

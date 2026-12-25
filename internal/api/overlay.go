@@ -371,6 +371,7 @@ func (o *overlay) track(t *deezer.Track) {
 }
 
 func (s *Server) overlayFor(artists []*deezer.Artist, albums []*deezer.Album, tracks []deezer.Track) {
+	s.followReissues(tracks)
 	var artistIDs, albumIDs, trackIDs []string
 	for _, a := range artists {
 		artistIDs = append(artistIDs, a.ID)

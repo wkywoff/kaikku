@@ -166,7 +166,7 @@ func mergeRecordings(byTrack map[string]*wrappedCounter) map[string]*wrappedCoun
 		}
 		sig := signature{c.p.artistID, strings.ToLower(strings.TrimSpace(c.p.title))}
 		for _, other := range bySig[sig] {
-			if d := byTrack[other].p.durationMs - c.p.durationMs; d <= sameRecordingDurationMs && d >= -sameRecordingDurationMs {
+			if sameLength(byTrack[other].p.durationMs, c.p.durationMs) {
 				union(other, id)
 				break
 			}

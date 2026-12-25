@@ -320,15 +320,19 @@ type playlistInfo struct {
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
+const playlistItemCover = `(CASE WHEN i.meta->>'cover_url' = (SELECT dead_cover FROM track_checks WHERE deezer_id = i.deezer_id)
+	THEN (SELECT successor->>'cover_url' FROM track_checks WHERE deezer_id = i.deezer_id)
+	ELSE i.meta->>'cover_url' END)`
+
 const playlistSelect = `
 	SELECT p.id, p.title, p.description, p.is_public, u.id, u.username, p.user_id = $1,
 	       (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id),
 	       (SELECT COALESCE(sum((i.meta->>'duration_ms')::bigint), 0) FROM playlist_items i WHERE i.playlist_id = p.id),
 	       ARRAY(SELECT c FROM (
-	             SELECT DISTINCT ON (i.meta->>'cover_url') i.meta->>'cover_url' AS c, i.position
-	               FROM playlist_items i
-	              WHERE i.playlist_id = p.id AND COALESCE(i.meta->>'cover_url', '') <> ''
-	              ORDER BY i.meta->>'cover_url', i.position) x
+	             SELECT c, min(position) AS position FROM (
+	                    SELECT ` + playlistItemCover + ` AS c, i.position
+	                      FROM playlist_items i WHERE i.playlist_id = p.id) y
+	              WHERE COALESCE(c, '') <> '' GROUP BY c) x
 	             ORDER BY x.position LIMIT 4),
 	       p.cover_key, p.updated_at, p.created_at,
 	       p.user_id = $1 OR EXISTS (SELECT 1 FROM playlist_collaborators c WHERE c.playlist_id = p.id AND c.user_id = $1),

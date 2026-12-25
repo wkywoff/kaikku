@@ -37,6 +37,15 @@ tracklists and artist pages are cached in the `deezer_cache` table, so the
 cache survives restarts. `DEEZER_PROXY` adds a second IP and doubles the
 limit.
 
+Labels sometimes delete a release from Deezer and put it out again under new
+IDs. Every saved song (liked, in a playlist, played in the last 180 days) is
+checked every two weeks (`internal/api/reissues.go`, table `track_checks`): if
+its release is gone, the same recording is looked up by ISRC, and the saved
+song then shows the cover and album of the new one. Without a new one the dead
+cover is dropped, because Deezer's image server answers for it with a gray
+placeholder. What was saved isn't rewritten, and a release an admin edited
+stays as it is.
+
 Deezer withholds lists (discographies, top tracks, search) from IPs in
 countries it doesn't serve, with answers that look like empty results. The API
 asks `/infos` about each way out at start and every 5 minutes, and doesn't send
