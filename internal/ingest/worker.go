@@ -150,6 +150,8 @@ func ProcessJob(db *sql.DB, job *Job, stagingDir, storageDir string) {
 			text, attempt = "blocked: "+text, 0
 		case errors.Is(err, ytdlp.ErrSignIn):
 			text = "signin: " + text
+		case errors.Is(err, ytdlp.ErrNoMatch):
+			text = "match: " + text
 		}
 		_, _ = db.Exec(
 			`UPDATE ingest_jobs SET status='failed', error=$1, attempts = attempts + $3, updated_at=now() WHERE id=$2`,
@@ -176,7 +178,7 @@ func FailureKind(errText string) string {
 		return "signin"
 	case strings.HasPrefix(errText, "match:"):
 		return "not_found"
-	case strings.HasPrefix(errText, "download:"):
+	case strings.HasPrefix(errText, "download:"), strings.HasPrefix(errText, "search:"):
 		return "download"
 	case strings.HasPrefix(errText, "audio:"):
 		return "audio"
@@ -242,8 +244,11 @@ func searchAndDownload(db *sql.DB, job *Job, stagingDir string) (string, error) 
 			Explicit: ytdlp.NullBool(job.Explicit)},
 		searchCandidates, durationTolerance)
 	cancel()
-	if err != nil {
-		return "", fmt.Errorf("match: %w", err)
+	switch {
+	case errors.Is(err, ytdlp.ErrNoMatch):
+		return "", err
+	case err != nil:
+		return "", fmt.Errorf("search: %w", err)
 	}
 	return downloadFirst(db, job, videoIDs, stagingDir)
 }

@@ -31,7 +31,7 @@ func fakeYouTube(t *testing.T, found ...string) (searches *int, downloads *[]str
 	findMatches = func(context.Context, ytdlp.Want, int, int) ([]string, error) {
 		n++
 		if len(found) == 0 {
-			return nil, errors.New("youtube search returned no results")
+			return nil, fmt.Errorf("youtube search returned no results: %w", ytdlp.ErrNoMatch)
 		}
 		return found, nil
 	}
@@ -106,6 +106,13 @@ func TestProcessJob_VideoChoice(t *testing.T) {
 	st, e, _, n := run("deezer:505", "", "")
 	if st != "failed" || n != 1 || FailureKind(e) != "not_found" {
 		t.Fatalf("not found: %s %q attempts %d", st, e, n)
+	}
+
+	findMatches = func(context.Context, ytdlp.Want, int, int) ([]string, error) {
+		return nil, errors.New("Unable to connect to proxy")
+	}
+	if st, e, _, n := run("deezer:506", "", ""); st != "failed" || n != 1 || FailureKind(e) != "download" || !strings.Contains(e, "proxy") {
+		t.Fatalf("search through a dead proxy: %s %q attempts %d, want it filed as a failed download", st, e, n)
 	}
 }
 

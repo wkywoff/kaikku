@@ -176,7 +176,8 @@ Subsonic app. What works there: [docs/subsonic.md](docs/subsonic.md).
   `curl "https://api.deezer.com/search?q=test"`.
 - **A track doesn't download**: see the admin's **Not found** page.
   `match` means no suitable video on YouTube (give a link or a file);
-  `download` usually means yt-dlp is outdated:
+  `search` means YouTube couldn't be searched: check the network and
+  `YTDLP_PROXY`; `download` usually means yt-dlp is outdated:
   `docker compose exec api update-yt-dlp --restart`.
 - **Every download fails with "Sign in to confirm you're not a bot"**:
   YouTube refuses your server's IP, as it does with many data-center
