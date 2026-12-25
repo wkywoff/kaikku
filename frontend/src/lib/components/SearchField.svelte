@@ -1,5 +1,7 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { navStore, navigate, paths, lastSearch } from '../stores/nav.js';
+  import { createTypedSearch } from '../typedSearch.js';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { t } from '../i18n.js';
@@ -7,7 +9,9 @@
 
   let input;
   let query = $navStore.view === 'search' ? $navStore.q || '' : '';
-  let debounce;
+
+  const search = createTypedSearch();
+  onDestroy(search.destroy);
 
   export function focus() {
     input.focus();
@@ -16,18 +20,11 @@
 
   $: if (document.activeElement !== input) query = $navStore.view === 'search' ? $navStore.q || '' : '';
 
-  function onInput() {
-    clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      const q = query.trim();
-      navigate(paths.search(q), { replace: $navStore.view === 'search' });
-    }, 250);
-  }
+  const onInput = () => search.typed(() => query);
 
   function clear() {
     query = '';
-    clearTimeout(debounce);
-    navigate(paths.search(''), { replace: $navStore.view === 'search' });
+    search.clear();
     input.focus();
   }
 
