@@ -95,6 +95,7 @@ services:
         condition: service_healthy
     stop_grace_period: 15m
     mem_limit: 900m
+    cpu_shares: 128
 
   web:
     image: ghcr.io/wkywoff/kaikku-web:${KAIKKU_VERSION:-latest}
