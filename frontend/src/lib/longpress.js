@@ -1,6 +1,9 @@
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP = 10;
 
+const GRIP = '.grip';
+export const onGrip = (e) => !!e.target?.closest?.(GRIP);
+
 export function createLongPress(fire, { delay = LONG_PRESS_MS, slop = LONG_PRESS_SLOP, timers = globalThis } = {}) {
   let timer = null;
   let start = null;
@@ -37,6 +40,7 @@ export function longpress(node, handler) {
   const onDown = (e) => {
     if (e.pointerType === 'mouse' || e.button > 0) return;
     fired = false;
+    if (onGrip(e)) return;
     press.down(e.clientX, e.clientY);
   };
   const onMove = (e) => press.move(e.clientX, e.clientY);

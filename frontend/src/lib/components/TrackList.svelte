@@ -1,7 +1,7 @@
 <script>
   import { isLocalId } from '../links.js';
   import { sized } from '../imageproxy.js';
-  import { longpress } from '../longpress.js';
+  import { longpress, onGrip } from '../longpress.js';
   import { player, formatTime, nowPlaying, isPlaying as playerPlaying } from '../stores/player.js';
   import { link, fromHistory, paths } from '../stores/nav.js';
   import { settings, lang } from '../stores/settings.js';
@@ -192,9 +192,9 @@
 
   function onPointerDown(e, i) {
     if (!reorderable || e.button !== 0) return;
-    const handle = e.target instanceof Element && e.target.closest('.grip');
+    const handle = onGrip(e);
     if (!handle && (e.pointerType !== 'mouse' || fromControl(e))) return;
-    drag = { from: i, to: i, y: e.clientY, startY: e.clientY, active: !!handle, pointerId: e.pointerId };
+    drag = { from: i, to: i, y: e.clientY, startY: e.clientY, active: handle, pointerId: e.pointerId };
     if (handle) scrollFrame = requestAnimationFrame(autoScroll);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -256,6 +256,11 @@
     window.removeEventListener('pointercancel', stopDrag);
   }
   onDestroy(stopDrag);
+
+  function rowMenu(e, row) {
+    if (drag?.active || onGrip(e)) e.preventDefault();
+    else menu(e, row);
+  }
 
   function menu(e, row) {
     if (row.pending) return;
@@ -328,8 +333,8 @@
       on:click={(e) => onRowClick(e, i)}
       on:dblclick={(e) => onRowDblClick(e, i)}
       on:keydown={(e) => onKey(e, i)}
-      on:contextmenu={(e) => menu(e, row)}
-      use:longpress={(e) => menu(e, row)}
+      on:contextmenu={(e) => rowMenu(e, row)}
+      use:longpress={(e) => rowMenu(e, row)}
       on:pointerdown={(e) => onPointerDown(e, i)}
     >
       <span class="c-num">
