@@ -55,7 +55,7 @@ function hold(request) {
 
 const { loadAccount } = await import('../src/lib/stores/account.js');
 const { me } = await import('../src/lib/stores/me.js');
-const { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson } =
+const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson } =
   await import('../src/lib/stores/collection.js');
 
 const settle = async () => {
@@ -156,6 +156,14 @@ test('a refresh during a press covers every version of a reissued song', async (
   assert.deepEqual(likes(), ['fresh', 'old1', 'old2']);
   await saved();
   await pressed;
+  server.successors = {};
+});
+
+test('a reissued song counts as one, whatever its versions', async () => {
+  server.liked = ['old1', 'old2', 'fresh', 'other'];
+  server.successors = { old1: 'fresh', old2: 'fresh', unliked: 'elsewhere' };
+  await loadCollection();
+  assert.equal(get(likedCount), 2);
   server.successors = {};
 });
 

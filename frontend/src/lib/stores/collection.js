@@ -8,6 +8,8 @@ import { syncLikedContext } from '../library.js';
 
 export const likedIds = writable(new Set());
 export const songSuccessors = writable({});
+export const songsOf = (ids, successors) => new Set([...ids].map((id) => successors[id] || id));
+export const likedCount = derived([likedIds, songSuccessors], ([liked, successors]) => songsOf(liked, successors).size);
 export const savedAlbumIds = writable(new Set());
 export const followedIds = writable(new Set());
 export const playlists = writable({ mine: [], others: [] });
