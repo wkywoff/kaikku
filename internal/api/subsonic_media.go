@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -121,21 +122,7 @@ func (c *subCtx) coverURL(id string) (string, error) {
 		}
 		return t.CoverURL, nil
 	case kind == subArtist && validCatalogID(raw):
-		var a deezer.Artist
-		if isLocalID(raw) {
-			p, err := c.s.catalogArtist(raw)
-			if err != nil {
-				return "", subFail(subErrNotFound, "artist not found")
-			}
-			a = *p
-		} else {
-			var err error
-			if a, err = c.s.artistInfo(raw); err != nil {
-				return "", err
-			}
-		}
-		c.s.overlayFor([]*deezer.Artist{&a}, nil, nil)
-		return a.PictureURL, nil
+		return c.artistPicture(raw)
 	case kind == subPlaylist:
 		p, err := c.s.visiblePlaylist(c.userID, raw)
 		if err != nil {
@@ -147,6 +134,31 @@ func (c *subCtx) coverURL(id string) (string, error) {
 		return "", nil
 	}
 	return "", subFail(subErrNotFound, "no such item: "+id)
+}
+
+func (c *subCtx) artistPicture(id string) (string, error) {
+	cost := 0
+	if !isLocalID(id) {
+		cost = c.s.requestsFor("artist:" + id)
+	}
+	if cost > 0 {
+		if u := c.s.storedArtistPicture(id); u != "" {
+			return u, nil
+		}
+	}
+	release, err := c.deezerShare(cost)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	a, err := c.s.catalogArtist(id)
+	if errors.Is(err, errNotFound) {
+		return "", subFail(subErrNotFound, "artist not found")
+	}
+	if err != nil {
+		return "", err
+	}
+	return a.PictureURL, nil
 }
 
 var deezerImageRe = regexp.MustCompile(`^https://(?:cdn-images|e-cdns-images)\.dzcdn\.net/images/([a-z]+)/([0-9a-f]{32})/[0-9]+x[0-9]+-(.+)$`)

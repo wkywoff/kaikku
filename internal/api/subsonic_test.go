@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"kaikku/internal/deezer"
+	"kaikku/internal/spotify"
 )
 
 type subClient struct {
@@ -987,14 +988,7 @@ func TestGuessContributors(t *testing.T) {
 }
 
 func TestSubsonicDeezerShareCancelled(t *testing.T) {
-	for range cap(appSlots) {
-		appSlots <- struct{}{}
-	}
-	defer func() {
-		for range cap(appSlots) {
-			<-appSlots
-		}
-	}()
+	fullAppSlots(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	c := &subCtx{r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)}
@@ -1005,6 +999,101 @@ func TestSubsonicDeezerShareCancelled(t *testing.T) {
 		t.Errorf("a cached album waited: %v", err)
 	} else {
 		release()
+	}
+}
+
+func fullAppSlots(t *testing.T) {
+	t.Helper()
+	for range cap(appSlots) {
+		appSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(appSlots) {
+			<-appSlots
+		}
+	})
+}
+
+func TestSubsonicArtistsTakeOnlyTheAppsShare(t *testing.T) {
+	db, _, _, srv := newTestServer(t)
+	srv.Spotify = spotify.New()
+	clean := func() { db.Exec(`DELETE FROM spotify_artists WHERE deezer_id IN ('2', '3')`) }
+	clean()
+	t.Cleanup(clean)
+	var asked atomic.Int32
+	mux := http.NewServeMux()
+	picture := func(id string) string {
+		return "https://cdn-images.dzcdn.net/images/artist/" + strings.Repeat(id, 32)[:32] + "/1000x1000-000000-80-0-0.jpg"
+	}
+	mux.HandleFunc("/artist/{id}", func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		w.Write([]byte(`{"id":` + r.PathValue("id") + `,"name":"Artist","picture_xl":"` + picture(r.PathValue("id")) + `"}`))
+	})
+	mux.HandleFunc("/artist/{id}/{list}", func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		w.Write([]byte(`{"data":[],"total":0}`))
+	})
+	dz := httptest.NewServer(mux)
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+	const avatar, own = "https://i.scdn.co/image/ab6761610000e5eb0123456789abcdef01234567", "/media/covers/custom/0123456789abcdef0123456789abcdef.jpg"
+	if _, err := db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by, avatar_url) VALUES ('2', 'a', 'isrc', $1), ('3', 'b', 'isrc', $1)`, avatar); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO artists (deezer_id, name, picture_url, picture_key, picture_custom) VALUES
+		('3', 'With an own picture', $1, $2, true), ('4', 'Known from Deezer', $1, NULL, false)`, picture("4"), strings.TrimPrefix(own, "/media/")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &subCtx{s: srv, r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)}
+	for _, x := range []struct {
+		id, want string
+		requests int32
+	}{
+		{"2", avatar, 0}, {"3", own, 0}, {"4", picture("4"), 0}, {"5", picture("5"), 1}, {"5", picture("5"), 0},
+	} {
+		before := asked.Load()
+		if got, err := c.coverURL(subArtist + x.id); err != nil || got != x.want {
+			t.Errorf("picture of %s: %q %v, want %q", x.id, got, err, x.want)
+		}
+		if n := asked.Load() - before; n != x.requests {
+			t.Errorf("picture of %s: %d requests to Deezer, want %d", x.id, n, x.requests)
+		}
+	}
+	if _, err := db.Exec(`UPDATE artists SET picture_url = 'https://example.com/old.jpg' WHERE deezer_id = '4'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.coverURL(subArtist + "4"); got != "https://example.com/old.jpg" {
+		t.Errorf("picture of an artist nobody opened lately: %q", got)
+	}
+	if _, err := srv.artistInfo("4"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.coverURL(subArtist + "4"); got != picture("4") {
+		t.Errorf("Deezer's current picture is known, but apps get %q", got)
+	}
+	srv.Spotify = nil
+	if _, err := c.artistPage("7"); err != nil {
+		t.Fatal(err)
+	}
+
+	fullAppSlots(t)
+	cancel()
+	before := asked.Load()
+	if _, err := c.coverURL(subArtist + "6"); err == nil {
+		t.Error("a new picture didn't wait for the apps' turn")
+	}
+	if _, err := c.artistPage("8"); err == nil {
+		t.Error("a new artist didn't wait for the apps' turn")
+	}
+	if _, err := c.coverURL(subArtist + "5"); err != nil {
+		t.Errorf("a known picture waited: %v", err)
+	}
+	if _, err := c.artistPage("7"); err != nil {
+		t.Errorf("a known artist waited: %v", err)
+	}
+	if n := asked.Load() - before; n != 0 {
+		t.Errorf("%d requests to Deezer for an app that has left", n)
 	}
 }
 

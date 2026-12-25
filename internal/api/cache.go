@@ -69,6 +69,27 @@ func peekCached[T any](c *ttlCache, key string) (T, bool) {
 	return zero, false
 }
 
+func (s *Server) requestsFor(keys ...string) int {
+	n := 0
+	for _, key := range keys {
+		if !s.remembers(key) {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) remembers(key string) bool {
+	if s.cache.has(key) {
+		return true
+	}
+	if s.DeezerCache == nil {
+		return false
+	}
+	_, _, ok := s.DeezerCache.Get("api:" + key)
+	return ok
+}
+
 func cachedUntil[T any](c *ttlCache, key string, load func() (T, time.Time, error)) (T, error) {
 	e, mine := c.entry(key)
 	if mine {

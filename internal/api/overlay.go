@@ -258,6 +258,13 @@ func (o *overlay) creditRefs(ids []string, known []deezer.ArtistRef) []deezer.Ar
 	return out
 }
 
+func (s *Server) storedArtistPicture(id string) string {
+	o := s.loadOverlay([]string{id}, nil, nil)
+	refs := o.creditRefs([]string{id}, nil)
+	o.refs(refs)
+	return refs[0].PictureURL
+}
+
 func replaceCredits(cur, from, to []string) []string {
 	removed := slices.DeleteFunc(slices.Clone(from), func(id string) bool { return slices.Contains(to, id) })
 	added := slices.DeleteFunc(slices.Clone(to), func(id string) bool { return slices.Contains(from, id) })

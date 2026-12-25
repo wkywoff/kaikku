@@ -192,7 +192,16 @@ type artistPage struct {
 
 func (c *subCtx) artistPage(id string) (artistPage, error) {
 	var p artistPage
-	err := c.call(c.s.handleDiscoverArtist, "GET", "/", map[string]string{"id": id}, nil, &p)
+	cost := 0
+	if !isLocalID(id) {
+		cost = c.s.requestsFor("artist:"+id, "discography:"+id, "top:"+id)
+	}
+	release, err := c.deezerShare(cost)
+	if err != nil {
+		return p, err
+	}
+	defer release()
+	err = c.call(c.s.handleDiscoverArtist, "GET", "/", map[string]string{"id": id}, nil, &p)
 	return p, err
 }
 
