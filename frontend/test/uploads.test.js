@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, canReplaceSong, dateIsChosen, typeIsChosen } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, withFound, canReplaceSong, dateIsChosen, typeIsChosen } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -196,6 +196,15 @@ test('a song that a reload listed before its upload ended is listed once', () =>
   finishRow(waiting, song('k7'));
   assert.deepEqual(withoutTwin(rows, waiting).map((r) => r.key), ['501', 'f0-b.flac', 'f1-c.flac']);
   assert.deepEqual(withLast([{ id: 'k7', title: 'old' }, { id: 'k8' }], { id: 'k7', title: 'new' }), [{ id: 'k8' }, { id: 'k7', title: 'new' }]);
+});
+
+test('files dropped while a linked song is looked up stay in the list', async () => {
+  let rows = ['first'];
+  let answer;
+  const next = withFound(() => rows, new Promise((resolve) => (answer = resolve)));
+  rows = [...rows, 'dropped meanwhile'];
+  answer('linked');
+  assert.deepEqual(await next, ['first', 'dropped meanwhile', 'linked']);
 });
 
 test('the song window offers a replacement on a Deezer release page, not in the release editor', () => {

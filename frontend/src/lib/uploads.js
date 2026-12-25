@@ -179,6 +179,11 @@ export function finishRow(row, uploaded) {
 
 export const withoutTwin = (rows, row) => rows.filter((r) => r === row || r.id !== row.id);
 
+export async function withFound(rows, lookup) {
+  const found = await lookup;
+  return [...rows(), found];
+}
+
 export const withLast = (list, item) => [...list.filter((x) => x.id !== item.id), item];
 
 export const artistRef = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });

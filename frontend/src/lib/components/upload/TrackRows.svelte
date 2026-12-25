@@ -8,7 +8,7 @@
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
   import { trackIdFrom, isShortDeezerLink } from '../../links.js';
-  import { MAX_AUDIO_BYTES, createQueue, discsOf, pendingRow, rowFromCatalog, isLinked } from '../../uploads.js';
+  import { MAX_AUDIO_BYTES, createQueue, discsOf, pendingRow, rowFromCatalog, isLinked, withFound } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
   import AudioDrop from './AudioDrop.svelte';
   import LinkField from './LinkField.svelte';
@@ -109,7 +109,7 @@
     trackLinkError = '';
     trackLinkBusy = true;
     try {
-      rows = [...rows, await trackByLink(trackLink)];
+      rows = await withFound(() => rows, trackByLink(trackLink));
       trackLink = '';
       dispatch('change');
     } catch (e) {
