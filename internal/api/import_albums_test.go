@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"kaikku/internal/deezer"
@@ -90,6 +92,75 @@ func TestImportAlbums(t *testing.T) {
 		t.Fatalf("matches: %s", body)
 	}
 	call(t, router, "POST", "/api/import/albums", token, `{"tracks":[]}`, http.StatusBadRequest)
+}
+
+func TestImportedSongsAreLoadedBeforeThePlaylistIsCreated(t *testing.T) {
+	_, router, token, srv := newTestServer(t)
+	song := func(id int, title, isrc string, album int) string {
+		return fmt.Sprintf(`{"id":%d,"title":%q,"isrc":%q,"duration":100,"artist":{"id":1,"name":"Test Artist"},"album":{"id":%d,"title":"Release %d"}`, id, title, isrc, album, album)
+	}
+	list := func(songs ...string) string { return `{"data":[` + strings.Join(songs, "},") + `}]}` }
+	single, onAlbum, other := song(101, "One", "A", 10), song(201, "One", "A", 20), song(202, "Two", "B", 20)
+	answers := map[string]string{
+		"/album/10":        `{"id":10,"title":"Release 10","record_type":"single","nb_tracks":1,"artist":{"id":1,"name":"Test Artist"}}`,
+		"/album/20":        `{"id":20,"title":"Release 20","record_type":"album","nb_tracks":2,"artist":{"id":1,"name":"Test Artist"}}`,
+		"/album/10/tracks": list(single),
+		"/album/20/tracks": list(onAlbum, other),
+	}
+	var mu sync.Mutex
+	var asked []string
+	takeAsked := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		defer func() { asked = nil }()
+		return asked
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Query().Get("q"), "One") {
+			io.WriteString(w, list(single))
+			return
+		}
+		io.WriteString(w, list(other))
+	})
+	mux.HandleFunc("/album/", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, answers[r.URL.Path]) })
+	mux.HandleFunc("/track/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		mu.Lock()
+		asked = append(asked, id)
+		mu.Unlock()
+		io.WriteString(w, map[string]string{"101": single, "201": onAlbum, "202": other}[id]+
+			`,"contributors":[{"id":1,"name":"Test Artist","role":"Main"},{"id":7,"name":"Guest","role":"Featured"}]}`)
+	})
+	dz := httptest.NewServer(mux)
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+
+	var found struct{ Matches json.RawMessage }
+	json.Unmarshal(call(t, router, "POST", "/api/import/match", token, `{"tracks":[{"title":"One","artists":["Test Artist"]},{"title":"Two","artists":["Test Artist"]}]}`, http.StatusOK), &found)
+	json.Unmarshal(call(t, router, "POST", "/api/import/albums", token, `{"tracks":`+string(found.Matches)+`}`, http.StatusOK), &found)
+	var songs []deezer.Track
+	json.Unmarshal(found.Matches, &songs)
+	if len(songs) != 2 || songs[0].ID != "201" || songs[1].ID != "202" {
+		t.Fatalf("settled: %s", found.Matches)
+	}
+	takeAsked()
+	var pl struct{ ID string }
+	json.Unmarshal(call(t, router, "POST", "/api/playlists", token, `{"title":"Imported"}`, http.StatusCreated), &pl)
+	call(t, router, "POST", "/api/playlists/"+pl.ID+"/tracks", token, `{"deezer_ids":["201","202"],"download":false}`, http.StatusOK)
+	if asked := takeAsked(); len(asked) != 0 {
+		t.Errorf("creating the playlist waited for Deezer to describe %v", asked)
+	}
+	var made struct{ Tracks []deezer.Track }
+	json.Unmarshal(call(t, router, "GET", "/api/playlists/"+pl.ID, token, "", http.StatusOK), &made)
+	for _, tr := range made.Tracks {
+		if len(tr.Contributors) != 2 {
+			t.Errorf("song %s lost its guest: %+v", tr.ID, tr.Contributors)
+		}
+	}
+	if len(made.Tracks) != 2 {
+		t.Errorf("%d songs in the playlist", len(made.Tracks))
+	}
 }
 
 func TestImportAlbumsTakesALongList(t *testing.T) {

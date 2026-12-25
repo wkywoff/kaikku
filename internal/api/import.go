@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +20,17 @@ import (
 )
 
 const (
-	maxImportMatch    = 20
-	importParallel    = 3
-	maxSpotifyPage    = 5 << 20
-	spotifyEmbedLimit = 100
+	maxImportMatch     = 20
+	importParallel     = 3
+	importSongsTimeout = 3 * time.Minute
+	maxSpotifyPage     = 5 << 20
+	spotifyEmbedLimit  = 100
 )
 
-var importLimit = deezer.NewLimiter(20, 5*time.Second)
+var (
+	importLimit      = deezer.NewLimiter(20, 5*time.Second)
+	importSongsLimit = deezer.NewLimiter(10, 5*time.Second)
+)
 
 type importTrack struct {
 	Title      string   `json:"title"`
@@ -178,7 +184,24 @@ func (s *Server) handleImportMatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.loadImportedSongs(matches)
 	writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "failed": failed})
+}
+
+func (s *Server) loadImportedSongs(songs []*deezer.Track) {
+	s.inBackground(func() {
+		var missing []string
+		for _, t := range songs {
+			if t != nil && !slices.Contains(missing, t.ID) && !s.Deezer.HasTrack(t.ID) {
+				missing = append(missing, t.ID)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), importSongsTimeout)
+		defer cancel()
+		if failed := s.askForTracks(ctx, importSongsLimit, missing); len(failed) > 0 {
+			log.Printf("import songs: %d of %d failed: %v", len(failed), len(missing), failed[0])
+		}
+	})
 }
 
 func (s *Server) matchImportTrack(it importTrack) (*deezer.Track, error) {

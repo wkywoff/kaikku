@@ -24,8 +24,15 @@ func (s *Server) handleImportAlbums(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("tracks: 1–%d songs are required", maxImportAlbumsTracks))
 		return
 	}
-	releases := s.importReleases(albumsToSettle(req.Tracks))
-	writeJSON(w, http.StatusOK, map[string]any{"matches": settleAlbums(req.Tracks, releases)})
+	settled := settleAlbums(req.Tracks, s.importReleases(albumsToSettle(req.Tracks)))
+	var moved []*deezer.Track
+	for i, t := range settled {
+		if t != nil && t.ID != req.Tracks[i].ID {
+			moved = append(moved, t)
+		}
+	}
+	s.loadImportedSongs(moved)
+	writeJSON(w, http.StatusOK, map[string]any{"matches": settled})
 }
 
 type importRelease struct {
