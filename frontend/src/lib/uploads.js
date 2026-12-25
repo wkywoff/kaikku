@@ -173,8 +173,6 @@ export function finishRow(row, uploaded) {
   return Object.assign(row, uploaded, { key: row.key, title: typed ? row.title : uploaded.title });
 }
 
-export const waitingRows = (rows) => rows.filter((row) => !row.id && !row.sep);
-
 export const withoutTwin = (rows, row) => rows.filter((r) => r === row || r.id !== row.id);
 
 export const artistRef = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
@@ -210,11 +208,10 @@ export const isNewArtist = (a) => a.id.startsWith(NEW_ARTIST);
 
 export async function createNewArtists(lists, create) {
   const made = new Map();
-  for (const a of lists.flatMap((list) => list || [])) {
-    if (isNewArtist(a) && !made.has(a.id)) {
-      const got = await create(a.name);
-      made.set(a.id, { id: String(got.id), name: got.name, picture_url: got.picture_url || null });
-    }
+  const next = () => lists().flatMap((list) => list || []).find((a) => isNewArtist(a) && !made.has(a.id));
+  for (let a = next(); a; a = next()) {
+    const got = await create(a.name);
+    made.set(a.id, { id: String(got.id), name: got.name, picture_url: got.picture_url || null });
   }
-  return lists.map((list) => list && list.map((a) => made.get(a.id) || a));
+  return (list) => list && list.map((a) => made.get(a.id) || a);
 }

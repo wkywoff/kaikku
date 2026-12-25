@@ -89,7 +89,10 @@ How it fits together:
 - **Admin mode**: a switch in the account menu (`stores/me.js`) that shows
   edit buttons. Artists and songs are edited in `EditDialog.svelte`; a
   release, own or from Deezer, on one page (`views/ReleaseEditPage.svelte`,
-  shared parts in `components/release/`).
+  shared parts in `components/release/`). While a save is on its way, the page
+  can be edited further: the form takes from the answer only what nobody has
+  touched since (`src/lib/releaseForm.js`), and songs still uploading stay
+  where they are.
 - **Colors**: pages and the player take the cover's color
   (`src/lib/color.js`, `stores/theme.js`); Deezer images go through
   `/api/img` at the needed size (`src/lib/imageproxy.js`).

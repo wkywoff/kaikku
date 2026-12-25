@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, waitingRows, withoutTwin, canReplaceSong } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, canReplaceSong } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -105,12 +105,26 @@ test('createNewArtists creates each new artist once, at save', async () => {
     return { id: `k${names.length}`, name };
   };
   const old = { id: '27', name: 'Daft Punk', picture_url: 'x' };
-  const [release, own, asRelease] = await createNewArtists([[newArtist('Scapegoat'), old], [newArtist('Scapegoat'), newArtist('Dekma')], null], create);
+  const lists = [[newArtist('Scapegoat'), old], [newArtist('Scapegoat'), newArtist('Dekma')], null];
+  const created = await createNewArtists(() => lists, create);
   assert.deepEqual(names, ['Scapegoat', 'Dekma']);
+  const [release, own, asRelease] = lists.map(created);
   assert.deepEqual(release, [{ id: 'k1', name: 'Scapegoat', picture_url: null }, old]);
   assert.deepEqual(own.map((a) => a.id), ['k1', 'k2']);
   assert.equal(asRelease, null);
   assert.ok(isNewArtist(newArtist('x')) && !isNewArtist(old));
+});
+
+test('an artist added while another one is being created is created too', async () => {
+  let release = [newArtist('First')];
+  const created = await createNewArtists(
+    () => [release],
+    async (name) => {
+      if (name === 'First') release = [...release, newArtist('Second')];
+      return { id: `k-${name}`, name };
+    },
+  );
+  assert.deepEqual(created(release).map((a) => a.id), ['k-First', 'k-Second']);
 });
 
 test('the upload queue takes YouTube videos one at a time, like files', async () => {
@@ -145,13 +159,11 @@ test('a title typed while the file goes up outlives the end of the upload', () =
   assert.equal(upload('01 raw.flac'), 'From the tag');
 });
 
-test('a release read again keeps the songs on their way and lists each once', () => {
+test('a song that a reload listed before its upload ended is listed once', () => {
   const song = (id) => rowFromCatalog({ id, title: id, album_id: '77' }, '77');
   const waiting = pendingRow({ key: 'f0-b.flac', state: 'uploading' }, 'b.flac');
   const later = pendingRow({ key: 'f1-c.flac', state: 'queued' }, 'c.flac');
-  const shown = [song('501'), waiting, { key: 'disc-1', sep: true }, later];
-  assert.deepEqual(waitingRows(shown), [waiting, later]);
-  const rows = [song('501'), song('k7'), ...waitingRows(shown)];
+  const rows = [song('501'), song('k7'), waiting, later];
   finishRow(waiting, song('k7'));
   assert.deepEqual(withoutTwin(rows, waiting).map((r) => r.key), ['501', 'f0-b.flac', 'f1-c.flac']);
 });

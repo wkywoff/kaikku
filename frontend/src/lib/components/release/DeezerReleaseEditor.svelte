@@ -11,7 +11,8 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { createNewArtists, finishRow, rowFromCatalog, isLinked, waitingRows, withoutTwin } from '../../uploads.js';
+  import { createNewArtists, finishRow, rowFromCatalog, isLinked, withoutTwin } from '../../uploads.js';
+  import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import EditShell from './EditShell.svelte';
   import SpotifyAlbumField from './SpotifyAlbumField.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -55,47 +56,76 @@
   const isBonus = (r) => !!r.id && !r.sep && !isLinked(r);
   const bonusBody = (r) => ({ id: r.id, title: r.title.trim(), explicit: r.explicit, artists: r.artists ? ids(r.artists) : null });
 
-  $: current = JSON.stringify({
-    title: title.trim(),
-    artists: ids(artists),
-    record_type: recordType,
-    released_at: releaseDate,
-    version_of: versionOf ? String(versionOf.id) : '',
-    tracklist: rows ? rows.filter((r) => r.id).map((r) => r.id) : null,
-    bonus: rows ? rows.filter(isBonus).map(bonusBody) : [],
-  });
+  const formOf = (f, skip = () => false) =>
+    JSON.stringify({
+      title: f.title.trim(),
+      artists: ids(f.artists),
+      record_type: f.recordType,
+      released_at: f.releaseDate,
+      version_of: f.versionOf ? String(f.versionOf.id) : '',
+      tracklist: f.rows ? f.rows.filter((r) => r.id && !skip(r)).map((r) => r.id) : null,
+      bonus: f.rows ? f.rows.filter((r) => isBonus(r) && !skip(r)).map(bonusBody) : [],
+    });
+  $: current = formOf({ title, artists, recordType, releaseDate, versionOf, rows });
+  const asItIs = () => ({ form: current, image: newImage });
   $: lyricsDirty = !!rows?.some((r) => r.lyrics !== undefined && r.lyrics !== r.lyricsInitial);
   $: dirty = !!server && (current !== server || !!newImage || lyricsDirty);
   $: if (badTitles && !rows?.some((r) => isBonus(r) && !r.title.trim())) badTitles = false;
   $: setRouteTitle(`releaseEdit:${id}`, title.trim() || id);
 
-  async function load() {
+  async function load(start, known = null) {
     if (!libId) libId = (await api.claim('album', id)).id;
-    const got = await api.getAlbum(libId);
-    const saved = await loadTracks();
-    item = got;
-    title = item.title;
-    artists = (item.artists || []).map(ref);
-    recordType = item.record_type || 'album';
-    releaseDate = item.released_at || '';
-    hidden = !!item.hidden;
-    versionOf = null;
-    if (item.version_of) {
-      versionOf = { id: item.version_of, title: item.version_of };
-      api.discoverAlbum(item.version_of).then(
-        ({ album }) => (versionOf = album),
-        () => {},
-      );
-    }
-    rows = saved && [...saved, ...waitingRows(rows || [])];
-    dropImage();
-    await tick();
-    server = current;
+    const album = known || (await api.getAlbum(libId));
+    let failure = null;
+    const tracks = await loadTracks().catch((e) => {
+      failure = e;
+      return null;
+    });
+    take(album, tracks, start);
+    if (failure && rows) throw failure;
+  }
+
+  function take(album, tracks, start) {
+    const before = JSON.parse(start.form);
+    const justIn = (r) => isBonus(r) && !before.tracklist?.includes(r.id);
+    const unchanged = unchangedSince(start.form, formOf({ title, artists, recordType, releaseDate, versionOf, rows }, justIn));
+    const saved = {
+      title: album.title,
+      artists: (album.artists || []).map(ref),
+      recordType: album.record_type || 'album',
+      releaseDate: album.released_at || '',
+      versionOf: album.version_of ? { id: album.version_of, title: album.version_of } : null,
+      rows: tracks,
+    };
+    const { tracklist, bonus } = server ? JSON.parse(server) : {};
+    server = formOf(saved);
+    if (!tracks && tracklist) patchSaved(() => ({ tracklist, bonus }));
+    item = album;
+    hidden = !!album.hidden;
+    if (unchanged('title')) title = typedText(title, saved.title);
+    if (unchanged('artists')) artists = saved.artists;
+    if (unchanged('record_type')) recordType = saved.recordType;
+    if (unchanged('released_at')) releaseDate = saved.releaseDate;
+    if (unchanged('version_of')) showVersion(saved.versionOf);
+    if (tracks && unchanged('tracklist', 'bonus')) rows = renewRows(rows || [], tracks, { justIn });
+    dropImage(start.image);
+  }
+
+  function showVersion(main) {
+    if (versionOf?.id === main?.id) return;
+    versionOf = main;
+    if (!main) return;
+    api.discoverAlbum(main.id).then(
+      ({ album }) => {
+        if (versionOf === main) versionOf = album;
+      },
+      () => {},
+    );
   }
 
   async function open() {
     try {
-      await load();
+      await load(asItIs());
     } catch (e) {
       error = e.message;
     } finally {
@@ -104,26 +134,22 @@
   }
 
   async function loadTracks() {
-    try {
-      const { tracks } = await api.albumForEditor(id);
-      const saved = tracks.map((tr) => rowFromCatalog(tr, id));
-      await Promise.all(
-        saved.filter(isBonus).map(async (r) => {
-          try {
-            const st = await api.getOwnTrack(r.id);
-            r.artists = st.artists ? st.artists.map(ref) : null;
-          } catch {
-          }
-        }),
-      );
-      return saved;
-    } catch (e) {
-      if (rows) throw e;
-      return null;
-    }
+    const { tracks } = await api.albumForEditor(id);
+    const saved = tracks.map((tr) => rowFromCatalog(tr, id));
+    await Promise.all(
+      saved.filter(isBonus).map(async (r) => {
+        try {
+          const st = await api.getOwnTrack(r.id);
+          r.artists = st.artists ? st.artists.map(ref) : null;
+        } catch {
+        }
+      }),
+    );
+    return saved;
   }
 
-  function dropImage() {
+  function dropImage(image = newImage) {
+    if (newImage !== image) return;
     if (newImageUrl) URL.revokeObjectURL(newImageUrl);
     newImage = newImageUrl = null;
   }
@@ -160,34 +186,29 @@
     }
     saving = true;
     try {
-      const bonus = (rows || []).filter((r) => isBonus(r) && r.artists);
-      const [release, ...lists] = await createNewArtists([artists, ...bonus.map((r) => r.artists)], api.createArtist);
-      artists = release;
-      bonus.forEach((r, i) => (r.artists = lists[i]));
+      const created = await createNewArtists(() => [artists, ...songs.map((r) => r.artists)], api.createArtist);
+      artists = created(artists);
+      for (const r of songs) r.artists = created(r.artists);
       rows = rows;
       await tick();
+      const start = asItIs();
       const was = JSON.parse(server);
-      const now = JSON.parse(current);
+      const now = JSON.parse(start.form);
       for (const b of now.bonus) {
         const before = was.bonus.find((x) => x.id === b.id);
         if (!before || JSON.stringify(before) !== JSON.stringify(b)) await api.saveOwnTrack(b.id, { title: b.title, explicit: b.explicit, artists: b.artists });
       }
-      for (const r of rows || []) {
-        if (r.id && r.lyrics !== undefined && r.lyrics !== r.lyricsInitial) {
-          await api.saveTrackLyrics(r.id, r.lyrics);
-          r.lyricsInitial = r.lyrics;
-        }
-      }
+      await saveTypedLyrics(songs, api.saveTrackLyrics);
+      rows = rows;
       const fields = { title: now.title, released_at: now.released_at, record_type: now.record_type };
       if (now.artists.join() !== was.artists.join()) fields.artists = now.artists;
       if (now.tracklist && now.tracklist.join() !== was.tracklist?.join()) fields.tracklist = now.tracklist;
       if (now.version_of !== was.version_of) fields.version_of = now.version_of;
-      item = await api.updateAlbum(libId, fields);
-      if (newImage) item = await api.uploadAlbumCover(libId, newImage);
-      dropImage();
-      server = JSON.stringify(now);
+      let album = await api.updateAlbum(libId, fields);
+      if (start.image) album = await api.uploadAlbumCover(libId, start.image);
+      server = start.form;
       clearPageCaches();
-      await load().catch(() => {});
+      await load(start, album).catch(() => {});
       toast($t('upload.saved'));
     } catch (e) {
       toast(e.message, 'error');
@@ -209,10 +230,11 @@
 
   async function refreshFromDeezer() {
     if (dirty && !confirm($t('upload.leaveConfirm'))) return;
+    const start = asItIs();
     try {
       await api.refreshAlbum(id);
       clearPageCaches();
-      await load();
+      await load(start);
       toast($t('admin.releaseRefreshed'));
     } catch (e) {
       toast(e.message, 'error');
@@ -221,10 +243,11 @@
 
   async function reset() {
     if (!confirm($t('edit.resetConfirm'))) return;
+    const start = asItIs();
     try {
-      await api.resetAlbum(libId);
+      const album = await api.resetAlbum(libId);
       clearPageCaches();
-      await load();
+      await load(start, album);
       toast($t('edit.resetDone'));
     } catch (e) {
       toast(e.message, 'error');

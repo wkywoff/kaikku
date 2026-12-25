@@ -11,7 +11,8 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, withSeparators, createNewArtists, finishRow, rowFromCatalog } from '../../uploads.js';
+  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog } from '../../uploads.js';
+  import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
   import ReleaseSide from './ReleaseSide.svelte';
@@ -52,21 +53,20 @@
 
   const ref = (a) => ({ id: String(a.id), name: a.name, picture_url: a.picture_url || null });
 
-  function rowFrom(tr, prev) {
+  function rowFrom(tr) {
     return {
-      key: prev?.key || tr.id,
+      key: tr.id,
       id: tr.id,
       title: tr.title,
       durationMs: tr.duration_ms,
       explicit: !!tr.explicit,
       artists: tr.artists ? tr.artists.map(ref) : null,
       other: !!tr.other,
+      disc: tr.disc || 1,
       state: 'done',
       progress: 1,
       error: '',
-      lyrics: prev?.lyrics,
-      lyricsInitial: prev?.lyrics,
-      open: !!prev?.open,
+      open: false,
       busy: false,
     };
   }
@@ -76,45 +76,49 @@
       ? { id: r.id, disc }
       : { id: r.id, title: r.title.trim(), artists: r.artists ? r.artists.map((a) => a.id) : null, explicit: r.explicit, disc };
 
-  function fill(st) {
-    title = st.title;
-    artists = st.artists.map(ref);
-    releaseDate = st.release_date || '';
-    coverUrl = st.cover_url || '';
-    draft = st.draft;
-    owner = st.owner || '';
-    versionOf = st.version_of || null;
-    const lastSep = rows.findLastIndex((r) => r.sep);
-    const newDisc = lastSep >= 0 && rows.slice(lastSep + 1).every((r) => !r.id) ? [rows[lastSep]] : [];
-    const pending = rows.filter((r) => !r.id && !r.sep);
-    const saved = st.tracks.map((tr) => ({ ...rowFrom(tr, rows.find((r) => r.id === tr.id)), disc: tr.disc || 1 }));
-    rows = [...withSeparators(saved, sepKey), ...newDisc, ...pending];
-    const tracks = rows.filter((r) => !r.sep);
-    recordType = st.record_type || recordTypeFor(tracks);
-    recordTouched = st.tracks.length > 0 && recordType !== recordTypeFor(tracks);
+  const formOf = (f, skip = () => false) =>
+    JSON.stringify({
+      title: f.title.trim(),
+      artists: f.artists.map((a) => a.id),
+      record_type: f.recordType,
+      release_date: f.releaseDate,
+      version_of: f.versionOf ? String(f.versionOf.id) : '',
+      tracks: discsOf(f.rows)
+        .filter(({ row }) => row.id && !skip(row))
+        .map(({ row, disc }) => trackBody(row, disc)),
+    });
+
+  function take(st, start) {
+    const before = JSON.parse(start);
+    const justIn = (r) => !!r.id && !r.other && !before.tracks.some((tr) => tr.id === r.id);
+    const unchanged = unchangedSince(start, formOf({ title, artists, recordType, releaseDate, versionOf, rows }, justIn));
+    const saved = st.tracks.map(rowFrom);
     server = {
       title: st.title,
       artists: st.artists.map((a) => String(a.id)),
-      record_type: recordType,
+      record_type: st.record_type || recordTypeFor(saved),
       release_date: st.release_date || '',
       version_of: st.version_of ? String(st.version_of.id) : '',
-      tracks: st.tracks.map((tr) => trackBody(rowFrom(tr), tr.disc || 1)),
+      tracks: saved.map((r) => trackBody(r, r.disc)),
     };
+    coverUrl = st.cover_url || '';
+    draft = st.draft;
+    owner = st.owner || '';
+    if (unchanged('title')) title = typedText(title, st.title);
+    if (unchanged('artists')) artists = st.artists.map(ref);
+    if (unchanged('release_date')) releaseDate = server.release_date;
+    if (unchanged('version_of')) versionOf = st.version_of || null;
+    if (unchanged('tracks')) rows = renewRows(rows, saved, { justIn, sepKey });
+    if (unchanged('record_type')) {
+      recordType = server.record_type;
+      recordTouched = saved.length > 0 && recordType !== recordTypeFor(rows.filter((r) => !r.sep));
+    }
   }
 
   $: trackRows = rows.filter((r) => !r.sep);
   $: if (!loading && !recordTouched) recordType = recordTypeFor(trackRows);
 
-  $: current = JSON.stringify({
-    title: title.trim(),
-    artists: artists.map((a) => a.id),
-    record_type: recordType,
-    release_date: releaseDate,
-    version_of: versionOf ? String(versionOf.id) : '',
-    tracks: discsOf(rows)
-      .filter(({ row }) => row.id)
-      .map(({ row, disc }) => trackBody(row, disc)),
-  });
+  $: current = formOf({ title, artists, recordType, releaseDate, versionOf, rows });
   $: lyricsDirty = rows.some((r) => r.lyrics !== undefined && r.lyrics !== r.lyricsInitial);
   $: dirty = !!server && (current !== JSON.stringify(server) || lyricsDirty);
   $: uploading = trackRows.some((r) => !r.id && r.state !== 'error');
@@ -126,7 +130,7 @@
   function uploaded(row, { track, tags, cover_url }) {
     const fresh = rowFrom(track);
     finishRow(row, fresh);
-    server.tracks = [...server.tracks, trackBody(fresh, track.disc || 1)];
+    server.tracks = [...server.tracks, trackBody(fresh, fresh.disc)];
     server = server;
     const pre = prefillFromTags({ title, artists }, tags, touched);
     if (pre.title) title = pre.title;
@@ -215,20 +219,14 @@
     }
     saving = true;
     try {
-      for (const r of rows) {
-        if (r.id && r.lyrics !== undefined && r.lyrics !== r.lyricsInitial) {
-          await api.saveTrackLyrics(r.id, r.lyrics);
-          r.lyricsInitial = r.lyrics;
-        }
-      }
-      const own = rows.filter((r) => !r.sep && r.artists);
-      const [release, ...lists] = await createNewArtists([artists, ...own.map((r) => r.artists)], api.createArtist);
-      artists = release;
-      own.forEach((r, i) => (r.artists = lists[i]));
+      await saveTypedLyrics(rows, api.saveTrackLyrics);
+      const created = await createNewArtists(() => [artists, ...rows.map((r) => r.artists)], api.createArtist);
+      artists = created(artists);
+      for (const r of rows) r.artists = created(r.artists);
       rows = rows;
       await tick();
-      const st = await api.saveRelease(id, body(published));
-      fill(st);
+      const start = current;
+      take(await api.saveRelease(id, body(published)), start);
       clearPageCaches();
       if (published === true) {
         toast($t('upload.published'));
@@ -271,7 +269,7 @@
 
   onMount(async () => {
     try {
-      fill(await api.getRelease(id));
+      take(await api.getRelease(id), current);
     } catch (e) {
       error = e.status === 404 ? $t('upload.notFound') : e.message;
     } finally {

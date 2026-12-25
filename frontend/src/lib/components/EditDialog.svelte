@@ -273,7 +273,10 @@
     }
     busy = true;
     try {
-      if (editCredits) [artists] = await createNewArtists([artists], api.createArtist);
+      if (editCredits) {
+        const created = await createNewArtists(() => [artists], api.createArtist);
+        artists = created(artists);
+      }
       if (kind === 'artist') {
         if (name.trim() !== initial.name.trim()) await api.updateArtist(id, { name });
         if (newImage) await api.uploadArtistPicture(id, newImage);
