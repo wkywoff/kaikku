@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"log"
 	"os"
 	"path/filepath"
@@ -183,12 +184,16 @@ func (c *subCtx) libraryInfo(ids []string) map[string]libInfo {
 }
 
 func (c *subCtx) starred(table string, ids []string) map[string]time.Time {
-	out := map[string]time.Time{}
 	if len(ids) == 0 {
-		return out
+		return nil
 	}
 	rows, err := c.s.DB.Query(`SELECT deezer_id, added_at FROM `+table+` WHERE user_id = $1 AND deezer_id = ANY($2)`,
 		c.userID, pq.Array(ids))
+	return collectStarred(table, rows, err)
+}
+
+func collectStarred(table string, rows *sql.Rows, err error) map[string]time.Time {
+	out := map[string]time.Time{}
 	if err != nil {
 		log.Printf("subsonic: starred in %s: %v", table, err)
 		return out
@@ -202,6 +207,20 @@ func (c *subCtx) starred(table string, ids []string) map[string]time.Time {
 		}
 	}
 	return out
+}
+
+func (c *subCtx) starredSongs(ids []string) map[string]time.Time {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := c.s.DB.Query(`
+		SELECT id, min(added_at) FROM (
+			SELECT deezer_id AS id, added_at FROM liked_tracks WHERE user_id = $1 AND deezer_id = ANY($2)
+			UNION ALL
+			SELECT v.version_id, l.added_at FROM liked_tracks l JOIN song_versions v USING (deezer_id)
+			 WHERE l.user_id = $1 AND v.version_id = ANY($2)) x
+		 GROUP BY id`, c.userID, pq.Array(ids))
+	return collectStarred("liked_tracks", rows, err)
 }
 
 func starredAt(m map[string]time.Time, id string) string {
@@ -218,7 +237,7 @@ func (c *subCtx) songs(tracks []deezer.Track) []subSong {
 	for _, t := range tracks {
 		ids = append(ids, t.ID)
 	}
-	lib, liked := c.libraryInfo(ids), c.starred("liked_tracks", ids)
+	lib, liked := c.libraryInfo(ids), c.starredSongs(ids)
 	out := make([]subSong, 0, len(tracks))
 	for _, t := range tracks {
 		if t.Hidden {

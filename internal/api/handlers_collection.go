@@ -88,7 +88,15 @@ func (s *Server) downloadAlbum(userID string, album *deezer.Album) {
 
 func (s *Server) handleCollectionIDs(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
-	liked, err := s.idList(`SELECT deezer_id FROM liked_tracks WHERE user_id = $1`, userID)
+	liked, err := s.idList(`
+		SELECT deezer_id FROM liked_tracks WHERE user_id = $1
+		UNION
+		SELECT v.version_id FROM liked_tracks l JOIN song_versions v USING (deezer_id) WHERE l.user_id = $1`, userID)
+	if err != nil {
+		serverError(w, r, "query failed", err)
+		return
+	}
+	successors, err := s.allSuccessors()
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return
@@ -103,7 +111,7 @@ func (s *Server) handleCollectionIDs(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"liked": liked, "albums": albums, "artists": artists})
+	writeJSON(w, http.StatusOK, map[string]any{"liked": liked, "successors": successors, "albums": albums, "artists": artists})
 }
 
 func (s *Server) idList(query string, args ...any) ([]string, error) {
@@ -143,7 +151,11 @@ func (s *Server) handleLike(w http.ResponseWriter, r *http.Request) {
 	}
 	meta, _ := json.Marshal(track)
 	if _, err := s.DB.Exec(
-		`INSERT INTO liked_tracks (user_id, deezer_id, meta) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		`INSERT INTO liked_tracks (user_id, deezer_id, meta)
+		 SELECT $1::uuid, $2::text, $3::jsonb
+		  WHERE NOT EXISTS (SELECT 1 FROM liked_tracks l JOIN song_versions v USING (deezer_id)
+		                     WHERE l.user_id = $1::uuid AND v.version_id = $2::text)
+		 ON CONFLICT DO NOTHING`,
 		userID, id, meta,
 	); err != nil {
 		serverError(w, r, "could not like the song", err)
@@ -157,19 +169,27 @@ func (s *Server) handleLike(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUnlike(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
-	var meta []byte
-	err := s.DB.QueryRow(`DELETE FROM liked_tracks WHERE user_id = $1 AND deezer_id = $2 RETURNING meta`, userID, r.PathValue("id")).Scan(&meta)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	removed, err := s.idList(`
+		DELETE FROM liked_tracks
+		 WHERE user_id = $1 AND (deezer_id = $2 OR deezer_id IN (SELECT version_id FROM song_versions WHERE deezer_id = $2))
+		RETURNING meta::text`, userID, r.PathValue("id"))
+	if err != nil {
 		serverError(w, r, "could not remove the like", err)
 		return
 	}
-	var track deezer.Track
-	if meta != nil && json.Unmarshal(meta, &track) == nil {
-		s.lastfmLove(userID, &track, false)
+	for _, meta := range removed {
+		var track deezer.Track
+		if json.Unmarshal([]byte(meta), &track) == nil {
+			s.lastfmLove(userID, &track, false)
+		}
 	}
 	s.forgetMixes(userID)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+const likedOncePerSong = `NOT EXISTS (
+	SELECT 1 FROM liked_tracks o JOIN song_versions v USING (deezer_id)
+	 WHERE o.user_id = l.user_id AND v.version_id = l.deezer_id AND (o.added_at, o.deezer_id) < (l.added_at, l.deezer_id))`
 
 type collectionTrack struct {
 	deezer.Track
@@ -181,7 +201,7 @@ type collectionTrack struct {
 func (s *Server) handleLikedTracks(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser(r)
 	tracks, err := s.collectionTracks(
-		`SELECT 0, meta, added_at FROM liked_tracks WHERE user_id = $1 ORDER BY added_at DESC`, userID)
+		`SELECT 0, l.meta, l.added_at FROM liked_tracks l WHERE l.user_id = $1 AND `+likedOncePerSong+` ORDER BY l.added_at DESC`, userID)
 	if err != nil {
 		serverError(w, r, "query failed", err)
 		return

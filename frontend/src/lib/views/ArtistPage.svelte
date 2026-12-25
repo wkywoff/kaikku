@@ -12,7 +12,7 @@
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
   import { playRows, playArtistRadio, playingContext, isContext, playAlbum, playArtistTop } from '../library.js';
-  import { likedIds, savedAlbumIds, followedIds, collectionLoaded, toggleFollow } from '../stores/collection.js';
+  import { likedIds, songSuccessors, savedAlbumIds, followedIds, collectionLoaded, toggleFollow } from '../stores/collection.js';
   import { toast } from '../stores/toast.js';
   import Radio from '@lucide/svelte/icons/radio';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -128,7 +128,7 @@
   $: visible = shown.slice(0, perRow);
   $: relatedVisible = relatedExpanded ? related : related.slice(0, perRow);
   $: latest = latestRelease(albums);
-  $: likedSongs = $collectionLoaded ? countLiked($likedIds, liked.tracks, top.map((r) => r.deezerId)) : liked.tracks.length;
+  $: likedSongs = $collectionLoaded ? countLiked($likedIds, [...liked.tracks, ...top.map((r) => r.deezerId)].map((id) => $songSuccessors[id] || id)) : liked.tracks.length;
   $: likedReleases = $collectionLoaded ? countLiked($savedAlbumIds, liked.albums, albums.map((a) => a.id)) : liked.albums.length;
   $: likedLabel = [likedSongs && tracksCount(likedSongs, $lang), likedReleases && releasesCount(likedReleases, $lang)].filter(Boolean).join(' • ');
   $: latestLabel = latest ? [recordTypeLabel(latest.record_type, $lang), dayMonth(latest.release_date, $lang)].join(' • ') : '';

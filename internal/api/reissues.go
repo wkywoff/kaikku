@@ -215,3 +215,38 @@ func (s *Server) storeTrackCheck(id string, c trackCheck) error {
 		id, c.albumID, c.deadCover, successorID, successor)
 	return err
 }
+
+func (s *Server) successorsOf(lists ...[]deezer.Track) map[string]string {
+	var ids []string
+	for _, tracks := range lists {
+		for _, t := range tracks {
+			ids = append(ids, t.ID)
+		}
+	}
+	found, err := s.successors(`WHERE successor_id IS NOT NULL AND deezer_id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		log.Printf("reissues: %v", err)
+	}
+	return found
+}
+
+func (s *Server) allSuccessors() (map[string]string, error) {
+	return s.successors(`WHERE successor_id IS NOT NULL`)
+}
+
+func (s *Server) successors(where string, args ...any) (map[string]string, error) {
+	rows, err := s.DB.Query(`SELECT deezer_id, successor_id FROM track_checks `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, successor string
+		if err := rows.Scan(&id, &successor); err != nil {
+			return nil, err
+		}
+		out[id] = successor
+	}
+	return out, rows.Err()
+}

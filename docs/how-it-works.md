@@ -44,7 +44,8 @@ its release is gone, the same recording is looked up by ISRC, and the saved
 song then shows the cover and album of the new one. Without a new one the dead
 cover is dropped, because Deezer's image server answers for it with a gray
 placeholder. What was saved isn't rewritten, and a release an admin edited
-stays as it is.
+stays as it is. The old and the new ID share the like (view `song_versions`)
+and count as one song in the mixes.
 
 Deezer withholds lists (discographies, top tracks, search) from IPs in
 countries it doesn't serve, with answers that look like empty results. The API

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"regexp"
@@ -71,14 +72,19 @@ func tagSlug(tag string) string {
 
 func (s *Server) tasteOf(r *http.Request, userID string) ([]tasteTrack, error) {
 	rows, err := s.DB.Query(`
-		WITH p AS (
-			SELECT deezer_id, (array_agg(meta ORDER BY played_at DESC))[1] AS meta, count(*) AS n,
+		WITH current AS (
+			SELECT deezer_id, successor_id FROM track_checks WHERE successor_id IS NOT NULL),
+		p AS (
+			SELECT COALESCE(c.successor_id, plays.deezer_id) AS song, (array_agg(meta ORDER BY played_at DESC))[1] AS meta, count(*) AS n,
 			       count(*) FILTER (WHERE played_at > now() - $2::int * interval '1 day') AS n30,
 			       count(*) FILTER (WHERE played_at > now() - $3::int * interval '1 day') AS n90,
 			       max(played_at) AS last
-			  FROM plays WHERE user_id = $1 GROUP BY deezer_id)
+			  FROM plays LEFT JOIN current c USING (deezer_id) WHERE user_id = $1 GROUP BY 1),
+		l AS (
+			SELECT DISTINCT ON (1) COALESCE(c.successor_id, liked_tracks.deezer_id) AS song, meta, added_at
+			  FROM liked_tracks LEFT JOIN current c USING (deezer_id) WHERE user_id = $1 ORDER BY 1, added_at)
 		SELECT COALESCE(l.meta, p.meta), COALESCE(p.n, 0), COALESCE(p.n30, 0), COALESCE(p.n90, 0), p.last, l.added_at
-		  FROM p FULL JOIN (SELECT deezer_id, meta, added_at FROM liked_tracks WHERE user_id = $1) l USING (deezer_id)`,
+		  FROM p FULL JOIN l USING (song)`,
 		userID, mixRepeatDays, mixTasteDays)
 	if err != nil {
 		return nil, err
@@ -381,12 +387,23 @@ func (s *Server) tagMixTracks(p mixPlan, rnd *rand.Rand) []deezer.Track {
 	}
 	wg.Wait()
 
+	songOf := s.successorsOf(append(slices.Collect(maps.Values(p.own)), tops...)...)
 	seen := map[string]bool{}
+	firstTime := func(t deezer.Track) bool {
+		song := t.ID
+		if successor, ok := songOf[t.ID]; ok {
+			song = successor
+		}
+		if seen[song] {
+			return false
+		}
+		seen[song] = true
+		return true
+	}
 	per := make([][]deezer.Track, len(p.artists))
 	for i, id := range p.artists {
 		for _, t := range p.own[id] {
-			if !seen[t.ID] {
-				seen[t.ID] = true
+			if firstTime(t) {
 				per[i] = append(per[i], t)
 			}
 		}
@@ -396,8 +413,7 @@ func (s *Server) tagMixTracks(p mixPlan, rnd *rand.Rand) []deezer.Track {
 			if len(per[i]) >= mixPerArtist {
 				break
 			}
-			if !seen[t.ID] {
-				seen[t.ID] = true
+			if firstTime(t) {
 				per[i] = append(per[i], t)
 			}
 		}

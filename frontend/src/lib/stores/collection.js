@@ -6,6 +6,7 @@ import { lang } from './settings.js';
 import { syncLikedContext } from '../library.js';
 
 export const likedIds = writable(new Set());
+export const songSuccessors = writable({});
 export const savedAlbumIds = writable(new Set());
 export const followedIds = writable(new Set());
 export const playlists = writable({ mine: [], others: [] });
@@ -16,6 +17,7 @@ const tr = (key, vars) => translate(get(lang), key, vars);
 export async function loadCollection() {
   try {
     const [ids, lists] = await Promise.all([api.collection(), api.playlists()]);
+    songSuccessors.set(ids.successors || {});
     likedIds.set(new Set(ids.liked));
     syncLikedContext(get(likedIds));
     savedAlbumIds.set(new Set(ids.albums));
@@ -33,48 +35,57 @@ export async function refreshPlaylists() {
   }
 }
 
-function toggleIn(store, id, on) {
+function toggleIn(store, ids, on) {
   store.update((set) => {
     const next = new Set(set);
-    if (on) next.add(id);
-    else next.delete(id);
+    for (const each of ids) {
+      if (on) next.add(each);
+      else next.delete(each);
+    }
     return next;
   });
 }
 
+function versionsOf(deezerId) {
+  const successors = get(songSuccessors);
+  const song = successors[deezerId] || deezerId;
+  return [song, ...Object.keys(successors).filter((id) => successors[id] === song)];
+}
+
 export async function toggleLike(deezerId) {
   const on = !get(likedIds).has(deezerId);
-  toggleIn(likedIds, deezerId, on);
+  const versions = versionsOf(deezerId);
+  toggleIn(likedIds, versions, on);
   try {
     await (on ? api.like(deezerId) : api.unlike(deezerId));
     if (!on) syncLikedContext(get(likedIds));
     toast(tr(on ? 'collection.liked' : 'collection.unliked'));
   } catch (e) {
-    toggleIn(likedIds, deezerId, !on);
+    toggleIn(likedIds, versions, !on);
     toast(e.message, 'error');
   }
 }
 
 export async function toggleSaveAlbum(deezerId) {
   const on = !get(savedAlbumIds).has(deezerId);
-  toggleIn(savedAlbumIds, deezerId, on);
+  toggleIn(savedAlbumIds, [deezerId], on);
   try {
     await (on ? api.saveAlbum(deezerId) : api.unsaveAlbum(deezerId));
     toast(tr(on ? 'collection.albumSaved' : 'collection.albumRemoved'));
   } catch (e) {
-    toggleIn(savedAlbumIds, deezerId, !on);
+    toggleIn(savedAlbumIds, [deezerId], !on);
     toast(e.message, 'error');
   }
 }
 
 export async function toggleFollow(deezerArtistId) {
   const on = !get(followedIds).has(deezerArtistId);
-  toggleIn(followedIds, deezerArtistId, on);
+  toggleIn(followedIds, [deezerArtistId], on);
   try {
     await (on ? api.follow(deezerArtistId) : api.unfollow(deezerArtistId));
     toast(tr(on ? 'collection.followed' : 'collection.unfollowed'));
   } catch (e) {
-    toggleIn(followedIds, deezerArtistId, !on);
+    toggleIn(followedIds, [deezerArtistId], !on);
     toast(e.message, 'error');
   }
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,9 @@ func reissueServer(t *testing.T) (*sql.DB, http.Handler, string, *Server, string
 	}
 	song("601", 601, false, "MOVED", 124, 61, "dead")
 	song("isrc:MOVED", 602, true, "MOVED", 125, 62, "new")
+	song("602", 602, true, "MOVED", 125, 62, "new")
 	album(61, `{"id":62,"title":"Release 62"}`)
+	album(62, `{"id":62,"title":"Release 62","artist":{"id":1,"name":"Test Artist"}}`)
 	song("603", 603, false, "DELETED", 100, 63, "dead")
 	song("isrc:DELETED", 603, false, "DELETED", 100, 63, "dead")
 	album(63, goneAnswer)
@@ -167,5 +170,94 @@ func TestReissuedSongTakesTheNewRelease(t *testing.T) {
 	}
 	if got := state("/api/me/liked"); !strings.Contains(got, "601:61:My title:/cover/new") {
 		t.Errorf("an admin's edit of the old release must win: %s", got)
+	}
+}
+
+func TestSongVersionsShareTheLike(t *testing.T) {
+	db, router, token, srv, _ := reissueServer(t)
+	me := userIDOf(t, router, token)
+	for id, successor := range map[string]string{"601": "602", "600": "602", "700": "701"} {
+		if err := srv.storeTrackCheck(id, trackCheck{albumID: "61", successor: &deezer.Track{ID: successor, AlbumID: "62"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	liked := func() string {
+		var ids struct {
+			Liked      []string
+			Successors map[string]string
+		}
+		json.Unmarshal(call(t, router, "GET", "/api/me/collection", token, "", http.StatusOK), &ids)
+		if len(ids.Successors) != 3 || ids.Successors["601"] != "602" {
+			t.Errorf("successors: %v", ids.Successors)
+		}
+		slices.Sort(ids.Liked)
+		return strings.Join(ids.Liked, " ")
+	}
+	listed := func() int {
+		var body struct{ Tracks []deezer.Track }
+		json.Unmarshal(call(t, router, "GET", "/api/me/liked", token, "", http.StatusOK), &body)
+		return len(body.Tracks)
+	}
+	rows := func() (n int) {
+		db.QueryRow(`SELECT count(*) FROM liked_tracks WHERE user_id = $1`, me).Scan(&n)
+		return n
+	}
+
+	like(t, db, me, 601, savedSong(601, 61, "", ""))
+	if got := liked(); got != "600 601 602" {
+		t.Errorf("a like of one version covers all of them: %s", got)
+	}
+	sub := &subCtx{s: srv, userID: me}
+	if got := sub.starredSongs([]string{"600", "602", "701"}); len(got) != 2 {
+		t.Errorf("stars in apps: %v", got)
+	}
+	call(t, router, "PUT", "/api/me/liked/602", token, "", http.StatusNoContent)
+	if rows() != 1 {
+		t.Errorf("a second version must not add a like: %d", rows())
+	}
+	like(t, db, me, 602, savedSong(602, 62, "", ""))
+	if listed() != 1 {
+		t.Errorf("a song liked twice before is listed once, not %d times", listed())
+	}
+	call(t, router, "DELETE", "/api/me/liked/600", token, "", http.StatusNoContent)
+	if rows() != 0 || liked() != "" {
+		t.Errorf("after the unlike: %d likes, %s", rows(), liked())
+	}
+}
+
+func TestSongVersionsCountTogetherInMixes(t *testing.T) {
+	db, router, token, srv, _ := reissueServer(t)
+	me := userIDOf(t, router, token)
+	play := func(id, times int) {
+		t.Helper()
+		for i := range times {
+			if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at) VALUES ($1, $2, $3, 'album', '61', now() - $4 * interval '1 hour')`,
+				me, fmt.Sprint(id), savedSong(id, 61, "", ""), i+1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	play(601, 2)
+	play(602, 1)
+	play(604, 2)
+	like(t, db, me, 601, savedSong(601, 61, "", ""))
+	if err := srv.storeTrackCheck("601", trackCheck{albumID: "61", successor: &deezer.Track{ID: "602", AlbumID: "62"}}); err != nil {
+		t.Fatal(err)
+	}
+	taste, err := srv.tasteOf(httptest.NewRequest("GET", "/", nil), me)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, tr := range taste {
+		got[tr.ID] = tr.plays
+	}
+	if fmt.Sprint(got) != "map[601:3 604:2]" {
+		t.Errorf("plays by song: %v", got)
+	}
+
+	plan := mixPlan{artists: []string{"k1"}, own: map[string][]deezer.Track{"k1": {{ID: "601"}, {ID: "602"}, {ID: "604"}}}}
+	if tracks := srv.tagMixTracks(plan, dailyRand(me, "x", time.Now())); len(tracks) != 2 {
+		t.Errorf("a mix must not play both versions: %+v", tracks)
 	}
 }

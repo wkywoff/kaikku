@@ -12,7 +12,7 @@ func (s *Server) likedTracksOf(userID, artistID string) ([]collectionTrack, erro
 	tracks, err := s.collectionTracks(`
 		SELECT 0, l.meta, l.added_at
 		  FROM liked_tracks l
-		 WHERE l.user_id = $1
+		 WHERE l.user_id = $1 AND `+likedOncePerSong+`
 		   AND (l.meta->>'artist_id' = $2
 		        OR l.meta->'contributors' @> jsonb_build_array(jsonb_build_object('id', $2::text))
 		        OR EXISTS (SELECT 1 FROM track_overrides o WHERE o.deezer_id = l.deezer_id AND o.artist_ids @> ARRAY[$2::text])

@@ -119,6 +119,7 @@ const held = new Map();
 const failingLinks = new Set();
 const notFoundLinks = new Set();
 const serverLiked = [];
+const serverSuccessors = {};
 const failingUnlikes = new Set();
 const fakeFetch = async (url) => {
   for (const [part, gate] of held) if (url.includes(part)) await gate;
@@ -137,7 +138,7 @@ const fakeFetch = async (url) => {
   }
   const liked = url.match(/\/me\/liked\/(\w+)$/);
   if (liked) return failingUnlikes.has(liked[1]) ? { ok: false, status: 502, json: async () => ({ error: 'unlike failed' }) } : json({});
-  if (url.endsWith('/me/collection')) return json({ liked: serverLiked, albums: [], artists: [] });
+  if (url.endsWith('/me/collection')) return json({ liked: serverLiked, successors: serverSuccessors, albums: [], artists: [] });
   if (url.endsWith('/playlists')) return json({ mine: [], others: [] });
   const radio = url.match(/\/discover\/artists\/(\w+)\/radio$/);
   if (radio && radioTracks[radio[1]]) return json({ tracks: radioTracks[radio[1]] });
@@ -876,6 +877,28 @@ test('an unliked song no longer counts as playing from Liked', async () => {
   await loadCollection();
   player.subscribe((v) => (s = v))();
   assert.deepEqual(s.queue.map((e) => e.context), [null, null, LIKED], 'после загрузки медиатеки — по лайкам с сервера');
+});
+
+test('the old and the new version of a reissued song are liked and unliked together', async () => {
+  const { likedIds, toggleLike, loadCollection } = await import('../src/lib/stores/collection.js');
+  const { get } = await import('svelte/store');
+  const before = [...serverLiked];
+  Object.assign(serverSuccessors, { old1: 'fresh', old2: 'fresh', other: 'elsewhere' });
+  serverLiked.splice(0);
+  await loadCollection();
+
+  await toggleLike('old1');
+  assert.deepEqual([...get(likedIds)].sort(), ['fresh', 'old1', 'old2']);
+  failingUnlikes.add('fresh');
+  await toggleLike('fresh');
+  failingUnlikes.clear();
+  assert.deepEqual([...get(likedIds)].sort(), ['fresh', 'old1', 'old2'], 'a refused unlike comes back for every version');
+  await toggleLike('fresh');
+  assert.equal(get(likedIds).size, 0);
+
+  for (const id of Object.keys(serverSuccessors)) delete serverSuccessors[id];
+  serverLiked.push(...before);
+  await loadCollection();
 });
 
 test('an unliked song no longer counts as playing from the liked songs of its artist', async () => {
