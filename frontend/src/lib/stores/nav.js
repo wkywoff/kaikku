@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { writable } from 'svelte/store';
 import { parseRoute, paths } from '../route.js';
 
@@ -199,6 +200,11 @@ export function scrollMemory(node) {
       stopRestoring();
     }
   }
+  async function restoreOnNewPage() {
+    const mine = observer;
+    await tick();
+    if (observer === mine) tryRestore();
+  }
   function onRoute() {
     stopRestoring();
     target = cameFromHistory ? history.state?.scroll || 0 : 0;
@@ -207,7 +213,7 @@ export function scrollMemory(node) {
       observer = new MutationObserver(tryRestore);
       observer.observe(node, { childList: true, subtree: true });
       giveUp = setTimeout(stopRestoring, 2000);
-      tryRestore();
+      restoreOnNewPage();
     }
   }
 
@@ -215,7 +221,7 @@ export function scrollMemory(node) {
   const saver = {
     flush() {
       clearTimeout(saveHandle);
-      history.replaceState({ ...history.state, scroll: node.scrollTop }, '');
+      if (!observer) history.replaceState({ ...history.state, scroll: node.scrollTop }, '');
     },
     cancel() {
       clearTimeout(saveHandle);

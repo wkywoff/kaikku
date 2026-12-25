@@ -266,6 +266,60 @@ test('"forward" past pages opens the page, not the window that was on it', async
   assert.equal(player.open, false);
 });
 
+test('"back" restores the place on the page that comes back, not on the one being left', async () => {
+  const { nav } = await freshNav();
+  const watching = new Set();
+  global.MutationObserver = class {
+    constructor(changed) {
+      this.changed = changed;
+    }
+    observe() {
+      watching.add(this);
+    }
+    disconnect() {
+      watching.delete(this);
+    }
+  };
+  const main = { clientHeight: 800, scrollHeight: 800, scrollTop: 0, addEventListener() {}, removeEventListener() {} };
+  const draw = (height) => {
+    main.scrollHeight = height;
+    main.scrollTop = Math.min(main.scrollTop, height - main.clientHeight);
+    for (const observer of [...watching]) observer.changed();
+  };
+  let firstHeight = 900;
+  nav.navStore.subscribe(() => queueMicrotask(() => draw(firstHeight)));
+  const memory = nav.scrollMemory(main);
+  nav.navigate('/playlist/1');
+  await settle();
+  draw(9000);
+  main.scrollTop = 420;
+  nav.navigate('/album/2');
+  await settle();
+  draw(9000);
+  history.back();
+  await settle();
+  draw(9000);
+  assert.equal(main.scrollTop, 420, 'a list that loads later');
+  history.back();
+  await settle();
+  history.forward();
+  await settle();
+  nav.navigate('/album/3');
+  await settle();
+  history.back();
+  await settle();
+  draw(9000);
+  assert.equal(main.scrollTop, 420, 'a page left again before its list had loaded');
+  firstHeight = 9000;
+  history.forward();
+  await settle();
+  assert.equal(main.scrollTop, 0);
+  history.back();
+  await settle();
+  assert.equal(main.scrollTop, 420, 'a list that is there at once');
+  memory.destroy();
+});
+
 onIphone('a menu opened and closed leaves nothing to swipe forward to', async (nav) => {
   nav.navigate('/album/1');
   const entries = iphone.length();
