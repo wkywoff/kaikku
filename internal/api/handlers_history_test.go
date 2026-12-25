@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -357,6 +358,36 @@ func TestPlaysQueriesUseTheirIndexes(t *testing.T) {
 		for _, index := range want.indexes {
 			if !strings.Contains(plan, index) {
 				t.Errorf("%s isn't used:\n%s", index, plan)
+			}
+		}
+	}
+}
+
+func TestHomeKnowsWhenAShelfIsIncomplete(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	me := userIDOf(t, router, token)
+	var down atomic.Bool
+	working := srv.Deezer
+	dz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte(`{"data":[],"total":0}`))
+	}))
+	t.Cleanup(dz.Close)
+	srv.Deezer = deezer.NewClientWithBaseURL(dz.URL)
+	t.Cleanup(func() { srv.Deezer = working })
+	if _, err := db.Exec(`INSERT INTO followed_artists (user_id, deezer_id, meta) VALUES ($1, '95', '{"id":"95","name":"Followed"}')`, me); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/me/releases", "/api/me/suggestions"} {
+		for _, broken := range []bool{true, false} {
+			down.Store(broken)
+			var shelf struct{ Incomplete *bool }
+			json.Unmarshal(call(t, router, "GET", path, token, "", http.StatusOK), &shelf)
+			if shelf.Incomplete == nil || *shelf.Incomplete != broken {
+				t.Errorf("%s while Deezer fails is %v: incomplete %v", path, broken, shelf.Incomplete)
 			}
 		}
 	}

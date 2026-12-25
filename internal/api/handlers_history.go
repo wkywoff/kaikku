@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kaikku/internal/deezer"
@@ -316,14 +317,14 @@ func (s *Server) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	for _, a := range slices.Concat(played, followed) {
 		known[a.ID] = true
 	}
-	seeds, lists := s.suggestionSeeds(seedCandidates(played, followed), known)
+	seeds, lists, incomplete := s.suggestionSeeds(seedCandidates(played, followed), known)
 	artists, used := interleaveSuggestions(seeds, lists)
 	s.overlayFor(append(artistPtrs(artists), artistPtrs(used)...), nil, nil)
 	basedOn := make([]string, len(used))
 	for i, a := range used {
 		basedOn[i] = a.Name
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"artists": artists, "based_on": basedOn})
+	writeJSON(w, http.StatusOK, map[string]any{"artists": artists, "based_on": basedOn, "incomplete": incomplete})
 }
 
 func (s *Server) recentlyPlayedArtists(userID string) ([]deezer.Artist, error) {
@@ -362,10 +363,12 @@ func seedCandidates(played, followed []deezer.Artist) []deezer.Artist {
 	return out
 }
 
-func (s *Server) suggestionSeeds(candidates []deezer.Artist, known map[string]bool) (seeds []deezer.Artist, lists [][]deezer.Artist) {
+func (s *Server) suggestionSeeds(candidates []deezer.Artist, known map[string]bool) (seeds []deezer.Artist, lists [][]deezer.Artist, incomplete bool) {
 	for start := 0; start < len(candidates) && len(seeds) < suggestionSeedLimit; start += suggestionSeedLimit {
 		batch := candidates[start:min(start+suggestionSeedLimit, len(candidates))]
-		for i, related := range s.relatedOfEach(batch) {
+		found, failed := s.relatedOfEach(batch)
+		incomplete = incomplete || failed
+		for i, related := range found {
 			fresh := slices.DeleteFunc(slices.Clone(related), func(a deezer.Artist) bool { return known[a.ID] })
 			if len(fresh) > 0 && len(seeds) < suggestionSeedLimit {
 				seeds = append(seeds, batch[i])
@@ -373,11 +376,12 @@ func (s *Server) suggestionSeeds(candidates []deezer.Artist, known map[string]bo
 			}
 		}
 	}
-	return seeds, lists
+	return seeds, lists, incomplete
 }
 
-func (s *Server) relatedOfEach(artists []deezer.Artist) [][]deezer.Artist {
-	lists := make([][]deezer.Artist, len(artists))
+func (s *Server) relatedOfEach(artists []deezer.Artist) (lists [][]deezer.Artist, failed bool) {
+	lists = make([][]deezer.Artist, len(artists))
+	var anyFailed atomic.Bool
 	var wg sync.WaitGroup
 	for i, a := range artists {
 		wg.Add(1)
@@ -385,12 +389,13 @@ func (s *Server) relatedOfEach(artists []deezer.Artist) [][]deezer.Artist {
 			defer wg.Done()
 			err := guard("suggestions related", func() (err error) { lists[i], err = s.relatedArtists(a.ID); return })
 			if err != nil {
+				anyFailed.Store(true)
 				log.Printf("suggestions: related to %s: %v", a.ID, err)
 			}
 		}()
 	}
 	wg.Wait()
-	return lists
+	return lists, anyFailed.Load()
 }
 
 func interleaveSuggestions(seeds []deezer.Artist, lists [][]deezer.Artist) (artists, used []deezer.Artist) {
@@ -504,6 +509,7 @@ func (s *Server) handleNewReleases(w http.ResponseWriter, r *http.Request) {
 	since := time.Now().Add(-releasesWindow).Format("2006-01-02")
 
 	lists := make([][]deezer.Album, len(artists))
+	var incomplete atomic.Bool
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	for i, artist := range artists {
@@ -527,6 +533,7 @@ func (s *Server) handleNewReleases(w http.ResponseWriter, r *http.Request) {
 				return nil
 			})
 			if err != nil {
+				incomplete.Store(true)
 				log.Printf("new releases: albums of %s: %v", artist.ID, err)
 			}
 		}()
@@ -565,7 +572,7 @@ func (s *Server) handleNewReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	s.creditReleases(albums, followedOn)
 	s.overlayFor(nil, albumPtrs(albums), nil)
-	writeJSON(w, http.StatusOK, map[string]any{"albums": visibleAlbums(r, albums)})
+	writeJSON(w, http.StatusOK, map[string]any{"albums": visibleAlbums(r, albums), "incomplete": incomplete.Load()})
 }
 
 func (s *Server) creditReleases(albums []deezer.Album, followedOn map[string][]deezer.ArtistRef) {

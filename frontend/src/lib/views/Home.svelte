@@ -11,6 +11,7 @@
   import { pageTint } from '../stores/theme.js';
   import { playingContext, isContext, playAlbum, playArtistTop, playPlaylist, playMix } from '../library.js';
   import { playLiked } from '../stores/likedSongs.js';
+  import { loadShelf } from '../stores/homeShelves.js';
   import { mixTitle, mixSubtitle, mixHue } from '../mixes.js';
   import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded } from '../stores/collection.js';
   import { albumArtists, recordTypeLabel, wrappedSeasonYear } from '../format.js';
@@ -39,9 +40,9 @@
   }
   function load() {
     loadPart(api.recent, (d) => (recent = cached.recent = d.items), () => (recent = recent ?? []));
-    loadPart(api.mixes, (d) => (mixes = cached.mixes = d.mixes), () => (mixes = mixes ?? []));
-    loadPart(api.newReleases, (d) => (releases = cached.releases = d.albums), () => (releases = releases ?? []));
-    loadPart(api.suggestions, (d) => (suggestions = cached.suggestions = d), () => (suggestions = suggestions ?? { artists: [], based_on: [] }));
+    loadPart(() => loadShelf('mixes'), (d) => (mixes = cached.mixes = d.mixes), () => (mixes = mixes ?? []));
+    loadPart(() => loadShelf('releases'), (d) => (releases = cached.releases = d.albums), () => (releases = releases ?? []));
+    loadPart(() => loadShelf('suggestions'), (d) => (suggestions = cached.suggestions = d), () => (suggestions = suggestions ?? { artists: [], based_on: [] }));
   }
   load();
   onDestroy(refreshAfterOutage(load));

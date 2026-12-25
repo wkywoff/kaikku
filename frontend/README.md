@@ -67,6 +67,9 @@ How it fits together:
   of liked songs is kept between visits (`stores/likedSongs.js`) and asked
   for again when it is five minutes old, misses a liked song or something
   was edited.
+- **Home**: "Recently played" is read on every visit; mixes, new releases and
+  suggestions are kept for ten minutes (`stores/homeShelves.js`), or until a
+  like, a follow or an edit.
 - **Track menu** (`src/lib/trackMenu.js`, `ContextMenu.svelte`): right click
   or "…": playlist, like, queue, radio, sleep timer, links, edit (admin;
   own songs also their release's author).

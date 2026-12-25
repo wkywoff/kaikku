@@ -22,12 +22,15 @@ const WORKING_MS = 60000;
 const tr = (key, vars) => translate(get(lang), key, vars);
 
 let clock = 0;
-const states = new Map([likedIds, savedAlbumIds, followedIds].map((store) => [store, { server: new Set(), presses: [] }]));
+const states = new Map([likedIds, savedAlbumIds, followedIds].map((store) => [store, { server: new Set(), presses: [], changes: 0 }]));
+
+export const changesOf = (store) => states.get(store).changes;
 
 const sameIds = (a, b) => a.size === b.size && [...a].every((id) => b.has(id));
 
 function show(store) {
-  const { server, presses } = states.get(store);
+  const state = states.get(store);
+  const { server, presses } = state;
   const next = new Set(server);
   for (const { ids, on } of presses) {
     for (const id of ids) {
@@ -35,7 +38,9 @@ function show(store) {
       else next.delete(id);
     }
   }
-  if (!sameIds(next, get(store))) store.set(next);
+  if (sameIds(next, get(store))) return;
+  if (get(collectionLoaded)) state.changes++;
+  store.set(next);
 }
 
 function setFromServer(store, found, askedAt) {
@@ -53,6 +58,7 @@ async function press(store, ids, on, save) {
   try {
     await save();
     mine.savedAt = ++clock;
+    state.changes++;
   } catch (e) {
     state.presses = state.presses.filter((each) => each !== mine);
     show(store);
