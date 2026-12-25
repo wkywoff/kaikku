@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,10 +130,23 @@ func (s *Server) tasteOf(r *http.Request, userID string) ([]tasteTrack, error) {
 	return kept, nil
 }
 
+func dailySeed(userID, mixID string, now time.Time) string {
+	return userID + "|" + mixID + "|" + now.UTC().Format("2006-01-02")
+}
+
 func dailyRand(userID, mixID string, now time.Time) *rand.Rand {
 	h := fnv.New64a()
-	h.Write([]byte(userID + "|" + mixID + "|" + now.UTC().Format("2006-01-02")))
+	h.Write([]byte(dailySeed(userID, mixID, now)))
 	return rand.New(rand.NewPCG(h.Sum64(), 0))
+}
+
+func shuffleBySong(tracks []tasteTrack, seed string) {
+	place := make(map[string]string, len(tracks))
+	for _, t := range tracks {
+		sum := sha256.Sum256([]byte(seed + "|" + t.ID))
+		place[t.ID] = string(sum[:])
+	}
+	slices.SortFunc(tracks, func(a, b tasteTrack) int { return strings.Compare(place[a.ID], place[b.ID]) })
 }
 
 const mixesTTL = time.Minute
@@ -157,7 +171,7 @@ func (s *Server) computeMixes(r *http.Request, userID string) ([]mixPlan, error)
 	if p, ok := onRepeatMix(taste, now); ok {
 		plans = append(plans, p)
 	}
-	if p, ok := forgottenMix(taste, now, dailyRand(userID, "forgotten", now)); ok {
+	if p, ok := forgottenMix(taste, now, dailySeed(userID, "forgotten", now)); ok {
 		plans = append(plans, p)
 	}
 	weights, names := artistWeights(taste)
@@ -200,7 +214,7 @@ func onRepeatMix(taste []tasteTrack, now time.Time) (mixPlan, bool) {
 	return finishPlan(mix{ID: "on-repeat", Kind: "on_repeat"}, picked)
 }
 
-func forgottenMix(taste []tasteTrack, now time.Time, rnd *rand.Rand) (mixPlan, bool) {
+func forgottenMix(taste []tasteTrack, now time.Time, seed string) (mixPlan, bool) {
 	cut := now.AddDate(0, 0, -mixForgetDays)
 	var picked []tasteTrack
 	for _, t := range taste {
@@ -209,7 +223,7 @@ func forgottenMix(taste []tasteTrack, now time.Time, rnd *rand.Rand) (mixPlan, b
 			picked = append(picked, t)
 		}
 	}
-	rnd.Shuffle(len(picked), func(i, j int) { picked[i], picked[j] = picked[j], picked[i] })
+	shuffleBySong(picked, seed)
 	return finishPlan(mix{ID: "forgotten", Kind: "forgotten"}, picked)
 }
 

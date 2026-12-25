@@ -47,20 +47,64 @@ func TestOnRepeatAndForgotten(t *testing.T) {
 	if !ok || len(p.tracks) != 6 || p.tracks[0].ID != "15" || p.Artists[0] != "A1" {
 		t.Fatalf("on repeat: %v %+v", ok, p)
 	}
-	if _, ok := forgottenMix(taste, now, dailyRand("u", "forgotten", now)); ok {
+	if _, ok := forgottenMix(taste, now, dailySeed("u", "forgotten", now)); ok {
 		t.Fatal("nothing is forgotten yet")
 	}
 	for i := range 5 {
 		taste = append(taste, tt(fmt.Sprint(50+i), "3", 0, 0, 0, time.Time{}, old))
 	}
 	taste = append(taste, tt("60", "3", 0, 0, 0, time.Time{}, now))
-	p, ok = forgottenMix(taste, now, dailyRand("u", "forgotten", now))
+	p, ok = forgottenMix(taste, now, dailySeed("u", "forgotten", now))
 	if !ok || len(p.tracks) != 5 || slices.ContainsFunc(p.tracks, func(x deezer.Track) bool { return x.ID == "60" }) {
 		t.Fatalf("forgotten: %v %+v", ok, p.tracks)
 	}
-	again, _ := forgottenMix(taste, now, dailyRand("u", "forgotten", now))
+	again, _ := forgottenMix(taste, now, dailySeed("u", "forgotten", now))
 	if fmt.Sprint(again.tracks) != fmt.Sprint(p.tracks) {
 		t.Fatal("the order is the same all day")
+	}
+}
+
+func TestForgottenKeepsItsOrderAfterAPlay(t *testing.T) {
+	now := time.Now()
+	var taste []tasteTrack
+	for i := range 80 {
+		taste = append(taste, tt(fmt.Sprint(1000+i), "3", 0, 0, 0, time.Time{}, now.AddDate(0, 0, -100)))
+	}
+	order := func(user string, at time.Time) []string {
+		t.Helper()
+		p, ok := forgottenMix(taste, at, dailySeed(user, "forgotten", at))
+		if !ok || len(p.tracks) != mixMaxTracks {
+			t.Fatalf("%v, %d songs", ok, len(p.tracks))
+		}
+		var ids []string
+		for _, x := range p.tracks {
+			ids = append(ids, x.ID)
+		}
+		return ids
+	}
+	before := order("u", now)
+	if slices.IsSorted(before) {
+		t.Error("the songs are not shuffled")
+	}
+	neighbors := 0
+	for i := range before[1:] {
+		if a, b := before[i], before[i+1]; a[:3] == b[:3] {
+			neighbors++
+		}
+	}
+	if neighbors > len(before)/3 {
+		t.Errorf("%d songs with close IDs, so of one release, stand together", neighbors)
+	}
+	if slices.Equal(before, order("friend", now)) || slices.Equal(before, order("u", now.AddDate(0, 0, 1))) {
+		t.Error("another person or another day must have another order")
+	}
+	for i := range taste {
+		if taste[i].ID == before[0] {
+			taste[i].last = now
+		}
+	}
+	if after := order("u", now); !slices.Equal(after[:len(after)-1], before[1:]) {
+		t.Errorf("one song was played and the rest moved:\n%v\n%v", before, after)
 	}
 }
 
