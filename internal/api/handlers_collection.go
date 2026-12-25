@@ -842,12 +842,7 @@ func (s *Server) changePlaylistSongs(v viewer, playlistID string, removed []int6
 	if _, err := tx.Exec(`DELETE FROM playlist_items WHERE playlist_id = $1 AND id = ANY($2)`, playlistID, pq.Array(removed)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(
-		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by)
-		 SELECT $1::uuid, last.position + n.position, n.song, n.meta::jsonb, $2::uuid
-		   FROM (SELECT coalesce(max(position), 0) AS position FROM playlist_items WHERE playlist_id = $1::uuid) last,
-		        unnest($3::text[], $4::text[]) WITH ORDINALITY AS n(song, meta, position)`,
-		playlistID, v.userID, pq.Array(songs), pq.Array(snapshots)); err != nil {
+	if err := appendSongs(tx, playlistID, v.userID, songs, snapshots); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE playlists SET updated_at = now() WHERE id = $1`, playlistID); err != nil {
@@ -858,6 +853,39 @@ func (s *Server) changePlaylistSongs(v viewer, playlistID string, removed []int6
 	}
 	s.downloadTracks(v.userID, added...)
 	return nil
+}
+
+func appendSongs(tx *sql.Tx, playlistID, userID string, songs, snapshots []string) error {
+	_, err := tx.Exec(
+		`INSERT INTO playlist_items (playlist_id, position, deezer_id, meta, added_by)
+		 SELECT $1::uuid, last.position + n.position, n.song, n.meta::jsonb, $2::uuid
+		   FROM (SELECT coalesce(max(position), 0) AS position FROM playlist_items WHERE playlist_id = $1::uuid) last,
+		        unnest($3::text[], $4::text[]) WITH ORDINALITY AS n(song, meta, position)`,
+		playlistID, userID, pq.Array(songs), pq.Array(snapshots))
+	return err
+}
+
+func (s *Server) createPlaylistOf(v viewer, title string, songs []string) (id string, err error) {
+	snapshots, err := s.songSnapshots(v, songs)
+	if err != nil {
+		return "", err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`INSERT INTO playlists (user_id, title) VALUES ($1, $2) RETURNING id`, v.userID, title).Scan(&id); err != nil {
+		return "", err
+	}
+	if err := appendSongs(tx, id, v.userID, songs, snapshots); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	s.downloadTracks(v.userID, songs...)
+	return id, nil
 }
 
 var errPositionsTooClose = errors.New("positions too close")

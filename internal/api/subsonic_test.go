@@ -686,6 +686,44 @@ func songsOf(items []playlistItem) []string {
 	return out
 }
 
+func TestSubsonicNewPlaylist_RefusedLeavesNothing(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	playlists := func() (n int) {
+		db.QueryRow(`SELECT count(*) FROM playlists`).Scan(&n)
+		return n
+	}
+	for _, refused := range []struct {
+		name, song string
+		code       int
+	}{
+		{"Road", "t404", subErrNotFound},
+		{"Road", "t404", subErrNotFound},
+		{"Road", "t999999", subErrGeneric},
+		{strings.Repeat("x", 301), "t888", subErrGeneric},
+		{" ", "t888", subErrMissing},
+	} {
+		if code := subErrorCode(t, c.raw("createPlaylist", url.Values{"f": {"json"}, "name": {refused.name}, "songId": {"t888", refused.song}})); code != refused.code {
+			t.Errorf("%.10q with %s: code %d, want %d", refused.name, refused.song, code, refused.code)
+		}
+		if n := playlists(); n != 0 {
+			t.Fatalf("a refused playlist with %s left %d behind", refused.song, n)
+		}
+	}
+
+	songs := slices.Repeat([]string{"t888", "t12345"}, 110)
+	p := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": songs})["playlist"].(map[string]any)
+	if got := ids(jsonList(t, p, "entry")); !slices.Equal(got, songs) || p["name"] != "Road" || playlists() != 1 {
+		t.Errorf("created %q with %d songs, %d playlists", p["name"], len(got), playlists())
+	}
+	if _, status := jobOf(t, db, "888"); status != "pending" {
+		t.Errorf("the songs of a new playlist must be queued: %s", status)
+	}
+	if p := c.get("createPlaylist", url.Values{"name": {"Empty"}})["playlist"].(map[string]any); p["songCount"] != float64(0) {
+		t.Errorf("an empty playlist: %v", p)
+	}
+}
+
 func TestSubsonicReplacePlaylist_RefusedChangesNothing(t *testing.T) {
 	db, router, token := newTestRouter(t)
 	owner := newSubClient(t, router, token)

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+	"strings"
 
 	"kaikku/internal/deezer"
 )
@@ -116,16 +117,11 @@ func (c *subCtx) songIDs(name string) ([]string, error) {
 	return out, nil
 }
 
-func (c *subCtx) addSongs(playlistID string, ids []string) error {
-	for len(ids) > 0 {
-		n := min(len(ids), maxPlaylistAdd)
-		if err := c.call(c.s.handleAddToPlaylist, "POST", "/", map[string]string{"id": playlistID},
-			map[string]any{"deezer_ids": ids[:n]}, nil); err != nil {
-			return err
-		}
-		ids = ids[n:]
+func songFail(err error) error {
+	if errors.Is(err, errNotFound) || goneFromDeezer(err) {
+		return subFail(subErrNotFound, "song not found")
 	}
-	return nil
+	return err
 }
 
 func (c *subCtx) editSongs(playlistID string, edit func(v viewer) error) error {
@@ -136,11 +132,7 @@ func (c *subCtx) editSongs(playlistID string, edit func(v viewer) error) error {
 	if err != nil {
 		return err
 	}
-	err = edit(viewerOf(c.r))
-	if errors.Is(err, errNotFound) || goneFromDeezer(err) {
-		return subFail(subErrNotFound, "song not found")
-	}
-	return err
+	return songFail(edit(viewerOf(c.r)))
 }
 
 func subsonicCreatePlaylist(c *subCtx) error {
@@ -157,17 +149,15 @@ func subsonicCreatePlaylist(c *subCtx) error {
 			return err
 		}
 	} else {
-		name := c.param("name")
+		name := strings.TrimSpace(c.param("name"))
 		if name == "" {
 			return subMissing("name")
 		}
-		var p playlistInfo
-		if err := c.call(c.s.handleCreatePlaylist, "POST", "/", nil, map[string]any{"title": name}, &p); err != nil {
-			return err
+		if !validName(name) {
+			return subFail(subErrGeneric, "a playlist name may have up to 300 characters")
 		}
-		id = p.ID
-		if err := c.addSongs(id, songs); err != nil {
-			return err
+		if id, err = c.s.createPlaylistOf(viewerOf(c.r), name, songs); err != nil {
+			return songFail(err)
 		}
 	}
 	p, err := c.playlistWithSongs(id)
