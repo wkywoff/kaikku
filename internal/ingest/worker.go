@@ -144,23 +144,38 @@ func ProcessJob(db *sql.DB, job *Job, stagingDir, storageDir string) {
 	}
 	if err != nil {
 		log.Printf("job %d failed: %v", job.ID, err)
-		text, attempt := err.Error(), 1
-		switch {
-		case errors.Is(err, ytdlp.ErrBlocked):
-			text, attempt = "blocked: "+text, 0
-		case errors.Is(err, ytdlp.ErrSignIn):
-			text = "signin: " + text
-		case errors.Is(err, ytdlp.ErrNoMatch):
-			text = "match: " + text
-		}
+		text, attempts := failureOf(err)
 		_, _ = db.Exec(
 			`UPDATE ingest_jobs SET status='failed', error=$1, attempts = attempts + $3, updated_at=now() WHERE id=$2`,
-			text, job.ID, attempt,
+			text, job.ID, attempts,
 		)
 		return
 	}
 	MarkDone(db, job.ID, trackID)
 	log.Printf("job %d done -> track %s", job.ID, trackID)
+}
+
+func FailHeldJob(db *sql.DB, jobID int64, err error) error {
+	text, attempts := failureOf(err)
+	_, dbErr := db.Exec(
+		`UPDATE ingest_jobs SET status = 'failed', error = $2, attempts = attempts + $3, hold_until = NULL, updated_at = now()
+		  WHERE id = $1 AND status = 'pending'`,
+		jobID, text, attempts,
+	)
+	return dbErr
+}
+
+func failureOf(err error) (text string, attempts int) {
+	text = err.Error()
+	switch {
+	case errors.Is(err, ytdlp.ErrBlocked):
+		return "blocked: " + text, 0
+	case errors.Is(err, ytdlp.ErrSignIn):
+		return "signin: " + text, 1
+	case errors.Is(err, ytdlp.ErrNoMatch):
+		return "match: " + text, 1
+	}
+	return text, 1
 }
 
 func MarkDone(db *sql.DB, jobID int64, trackID string) {

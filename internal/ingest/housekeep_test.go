@@ -175,6 +175,31 @@ func TestProcessJob_BlockedByYouTube(t *testing.T) {
 	}
 }
 
+func TestFailHeldJob_OnlyWhileTheWorkerHasNotTakenIt(t *testing.T) {
+	db := openTestDB(t)
+	for _, status := range []string{"pending", "processing", "done"} {
+		var id int64
+		if err := db.QueryRow(
+			`INSERT INTO ingest_jobs (source_ref, title, artist_name, album_artist_name, album_title, duration_ms, status, hold_until)
+			 VALUES ('deezer:' || $1, 'S', 'A', 'A', 'Al', 1000, $1, now() + interval '3 minutes') RETURNING id`, status).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if err := FailHeldJob(db, id, fmt.Errorf("nothing fits: %w", ytdlp.ErrNoMatch)); err != nil {
+			t.Fatal(err)
+		}
+		after, text, attempts := jobState(t, db, "deezer:"+status)
+		if status == "pending" {
+			var held bool
+			db.QueryRow(`SELECT hold_until IS NOT NULL FROM ingest_jobs WHERE id = $1`, id).Scan(&held)
+			if after != "failed" || FailureKind(text) != "not_found" || attempts != 1 || held {
+				t.Errorf("held job: %s %q, attempts %d, held %v", after, text, attempts, held)
+			}
+		} else if after != status || text != "" || attempts != 0 {
+			t.Errorf("%s job became %s %q, attempts %d", status, after, text, attempts)
+		}
+	}
+}
+
 func TestProcessJob_NeedsSignIn(t *testing.T) {
 	db := openTestDB(t)
 	_, downloads := fakeYouTube(t, "ageBest", "goneNext")

@@ -108,7 +108,7 @@ func OpenStream(ctx context.Context, want Want, resultCount, toleranceMs, maxTri
 	}
 	ids, err := FindMatches(ctx, want, resultCount, toleranceMs)
 	if err != nil {
-		return "", nil, fmt.Errorf("match: %w", err)
+		return "", nil, err
 	}
 	for i, id := range ids {
 		if i == maxTries {

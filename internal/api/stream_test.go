@@ -344,9 +344,9 @@ func TestDeezerStream_LibraryTrackUsesMedia(t *testing.T) {
 	}
 }
 
-func TestDeezerStream_NotFoundOnYouTubeReleasesJob(t *testing.T) {
+func TestDeezerStream_FailureReleasesJob(t *testing.T) {
 	srv, ts, token, src := newStreamTestServer(t)
-	src.err = errors.New("match: no result with a matching title")
+	src.err = errors.New("Unable to connect to proxy")
 	_, link := getStreamURL(t, ts, token, "12345")
 
 	res := getAudio(t, ts.URL+link.URL, "")
@@ -361,11 +361,61 @@ func TestDeezerStream_NotFoundOnYouTubeReleasesJob(t *testing.T) {
 	if _, err := os.Stat(ingest.PrefetchPath(srv.Streams.StagingDir, link.JobID)); !os.IsNotExist(err) {
 		t.Errorf("prefetch file after a failed stream: %v", err)
 	}
+	if job, err := ingest.ClaimNextJob(srv.DB); err != nil || job == nil || job.ID != link.JobID {
+		t.Errorf("ClaimNextJob after a failed stream = %+v, %v; want the worker to try the song", job, err)
+	}
+}
+
+func TestDeezerStream_MissingSongIsNotSearchedForAgainByTheWorker(t *testing.T) {
+	srv, ts, token, src := newStreamTestServer(t)
+	src.err = fmt.Errorf("youtube search returned no results: %w", ytdlp.ErrNoMatch)
+	_, link := getStreamURL(t, ts, token, "12345")
+	getAudio(t, ts.URL+link.URL, "").Body.Close()
+	waitFor(t, "job release", func() bool {
+		var released bool
+		srv.DB.QueryRow(`SELECT hold_until IS NULL FROM ingest_jobs WHERE id = $1`, link.JobID).Scan(&released)
+		return released
+	})
+	if job, err := ingest.ClaimNextJob(srv.DB); err != nil || job != nil {
+		t.Errorf("ClaimNextJob = %+v, %v; the worker would repeat the search that has just found nothing", job, err)
+	}
+	var status, text string
+	var attempts int
+	if err := srv.DB.QueryRow(`SELECT status, COALESCE(error, ''), attempts FROM ingest_jobs WHERE id = $1`, link.JobID).Scan(&status, &text, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" || ingest.FailureKind(text) != "not_found" || attempts != 1 {
+		t.Errorf("job: %s %q, attempts %d; want it on the Not found page after one attempt", status, text, attempts)
+	}
+}
+
+func TestDeezerStream_WorkerStillTriesAKnownVideo(t *testing.T) {
+	srv, ts, token, src := newStreamTestServer(t)
+	if _, err := srv.enqueueTrack(userIDOf(t, ts.Config.Handler, token), "12345"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.DB.Exec(`UPDATE ingest_jobs SET known_video_id = 'oldVideo' WHERE source_ref = 'deezer:12345'`); err != nil {
+		t.Fatal(err)
+	}
+	src.err = ytdlp.ErrNoMatch
+	_, link := getStreamURL(t, ts, token, "12345")
+	if want := <-src.want; want.VideoID != "oldVideo" || !want.SearchIfVideoFails {
+		t.Fatalf("the stream asked for %+v", want)
+	}
+	getAudio(t, ts.URL+link.URL, "").Body.Close()
+	var job *ingest.Job
+	waitFor(t, "the worker's turn", func() bool {
+		job, _ = ingest.ClaimNextJob(srv.DB)
+		return job != nil
+	})
+	if job.KnownVideoID.String != "oldVideo" || !srv.Streams.recentlyNotFound("12345") {
+		t.Errorf("job %+v, not found = %v; want the worker to try the video and the listener to hear why it skips", job, srv.Streams.recentlyNotFound("12345"))
+	}
 }
 
 func TestDeezerStream_NotFoundIsRemembered(t *testing.T) {
 	srv, ts, token, src := newStreamTestServer(t)
-	src.err = fmt.Errorf("match: %w", ytdlp.ErrNoMatch)
+	src.err = ytdlp.ErrNoMatch
 	_, link := getStreamURL(t, ts, token, "12345")
 	getAudio(t, ts.URL+link.URL, "").Body.Close()
 	waitFor(t, "job release", func() bool {

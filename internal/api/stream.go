@@ -222,9 +222,17 @@ func (h *StreamHub) run(db *sql.DB, deezerID string, job streamJob, d *streamDow
 			log.Printf("stream deezer:%s: saving video_id: %v", deezerID, dbErr)
 		}
 	}
-	if _, dbErr := db.Exec(`UPDATE ingest_jobs SET hold_until = NULL WHERE id = $1`, job.id); dbErr != nil {
+	if dbErr := job.release(db, err); dbErr != nil {
 		log.Printf("stream deezer:%s: releasing job: %v", deezerID, dbErr)
 	}
+}
+
+func (j streamJob) release(db *sql.DB, err error) error {
+	if errors.Is(err, ytdlp.ErrNoMatch) && j.want.VideoID == "" {
+		return ingest.FailHeldJob(db, j.id, err)
+	}
+	_, dbErr := db.Exec(`UPDATE ingest_jobs SET hold_until = NULL WHERE id = $1`, j.id)
+	return dbErr
 }
 
 func (h *StreamHub) download(ctx context.Context, job streamJob, d *streamDownload, onAudio func()) (string, error) {
