@@ -58,6 +58,7 @@ type Track struct {
 	Title    string
 	Album    string
 	Duration float64
+	Fresh    bool
 }
 
 type Provider interface {

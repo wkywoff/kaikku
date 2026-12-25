@@ -13,7 +13,7 @@
   import MicVocal from '@lucide/svelte/icons/mic-vocal';
   import { sized } from '../imageproxy.js';
   import { toast } from '../stores/toast.js';
-  import { forgetLyrics } from './LyricsView.svelte';
+  import { forgetLyrics } from '../lyricsCache.js';
   import { clearPageCaches } from '../lru.js';
   import { trackIdFrom, isShortDeezerLink, isLocalId, spotifyArtistUrl } from '../links.js';
   import { searchWatch } from '../spotifySearch.js';

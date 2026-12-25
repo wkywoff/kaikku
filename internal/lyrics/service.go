@@ -11,9 +11,12 @@ import (
 )
 
 const (
-	retryMissing = 7 * 24 * time.Hour
-	retryBasic   = 30 * 24 * time.Hour
-	findTimeout  = 8 * time.Second
+	retryMissing      = 7 * 24 * time.Hour
+	retryBasic        = 30 * 24 * time.Hour
+	retryMissingFresh = 4 * time.Hour
+	retryBasicFresh   = 24 * time.Hour
+	retryFailed       = time.Hour
+	findTimeout       = 8 * time.Second
 )
 
 type Service struct {
@@ -61,12 +64,16 @@ func (s *Service) Get(ctx context.Context, t Track) (*Lyrics, error) {
 
 	var complete bool
 	c.res, complete, c.err = s.find(context.WithoutCancel(ctx), t)
-	if old != nil && c.err == nil && (c.res == nil || better(old, c.res)) {
-		c.res, complete = old, true
+	if old != nil && (c.res == nil || better(old, c.res)) {
+		c.res, complete, c.err = old, c.err == nil, nil
 	}
 	if c.err == nil && complete {
 		if err := s.save(context.WithoutCancel(ctx), t, c.res); err != nil {
 			log.Printf("lyrics: save %s: %v", t.DeezerID, err)
+		}
+	} else if old != nil {
+		if err := s.postpone(context.WithoutCancel(ctx), t); err != nil {
+			log.Printf("lyrics: postpone %s: %v", t.DeezerID, err)
 		}
 	}
 	close(c.done)
@@ -173,14 +180,30 @@ func (s *Service) load(ctx context.Context, t Track) (*Lyrics, bool, error) {
 		return nil, false, err
 	}
 	age := time.Since(fetched)
+	missing, basic := t.retryAfter()
 	if body == nil {
-		return nil, age < retryMissing, nil
+		return nil, age < missing, nil
 	}
 	var l Lyrics
 	if err := json.Unmarshal(body, &l); err != nil {
 		return nil, false, nil
 	}
-	return &l, Sync(sync).Rank() >= SyncWord.Rank() && l.Source == topSource || age < retryBasic, nil
+	return &l, Sync(sync).Rank() >= SyncWord.Rank() && l.Source == topSource || age < basic, nil
+}
+
+func (t Track) retryAfter() (missing, basic time.Duration) {
+	if t.Fresh {
+		return retryMissingFresh, retryBasicFresh
+	}
+	return retryMissing, retryBasic
+}
+
+func (s *Service) postpone(ctx context.Context, t Track) error {
+	_, basic := t.retryAfter()
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE lyrics SET fetched_at = now() - $3 * interval '1 second'
+		 WHERE body IS NOT NULL AND (deezer_id = $1 OR ($2 <> '' AND isrc = $2))`, t.DeezerID, t.ISRC, int((basic - retryFailed).Seconds()))
+	return err
 }
 
 func (s *Service) save(ctx context.Context, t Track, l *Lyrics) error {

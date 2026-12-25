@@ -14,7 +14,7 @@ const (
 	cacheMaxEntries   = 20000
 )
 
-func freshRelease(date string) bool {
+func FreshRelease(date string) bool {
 	d, err := time.Parse("2006-01-02", date)
 	return err == nil && time.Since(d) < freshReleaseAge
 }

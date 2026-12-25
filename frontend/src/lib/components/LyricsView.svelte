@@ -1,15 +1,6 @@
-<script context="module">
-  import { LRU } from '../lru.js';
-  const cache = new LRU(30);
-
-  export function forgetLyrics(id) {
-    cache.delete(id);
-  }
-</script>
-
 <script>
   import { onMount, tick } from 'svelte';
-  import { api } from '../api.js';
+  import { fetchLyrics } from '../lyricsCache.js';
   import { player, isPlaying } from '../stores/player.js';
   import { t } from '../i18n.js';
 
@@ -55,22 +46,6 @@
         if (id !== deezerId) return;
       }
     }
-  }
-
-  function fetchLyrics(id) {
-    if (!cache.has(id)) {
-      cache.set(
-        id,
-        api.lyrics(id).then(
-          (r) => r.lyrics,
-          (e) => {
-            cache.delete(id);
-            throw e;
-          },
-        ),
-      );
-    }
-    return cache.get(id);
   }
 
   $: synced = lyrics && lyrics.sync !== 'none';

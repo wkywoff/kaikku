@@ -1,8 +1,12 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
+	"log"
 	"net/http"
 
+	"kaikku/internal/deezer"
 	"kaikku/internal/lyrics"
 )
 
@@ -40,6 +44,7 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 		Title:    tr.Title,
 		Album:    tr.Album,
 		Duration: float64(tr.DurationMs) / 1000,
+		Fresh:    deezer.FreshRelease(s.releaseDateOf(tr)),
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "lyrics sources unavailable")
@@ -47,6 +52,18 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"lyrics": l})
+}
+
+func (s *Server) releaseDateOf(t *deezer.Track) string {
+	if a, ok := s.Deezer.CachedAlbum(t.AlbumID); ok {
+		return a.ReleaseDate
+	}
+	var date string
+	err := s.DB.QueryRow(`SELECT coalesce(to_char(release_date, 'YYYY-MM-DD'), '') FROM ingest_jobs WHERE source_ref = $1`, "deezer:"+t.ID).Scan(&date)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		log.Printf("release date of %s: %v", t.ID, err)
+	}
+	return date
 }
 
 func (s *Server) ownLyrics(w http.ResponseWriter, r *http.Request, id string) {

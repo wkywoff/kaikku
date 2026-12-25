@@ -460,7 +460,7 @@ func (c *Client) GetAlbum(id string) (*Album, error) {
 		}
 		album := convertAlbum(a, a.Artist)
 		ttl := albumCacheTTL
-		if freshRelease(album.ReleaseDate) {
+		if FreshRelease(album.ReleaseDate) {
 			ttl = freshCacheTTL
 		}
 		c.albums.putFor(id, album, ttl)
@@ -472,6 +472,8 @@ func (c *Client) GetAlbum(id string) (*Album, error) {
 	album = cloneAlbum(album)
 	return &album, nil
 }
+
+func (c *Client) CachedAlbum(id string) (Album, bool) { return c.albums.get(id) }
 
 func (c *Client) AlbumRequests(id string, limit int) int {
 	n := 0
@@ -504,7 +506,7 @@ func (c *Client) GetAlbumTracks(album *Album, limit int) ([]Track, error) {
 				tracks = append(tracks, convertTrack(t))
 			}
 			ttl := tracklistCacheTTL
-			if freshRelease(album.ReleaseDate) || len(tracks) < min(album.NbTracks, limit) {
+			if FreshRelease(album.ReleaseDate) || len(tracks) < min(album.NbTracks, limit) {
 				ttl = freshCacheTTL
 			}
 			c.albumTracks.putFor(key, tracks, ttl)

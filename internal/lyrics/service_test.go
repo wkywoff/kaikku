@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -263,4 +264,76 @@ func TestService_OldDeezerWordsAreRechecked(t *testing.T) {
 	if l, _ := s.Get(context.Background(), Track{DeezerID: "test-lyrics-44"}); l == nil || p.calls.Load() != 1 {
 		t.Fatalf("lrcred words must stay: %+v, calls %d", l, p.calls.Load())
 	}
+}
+
+func TestService_FreshReleasesAreRecheckedSooner(t *testing.T) {
+	db := openTestDB(t)
+	stored := func(id, source string, sync Sync, hoursAgo int) {
+		t.Helper()
+		var body []byte
+		if source != "" {
+			l := lines(sync)
+			l.Source = source
+			body, _ = json.Marshal(l)
+		}
+		if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at) VALUES ($1, $2, $3, $4, now() - $5 * interval '1 hour')`,
+			id, source, string(sync), body, hoursAgo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, c := range []struct {
+		what     string
+		source   string
+		sync     Sync
+		hoursAgo int
+		fresh    bool
+		searched int32
+	}{
+		{"nothing found on a new song", "", "", 5, true, 1},
+		{"nothing found on a new song just now", "", "", 2, true, 0},
+		{"nothing found on an old song", "", "", 5, false, 0},
+		{"lines of a new song", "lrclib", SyncLine, 25, true, 1},
+		{"lines of a new song from today", "lrclib", SyncLine, 20, true, 0},
+		{"lines of an old song", "lrclib", SyncLine, 25, false, 0},
+		{"words of a new song", "lrcred", SyncWord, 25, true, 0},
+	} {
+		id := fmt.Sprintf("test-lyrics-5%d", i)
+		stored(id, c.source, c.sync, c.hoursAgo)
+		p := &fakeProvider{name: "lrcred", l: lines(SyncWord)}
+		s := &Service{DB: db, Providers: []Provider{p}}
+		if _, err := s.Get(context.Background(), Track{DeezerID: id, Fresh: c.fresh}); err != nil {
+			t.Fatal(err)
+		}
+		if p.calls.Load() != c.searched {
+			t.Errorf("%s: searched %d times, want %d", c.what, p.calls.Load(), c.searched)
+		}
+	}
+}
+
+func TestService_FailedRecheckKeepsTheText(t *testing.T) {
+	db := openTestDB(t)
+	old := lines(SyncLine)
+	old.Source = "lrclib"
+	body, _ := json.Marshal(old)
+	if _, err := db.Exec(`INSERT INTO lyrics (deezer_id, source, sync, body, fetched_at)
+		VALUES ('test-lyrics-60', 'lrclib', 'line', $1, now() - interval '2 days')`, body); err != nil {
+		t.Fatal(err)
+	}
+	down := &fakeProvider{name: "lrclib", err: errors.New("HTTP 503: busy")}
+	s := &Service{DB: db, Providers: []Provider{down, &fakeProvider{name: "deezer"}}}
+	read := func(want int32, why string) {
+		t.Helper()
+		if l, err := s.Get(context.Background(), Track{DeezerID: "test-lyrics-60", Fresh: true}); err != nil || l == nil || len(l.Lines) != 1 {
+			t.Fatalf("got %+v, %v; want the text we already have", l, err)
+		}
+		if down.calls.Load() != want {
+			t.Errorf("searched %d times, want %d: %s", down.calls.Load(), want, why)
+		}
+	}
+	read(1, "the text is a day old")
+	read(1, "nobody waits for a source that is down again within the hour")
+	if _, err := db.Exec(`UPDATE lyrics SET fetched_at = fetched_at - interval '61 minutes' WHERE deezer_id = 'test-lyrics-60'`); err != nil {
+		t.Fatal(err)
+	}
+	read(2, "a failed recheck isn't an answer for the whole day")
 }
