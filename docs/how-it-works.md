@@ -37,6 +37,10 @@ tracklists and artist pages are cached in the `deezer_cache` table, so the
 cache survives restarts. `DEEZER_PROXY` adds a second IP and doubles the
 limit.
 
+Deezer names a song's guests only when asked about that song. An album opened
+for the first time waits 0.3 s for them and shows; the rest are asked for in the
+background, at half the limit at most, and appear on the open page.
+
 Labels sometimes delete a release from Deezer and put it out again under new
 IDs. Every saved song (liked, in a playlist, played in the last 180 days) is
 checked every two weeks (`internal/api/reissues.go`, table `track_checks`): if

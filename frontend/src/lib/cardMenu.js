@@ -5,7 +5,7 @@ import { paths, navigate } from './stores/nav.js';
 import { playlists, savedAlbumIds, followedIds, toggleSaveAlbum, toggleFollow, addToPlaylist, createPlaylist } from './stores/collection.js';
 import { toast } from './stores/toast.js';
 import { queueRows, playArtistRadio, mixRow } from './library.js';
-import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
+import { rowFromCollectionTrack, rowsOfAlbum } from './rows.js';
 import { shareItem, linkItems } from './share.js';
 import ListPlus from '@lucide/svelte/icons/list-plus';
 import ListEnd from '@lucide/svelte/icons/list-end';
@@ -19,10 +19,7 @@ import Radio from '@lucide/svelte/icons/radio';
 
 const report = (e) => toast(e.message, 'error');
 
-async function albumRows(id) {
-  const { album, tracks } = await api.discoverAlbum(id);
-  return tracks.map((tr) => rowFromDeezerTrack(tr, album));
-}
+const albumRows = async (id) => rowsOfAlbum(await api.discoverAlbum(id));
 const playlistRows = async (id) => (await api.getPlaylist(id)).tracks.map(rowFromCollectionTrack);
 const mixRows = async (id) => (await api.mix(id)).tracks.map(mixRow);
 

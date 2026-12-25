@@ -228,23 +228,24 @@ func TestClient_SearchAlbumsAndTop(t *testing.T) {
 	}
 }
 
-func TestClient_EnrichContributors(t *testing.T) {
+func TestClient_EnrichContributorsCached(t *testing.T) {
 	srv := mockDeezerServer(t)
 	defer srv.Close()
 	c := NewClientWithBaseURL(srv.URL)
 
-	tracks := []Track{{ID: "3135553", Title: "One More Time"}}
 	trackCalls = 0
-	c.EnrichContributors(tracks)
-	got := tracks[0].Contributors
-	if len(got) != 2 || got[1].Name != "Romanthony" || got[1].ID != "555" {
-		t.Fatalf("contributors = %+v (composers must be skipped)", got)
+	tracks := []Track{{ID: "3135553", Title: "One More Time"}}
+	if missing := c.EnrichContributorsCached(tracks); len(missing) != 1 || missing[0] != "3135553" || trackCalls != 0 {
+		t.Fatalf("missing = %v after %d requests, want the song and no requests", missing, trackCalls)
 	}
-
-	again := []Track{{ID: "3135553"}}
-	c.EnrichContributors(again)
-	if trackCalls != 1 || len(again[0].Contributors) != 2 {
-		t.Errorf("second call should come from cache: calls=%d, %+v", trackCalls, again[0].Contributors)
+	if _, err := c.GetTrack("3135553"); err != nil {
+		t.Fatal(err)
+	}
+	if missing := c.EnrichContributorsCached(tracks); len(missing) != 0 || trackCalls != 1 {
+		t.Errorf("missing = %v after %d requests, want none and 1", missing, trackCalls)
+	}
+	if got := tracks[0].Contributors; len(got) != 2 || got[1].Name != "Romanthony" || got[1].ID != "555" {
+		t.Fatalf("contributors = %+v (composers must be skipped)", got)
 	}
 }
 

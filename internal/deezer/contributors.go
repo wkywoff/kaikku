@@ -7,29 +7,6 @@ import (
 
 const tracksParallel = 6
 
-func (c *Client) EnrichContributors(tracks []Track) {
-	if len(c.EnrichContributorsCached(tracks)) == 0 {
-		return
-	}
-	sem := make(chan struct{}, tracksParallel)
-	var wg sync.WaitGroup
-	for i := range tracks {
-		if len(tracks[i].Contributors) > 0 {
-			continue
-		}
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(t *Track) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			if full, err := c.GetTrack(t.ID); err == nil && len(full.Contributors) > 0 {
-				t.Contributors = full.Contributors
-			}
-		}(&tracks[i])
-	}
-	wg.Wait()
-}
-
 func (c *Client) EnrichContributorsCached(tracks []Track) (missing []string) {
 	var ids []string
 	for _, t := range tracks {

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,14 +35,31 @@ func deezerTracksOnly(tracks []deezer.Track) []deezer.Track {
 	return out
 }
 
-func (s *Server) enrichAlbumTracks(r *http.Request, album *deezer.Album, tracks []deezer.Track) {
+const (
+	longestAnswer = 45 * time.Second
+	namesTimeout  = 2 * time.Minute
+	namesParallel = 8
+)
+
+var namesPatience = 300 * time.Millisecond
+
+var namesLimit = deezer.NewLimiter(20, 5*time.Second)
+
+func (s *Server) enrichAlbumTracks(r *http.Request, v viewer, album *deezer.Album, tracks []deezer.Track) (namesPending bool) {
 	fromDeezer := deezerTracksOnly(tracks)
-	if fromApp(r) {
-		s.enrichLater(s.Deezer.EnrichContributorsCached(fromDeezer))
-		guessContributors(album, fromDeezer)
-	} else {
-		s.Deezer.EnrichContributors(fromDeezer)
+	if missing := s.Deezer.EnrichContributorsCached(fromDeezer); len(missing) > 0 {
+		if fromApp(r) {
+			s.enrichLater(missing)
+		} else {
+			patience := namesPatience
+			if v.editing {
+				patience = longestAnswer
+			}
+			namesPending = !arrives(s.loadNames(album.ID, missing), patience)
+			s.Deezer.EnrichContributorsCached(fromDeezer)
+		}
 	}
+	guessContributors(album, fromDeezer)
 	enriched := make(map[string]deezer.Track, len(fromDeezer))
 	for _, t := range fromDeezer {
 		enriched[t.ID] = t
@@ -50,6 +69,59 @@ func (s *Server) enrichAlbumTracks(r *http.Request, album *deezer.Album, tracks 
 			tracks[i] = t
 		}
 	}
+	return namesPending
+}
+
+func arrives(loaded <-chan struct{}, patience time.Duration) bool {
+	select {
+	case <-loaded:
+		return true
+	case <-time.After(patience):
+		return false
+	}
+}
+
+func (s *Server) loadNames(albumID string, trackIDs []string) <-chan struct{} {
+	loaded := make(chan struct{})
+	if running, busy := s.namesLoading.LoadOrStore(albumID, loaded); busy {
+		return running.(chan struct{})
+	}
+	s.inBackground(func() {
+		defer close(loaded)
+		defer s.namesLoading.Delete(albumID)
+		ctx, cancel := context.WithTimeout(context.Background(), namesTimeout)
+		defer cancel()
+		if failed := s.askForTracks(ctx, namesLimit, trackIDs); len(failed) > 0 {
+			log.Printf("names of album %s: %d of %d songs failed: %v", albumID, len(failed), len(trackIDs), failed[0])
+		}
+	})
+	return loaded
+}
+
+func (s *Server) loadingNames(albumID string) bool {
+	_, loading := s.namesLoading.Load(albumID)
+	return loading
+}
+
+func (s *Server) askForTracks(ctx context.Context, limit *deezer.Limiter, ids []string) []error {
+	errs := make([]error, len(ids))
+	sem := make(chan struct{}, namesParallel)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		sem <- struct{}{}
+		if errs[i] = limit.WaitContext(ctx); errs[i] != nil {
+			<-sem
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			errs[i] = guard("song names", func() error { _, err := s.Deezer.GetTrack(id); return err })
+		}()
+	}
+	wg.Wait()
+	return slices.DeleteFunc(errs, func(err error) bool { return err == nil })
 }
 
 func guessContributors(album *deezer.Album, tracks []deezer.Track) {

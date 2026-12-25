@@ -256,7 +256,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.noteReleaseOutsideDiscography(album)
-	s.enrichAlbumTracks(r, album, tracks)
+	namesPending := s.enrichAlbumTracks(r, v, album, tracks)
 	s.overlayFor(nil, []*deezer.Album{album}, tracks)
 	if discs != nil {
 		renumber(tracks, album.ID, discs)
@@ -267,7 +267,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	pending := s.addAlbumSpotify(album, tracks)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "spotify_pending": pending,
+		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "spotify_pending": pending, "names_pending": namesPending,
 	})
 }
 

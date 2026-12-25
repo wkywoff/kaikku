@@ -67,7 +67,10 @@ func (s *Server) downloadAlbum(userID string, album *deezer.Album) {
 			return
 		}
 		tracks = deezerTracksOnly(tracks)
-		s.Deezer.EnrichContributors(tracks)
+		if missing := s.Deezer.EnrichContributorsCached(tracks); len(missing) > 0 {
+			<-s.loadNames(album.ID, missing)
+			s.Deezer.EnrichContributorsCached(tracks)
+		}
 		for _, t := range tracks {
 			if s.queueFull(userID) {
 				log.Printf("background downloads of %s: queue is full", userID)

@@ -150,10 +150,12 @@ func (s *Server) albumLoading(id string) bool {
 }
 
 type albumSpotifyReply struct {
-	Pending   bool             `json:"pending"`
-	Label     string           `json:"label,omitempty"`
-	Copyright []string         `json:"copyright"`
-	Plays     map[string]int64 `json:"plays"`
+	Pending      bool                          `json:"pending"`
+	Label        string                        `json:"label,omitempty"`
+	Copyright    []string                      `json:"copyright"`
+	Plays        map[string]int64              `json:"plays"`
+	NamesPending bool                          `json:"names_pending"`
+	Names        map[string][]deezer.ArtistRef `json:"names,omitempty"`
 }
 
 func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
@@ -162,23 +164,15 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deezer id")
 		return
 	}
-	reply := albumSpotifyReply{Copyright: []string{}, Plays: map[string]int64{}}
-	if s.Spotify == nil {
+	names := r.URL.Query().Get("names") == "1"
+	reply := albumSpotifyReply{
+		Pending: s.albumLoading(id), NamesPending: names && s.loadingNames(id),
+		Copyright: []string{}, Plays: map[string]int64{},
+	}
+	numbers := s.Spotify != nil && !reply.Pending
+	if !names && !numbers {
 		writeJSON(w, http.StatusOK, reply)
 		return
-	}
-	if s.albumLoading(id) {
-		reply.Pending = true
-		writeJSON(w, http.StatusOK, reply)
-		return
-	}
-	row, err := s.spotifyAlbumOf(id)
-	if err != nil {
-		serverError(w, r, "query failed", err)
-		return
-	}
-	if row.spotifyID != "" {
-		reply.Label, reply.Copyright = row.label, row.copyright
 	}
 	album, err := s.Deezer.GetAlbum(id)
 	if err != nil {
@@ -190,13 +184,39 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return
 	}
-	s.addAlbumPlays(id, row, tracks)
-	for _, t := range tracks {
-		if t.Plays > 0 {
-			reply.Plays[t.ID] = t.Plays
+	if numbers {
+		row, err := s.spotifyAlbumOf(id)
+		if err != nil {
+			serverError(w, r, "query failed", err)
+			return
+		}
+		if row.spotifyID != "" {
+			reply.Label, reply.Copyright = row.label, row.copyright
+		}
+		s.addAlbumPlays(id, row, tracks)
+		for _, t := range tracks {
+			if t.Plays > 0 {
+				reply.Plays[t.ID] = t.Plays
+			}
 		}
 	}
+	if names {
+		reply.Names = s.namesOf(album, tracks)
+	}
 	writeJSON(w, http.StatusOK, reply)
+}
+
+func (s *Server) namesOf(album *deezer.Album, tracks []deezer.Track) map[string][]deezer.ArtistRef {
+	fromDeezer := deezerTracksOnly(tracks)
+	s.Deezer.EnrichContributorsCached(fromDeezer)
+	s.overlayFor(nil, []*deezer.Album{album}, fromDeezer)
+	out := map[string][]deezer.ArtistRef{}
+	for _, t := range fromDeezer {
+		if len(t.Contributors) > 0 {
+			out[t.ID] = t.Contributors
+		}
+	}
+	return out
 }
 
 func (s *Server) loadSpotifyAlbumSoon(id string) { s.loadSpotifyAlbum(context.Background(), id) }

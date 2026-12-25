@@ -70,6 +70,8 @@ How it fits together:
 - **Home**: "Recently played" is read on every visit; mixes, new releases and
   suggestions are kept for ten minutes (`stores/homeShelves.js`), or until a
   like, a follow or an edit.
+- **Album page**: a release nobody has opened before shows at once; the names of
+  guests and Spotify's numbers are filled in later (`src/lib/albumLater.js`).
 - **Track menu** (`src/lib/trackMenu.js`, `ContextMenu.svelte`): right click
   or "…": playlist, like, queue, radio, sleep timer, links, edit (admin;
   own songs also their release's author).

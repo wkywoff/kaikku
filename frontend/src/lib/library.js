@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { api } from './api.js';
 import { player, select } from './stores/player.js';
-import { rowFromDeezerTrack, rowFromCollectionTrack } from './rows.js';
+import { rowFromDeezerTrack, rowFromCollectionTrack, rowsOfAlbum } from './rows.js';
 import { canEdit, me } from './stores/me.js';
 import { toast } from './stores/toast.js';
 
@@ -24,6 +24,7 @@ export function playerEntry(row, context = null) {
     coverUrl: row.coverUrl || null,
     durationMs: row.durationMs,
     context,
+    ...(row.artistsUnsure && { artistsUnsure: true }),
   };
 }
 
@@ -78,11 +79,7 @@ export async function playFrom(kind, id, loadRows) {
   return playRows(rows, null, { kind, id }, { chosen: false });
 }
 
-export const playAlbum = (id) =>
-  playFrom('album', id, async () => {
-    const { album, tracks } = await api.discoverAlbum(id);
-    return tracks.map((tr) => rowFromDeezerTrack(tr, album));
-  });
+export const playAlbum = (id) => playFrom('album', id, async () => rowsOfAlbum(await api.discoverAlbum(id)));
 export const playArtistTop = (id) => playFrom('artist', id, async () => (await api.discoverArtist(id)).top.map((tr) => rowFromDeezerTrack(tr)));
 export const playPlaylist = (id) => playFrom('playlist', id, async () => (await api.getPlaylist(id)).tracks.map(rowFromCollectionTrack));
 export const playMix = (id) => playFrom('mix', id, async () => (await api.mix(id)).tracks.map(mixRow));
@@ -142,13 +139,13 @@ export async function playArtistRadio(artistId, firstRow = null) {
 }
 
 async function completeArtists(entry) {
-  if (!entry.deezerId || entry.artistsChecked || (entry.artists?.length || 0) > 1) return;
+  if (!entry.deezerId || entry.artistsChecked || (!entry.artistsUnsure && entry.artists?.length > 1)) return;
   entry.artistsChecked = true;
   try {
     const tr = await api.discoverTrack(entry.deezerId);
-    if (!tr.contributors || tr.contributors.length < 2) return;
+    if (!tr.contributors?.length || (tr.contributors.length < 2 && !entry.artistsUnsure)) return;
     const artists = rowFromDeezerTrack(tr).artists;
-    player.patchEntry(entry, { artists, artist: artists.map((a) => a.name).join(', ') });
+    player.patchEntry(entry, { artists, artist: artists.map((a) => a.name).join(', '), artistsUnsure: undefined });
   } catch {
     entry.artistsChecked = false;
   }

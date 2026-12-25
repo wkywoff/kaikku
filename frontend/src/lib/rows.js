@@ -35,6 +35,9 @@ export function rowFromDeezerTrack(t, album = null) {
   };
 }
 
+export const rowsOfAlbum = ({ album, tracks, names_pending: unsure }) =>
+  tracks.map((tr) => ({ ...rowFromDeezerTrack(tr, album), ...(unsure && { artistsUnsure: true }) }));
+
 export function withRowAt(rows, row, at) {
   const rest = rows.filter((r) => r.itemId !== row.itemId);
   return [...rest.slice(0, at), row, ...rest.slice(at)];
