@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickColor, averageDown, clusterColors, paletteFrom, rgbToHsl, hslToRgb, DEFAULT_PALETTE } from '../src/lib/color.js';
+import { pickColor, averageDown, clusterColors, paletteFrom, paletteForImage, rgbToHsl, hslToRgb, DEFAULT_PALETTE } from '../src/lib/color.js';
 
 function image(pixels) {
   const out = [];
@@ -182,4 +182,27 @@ test('averageDown ignores the color of transparent pixels', () => {
   const out = averageDown([200, 100, 0, 255, 0, 0, 255, 0], 2, 1, 1);
   assert.deepEqual([...out], [200, 100, 0, 128]);
   assert.deepEqual([...averageDown([0, 0, 255, 0], 1, 1, 1)], [0, 0, 0, 0]);
+});
+
+test('a cover that failed to load once gets its colors the next time', async () => {
+  let online = false;
+  let loads = 0;
+  global.Image = class {
+    naturalWidth = 10;
+    naturalHeight = 10;
+    async decode() {
+      loads++;
+      if (!online) throw new Error('EncodingError');
+    }
+  };
+  const drawing = { drawImage() {}, getImageData: () => ({ data: image([[200, 40, 60, 100]]), width: 10, height: 10 }) };
+  global.document = { createElement: () => ({ getContext: () => drawing }) };
+  const cover = '/media/covers/1.jpg';
+  assert.deepEqual(await Promise.all([paletteForImage(cover), paletteForImage(cover)]), [DEFAULT_PALETTE, DEFAULT_PALETTE]);
+  assert.equal(loads, 1, 'who asks at the same moment shares the try');
+  online = true;
+  const red = await paletteForImage(cover);
+  assert.notDeepEqual(red, DEFAULT_PALETTE);
+  assert.equal(await paletteForImage(cover), red);
+  assert.equal(loads, 2, 'colors that were found are kept');
 });

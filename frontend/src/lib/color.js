@@ -280,8 +280,13 @@ const cache = new LRU(200, { pages: false });
 export function paletteForImage(url) {
   if (!url) return Promise.resolve(DEFAULT_PALETTE);
   url = sized(url, 300);
-  if (!cache.has(url)) cache.set(url, loadPalette(url));
+  if (!cache.has(url)) cache.set(url, loadPalette(url).catch(() => forgetFailed(url)));
   return cache.get(url);
+}
+
+function forgetFailed(url) {
+  cache.delete(url);
+  return DEFAULT_PALETTE;
 }
 
 const PALETTE_GRID = 32;
@@ -333,18 +338,14 @@ export function averageDown(pixels, width, height, size) {
 }
 
 async function loadPalette(url) {
-  try {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.src = url;
-    await img.decode();
-    const { data: pixels, width, height } = readPixels(img);
-    const data = averageDown(pixels, width, height, PALETTE_GRID);
-    return paletteFrom(pickColor(data), clusterColors(data));
-  } catch {
-    return DEFAULT_PALETTE;
-  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  img.src = url;
+  await img.decode();
+  const { data: pixels, width, height } = readPixels(img);
+  const data = averageDown(pixels, width, height, PALETTE_GRID);
+  return paletteFrom(pickColor(data), clusterColors(data));
 }
 
 export function paletteVars(prefix, p) {
