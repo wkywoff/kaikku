@@ -2,26 +2,35 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"sync"
 	"time"
 
 	"kaikku/internal/deezer"
-	"kaikku/internal/flight"
 )
 
 type ttlCache struct {
-	mu    sync.Mutex
-	m     map[string]ttlEntry
-	loads flight.Group[any]
+	mu       sync.Mutex
+	m        map[string]*ttlEntry
+	sweeping bool
 }
 
 type ttlEntry struct {
-	v   any
-	exp time.Time
+	v      any
+	err    error
+	exp    time.Time
+	loaded chan struct{}
 }
 
-const ttlCacheMaxEntries = 2000
+func (e *ttlEntry) fresh(now time.Time) bool { return now.Before(e.exp) }
+
+func (e *ttlEntry) loading() bool { return e.exp.IsZero() }
+
+const (
+	ttlCacheMaxEntries = 2000
+	ttlCacheSweepEvery = time.Minute
+)
 
 func storedCached[T any](s *Server, key string, ttl time.Duration, load func() (T, error)) (T, error) {
 	return cachedUntil(&s.cache, key, func() (T, time.Time, error) {
@@ -52,7 +61,7 @@ func cached[T any](c *ttlCache, key string, ttl time.Duration, load func() (T, e
 func peekCached[T any](c *ttlCache, key string) (T, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.m[key]; ok && time.Now().Before(e.exp) {
+	if e, ok := c.m[key]; ok && e.fresh(time.Now()) {
 		v, ok := e.v.(T)
 		return v, ok
 	}
@@ -61,41 +70,69 @@ func peekCached[T any](c *ttlCache, key string) (T, bool) {
 }
 
 func cachedUntil[T any](c *ttlCache, key string, load func() (T, time.Time, error)) (T, error) {
+	e, mine := c.entry(key)
+	if mine {
+		c.fill(key, e, func() (any, time.Time, error) { return load() })
+	}
+	<-e.loaded
+	v, _ := e.v.(T)
+	return v, e.err
+}
+
+func (c *ttlCache) entry(key string) (e *ttlEntry, mine bool) {
 	now := time.Now()
 	c.mu.Lock()
-	if e, ok := c.m[key]; ok && now.Before(e.exp) {
-		c.mu.Unlock()
-		return e.v.(T), nil
-	}
-	c.mu.Unlock()
-
-	var exp time.Time
-	r, err := c.loads.Do(key, func() (any, error) {
-		v, e, err := load()
-		exp = e
-		return v, err
-	})
-	v, _ := r.(T)
-	if err != nil || exp.IsZero() {
-		return v, err
-	}
-	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil {
-		c.m = map[string]ttlEntry{}
+	if e, ok := c.m[key]; ok && (e.loading() || e.fresh(now)) {
+		return e, false
 	}
 	if len(c.m) >= ttlCacheMaxEntries {
-		for k, e := range c.m {
-			if !now.Before(e.exp) {
-				delete(c.m, k)
-			}
-		}
-		if len(c.m) >= ttlCacheMaxEntries {
-			c.m = map[string]ttlEntry{}
-		}
+		c.dropExpired(now)
 	}
-	c.m[key] = ttlEntry{v: v, exp: exp}
-	return v, nil
+	if c.m == nil || len(c.m) >= ttlCacheMaxEntries {
+		c.m = map[string]*ttlEntry{}
+	}
+	e = &ttlEntry{err: errPanicked, loaded: make(chan struct{})}
+	c.m[key] = e
+	c.sweepLater()
+	return e, true
+}
+
+func (c *ttlCache) fill(key string, e *ttlEntry, load func() (any, time.Time, error)) {
+	var v any
+	var exp time.Time
+	err := errPanicked
+	defer func() {
+		c.mu.Lock()
+		e.v, e.exp, e.err = v, exp, err
+		if err != nil && c.m[key] == e {
+			delete(c.m, key)
+		}
+		c.mu.Unlock()
+		close(e.loaded)
+	}()
+	v, exp, err = load()
+}
+
+func (c *ttlCache) sweepLater() {
+	if !c.sweeping {
+		c.sweeping = true
+		time.AfterFunc(ttlCacheSweepEvery, c.sweep)
+	}
+}
+
+func (c *ttlCache) sweep() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dropExpired(time.Now())
+	c.sweeping = false
+	if len(c.m) > 0 {
+		c.sweepLater()
+	}
+}
+
+func (c *ttlCache) dropExpired(now time.Time) {
+	maps.DeleteFunc(c.m, func(_ string, e *ttlEntry) bool { return !e.loading() && !e.fresh(now) })
 }
 
 func (c *ttlCache) forget(prefix string) {
