@@ -52,18 +52,6 @@ func withDeezerAdditions(tracks []deezer.Track, list, from []string) []string {
 	return ids
 }
 
-func (s *Server) tracklistIDs(album *deezer.Album) ([]string, error) {
-	tracks, err := s.Deezer.GetAlbumTracks(album, albumTracksLimit)
-	if err != nil {
-		return nil, err
-	}
-	list, from, err := s.savedTracklist(album.ID)
-	if err != nil {
-		return nil, err
-	}
-	return withDeezerAdditions(tracks, list, from), nil
-}
-
 func replacedDiscs(tracks []deezer.Track, list, from []string) map[string]int {
 	discOf := make(map[string]int, len(tracks))
 	for _, t := range tracks {
@@ -159,7 +147,7 @@ func renumber(tracks []deezer.Track, albumID string, discs map[string]int) {
 	}
 }
 
-func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) error {
+func checkTracklist(ids []string) error {
 	if len(ids) == 0 || len(ids) > maxTracklist {
 		return &badRequest{fmt.Sprintf("tracklist must have 1 to %d tracks", maxTracklist)}
 	}
@@ -170,6 +158,13 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 		}
 		seen[id] = true
 	}
+	return nil
+}
+
+func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) error {
+	if err := checkTracklist(ids); err != nil {
+		return err
+	}
 	album, err := s.Deezer.GetAlbum(albumDeezerID)
 	if err != nil {
 		return err
@@ -178,6 +173,14 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 	if err != nil {
 		return err
 	}
+	return s.editTracklist(v, albumDeezerID, tracks, ids, func(tx *sql.Tx, _ []string) ([]string, error) {
+		bonus, err := bonusTracksBesides(tx, albumDeezerID, ids)
+		return append(ids, bonus...), err
+	})
+}
+
+func (s *Server) editTracklist(v viewer, albumDeezerID string, tracks []deezer.Track, added []string,
+	edit func(tx *sql.Tx, current []string) ([]string, error)) error {
 	from := make([]string, len(tracks))
 	for i, t := range tracks {
 		from[i] = t.ID
@@ -186,7 +189,7 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	for _, id := range added {
 		if slices.Contains(from, id) || slices.Contains(saved, id) {
 			continue
 		}
@@ -202,13 +205,42 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 			return &badRequest{fmt.Sprintf("track %s not found on Deezer", id)}
 		}
 	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var list, listFrom []string
+	if err := tx.QueryRow(`SELECT tracklist, tracklist_from FROM albums WHERE deezer_id = $1 FOR UPDATE`, albumDeezerID).
+		Scan(pq.Array(&list), pq.Array(&listFrom)); err != nil {
+		return err
+	}
+	ids, err := edit(tx, withDeezerAdditions(tracks, list, listFrom))
+	if err != nil {
+		return err
+	}
+	if err := checkTracklist(ids); err != nil {
+		return err
+	}
 	if slices.Equal(ids, from) {
-		_, err = s.DB.Exec(`UPDATE albums SET tracklist = NULL, tracklist_from = NULL WHERE deezer_id = $1`, albumDeezerID)
+		_, err = tx.Exec(`UPDATE albums SET tracklist = NULL, tracklist_from = NULL WHERE deezer_id = $1`, albumDeezerID)
 	} else {
-		_, err = s.DB.Exec(`UPDATE albums SET tracklist = $2, tracklist_from = $3 WHERE deezer_id = $1`,
+		_, err = tx.Exec(`UPDATE albums SET tracklist = $2, tracklist_from = $3 WHERE deezer_id = $1`,
 			albumDeezerID, pq.Array(ids), pq.Array(from))
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func bonusTracksBesides(q querier, albumDeezerID string, ids []string) ([]string, error) {
+	return idsIn(q, `
+		SELECT l.id FROM albums a, unnest(a.tracklist) WITH ORDINALITY AS l(id, n)
+		 WHERE a.deezer_id = $1 AND l.id LIKE 'k%' AND l.id <> ALL($2)
+		   AND EXISTS (SELECT 1 FROM tracks t WHERE t.deezer_id = l.id AND t.album_id = a.id)
+		 ORDER BY l.n`, albumDeezerID, pq.Array(ids))
 }
 
 func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request) {
@@ -234,22 +266,23 @@ func (s *Server) handleReplaceAlbumTrack(w http.ResponseWriter, r *http.Request)
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	ids, err := s.tracklistIDs(album)
+	tracks, err := s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 	if err != nil {
 		writeDeezerError(w, "deezer album tracks lookup failed", err)
 		return
 	}
-	at := slices.Index(ids, req.Track)
-	if at < 0 {
-		writeError(w, http.StatusBadRequest, "the track is not on this release")
-		return
-	}
-	if req.With != req.Track && slices.Contains(ids, req.With) {
-		writeError(w, http.StatusBadRequest, "this track is already on the release")
-		return
-	}
-	ids[at] = req.With
-	if err := s.saveTracklist(viewerOf(r), dz, ids); err != nil {
+	err = s.editTracklist(viewerOf(r), dz, tracks, []string{req.With}, func(_ *sql.Tx, ids []string) ([]string, error) {
+		at := slices.Index(ids, req.Track)
+		if at < 0 {
+			return nil, &badRequest{"the track is not on this release"}
+		}
+		if req.With != req.Track && slices.Contains(ids, req.With) {
+			return nil, &badRequest{"this track is already on the release"}
+		}
+		ids[at] = req.With
+		return ids, nil
+	})
+	if err != nil {
 		writeSaveError(w, r, err)
 		return
 	}
@@ -337,11 +370,13 @@ func (s *Server) addBonusTrack(w http.ResponseWriter, r *http.Request, album *de
 }
 
 func (s *Server) appendToTracklist(v viewer, album *deezer.Album, trackID string) error {
-	ids, err := s.tracklistIDs(album)
+	tracks, err := s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 	if err != nil {
 		return err
 	}
-	return s.saveTracklist(v, album.ID, append(ids, trackID))
+	return s.editTracklist(v, album.ID, tracks, nil, func(_ *sql.Tx, ids []string) ([]string, error) {
+		return append(ids, trackID), nil
+	})
 }
 
 func (s *Server) bonusTrackState(r *http.Request, rel releaseRow, trackID string) (*ownTrackState, error) {

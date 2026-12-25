@@ -2,13 +2,17 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lib/pq"
 
 	"kaikku/internal/deezer"
 	"kaikku/internal/ingest"
@@ -300,6 +304,107 @@ func TestAlbumTracklist_UploadedBonusTrack(t *testing.T) {
 	if n != 0 {
 		t.Error("the deleted bonus track is still stored")
 	}
+}
+
+func TestAlbumTracklist_SongUploadedDuringASaveStays(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	draft := seedOwnRelease(t, db, userIDOf(t, router, token), true).tracks[0]
+	upload := func(name string) string {
+		t.Helper()
+		rec := uploadAudio(router, token, "/api/albums/deezer/77/tracklist/audio?name="+name+".wav", []byte("RIFF"))
+		var added struct{ Track struct{ ID string } }
+		json.Unmarshal(rec.Body.Bytes(), &added)
+		if rec.Code != http.StatusCreated || added.Track.ID == "" {
+			t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+		}
+		return added.Track.ID
+	}
+	first := upload("First")
+	var id string
+	if err := db.QueryRow(`SELECT id FROM albums WHERE deezer_id = '77'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	save := func(want string, songs ...string) {
+		t.Helper()
+		put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":["`+strings.Join(songs, `","`)+`"]}`, http.StatusOK)
+		if got := strings.Join(mustIDs(db, `SELECT unnest(coalesce(tracklist, tracklist_from)) FROM albums WHERE id = $1`, id), " "); got != want {
+			t.Errorf("saved %v: the release has %q, want %q", songs, got, want)
+		}
+	}
+	save("502 888 "+draft+" 501 "+first, "502", "888", draft, "501", first)
+	second := upload("Second")
+	save("501 "+first+" 502 "+second, "501", first, "502")
+	save("502 501 "+first+" "+second, "502", "501")
+
+	call(t, router, "DELETE", "/api/uploads/tracks/"+first, token, "", http.StatusNoContent)
+	save("501 888 "+second, "501", "888")
+	if rec := postJSON(router, "/api/albums/"+id+"/reset", "", token); rec.Code != http.StatusOK {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	save("502 501", "502", "501")
+	put(t, router, "/api/albums/"+id, token, `{"title":"Compilation","tracklist":[]}`, http.StatusBadRequest)
+}
+
+func TestAlbumTracklist_UploadAndSaveAtTheSameMoment(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	if rec := uploadAudio(router, token, "/api/albums/deezer/77/tracklist/audio?name=First.wav", []byte("RIFF")); rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
+	}
+	var id string
+	if err := db.QueryRow(`SELECT id FROM albums WHERE deezer_id = '77'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	first := mustIDs(db, `SELECT deezer_id FROM tracks WHERE album_id = $1`, id)[0]
+	arrive := func(q interface {
+		QueryRow(string, ...any) *sql.Row
+	}) (added string) {
+		t.Helper()
+		if err := q.QueryRow(`INSERT INTO tracks (deezer_id, album_id, title, duration_ms, storage_key, isrc, edited)
+			SELECT 'k' || nextval('kaikku_ids'), $1, 'Bonus', 1000, md5(random()::text), '', true RETURNING deezer_id`, id).Scan(&added); err != nil {
+			t.Fatal(err)
+		}
+		return added
+	}
+	expect := func(what string, want ...string) {
+		t.Helper()
+		if got := mustIDs(db, `SELECT unnest(tracklist) FROM albums WHERE id = $1`, id); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+	}
+
+	var second string
+	var saved *httptest.ResponseRecorder
+	whileAlbumIsLocked(t, db, "77", func() {
+		saved = adminRequest(router, "PUT", "/api/albums/"+id, token, []byte(`{"title":"Compilation","tracklist":["502","501","`+first+`"]}`), "application/json")
+	}, func(tx *sql.Tx) {
+		second = arrive(tx)
+		if _, err := tx.Exec(`UPDATE albums SET tracklist = tracklist || $2::text WHERE id = $1`, id, second); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if saved.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", saved.Code, saved.Body.String())
+	}
+	expect("a song that arrived while the order was being saved", "502", "501", first, second)
+
+	third := arrive(db)
+	album, err := srv.Deezer.GetAlbum("77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whileAlbumIsLocked(t, db, "77", func() { err = srv.appendToTracklist(viewer{admin: true}, album, third) }, func(tx *sql.Tx) {
+		if _, err := tx.Exec(`UPDATE albums SET tracklist = $2 WHERE id = $1`, id, pq.Array([]string{second, first, "501", "502"})); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect("an order saved while a song was arriving", second, first, "501", "502", third)
 }
 
 func TestAlbumTracklist_SongThatFailedToLoadStays(t *testing.T) {
