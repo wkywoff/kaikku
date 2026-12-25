@@ -63,6 +63,8 @@ export function fullDate(tag) {
   return Number.isNaN(d.getTime()) || d.getUTCDate() !== Number(m[3]) ? '' : `${m[1]}-${m[2]}-${m[3]}`;
 }
 
+export const dateIsChosen = (release) => !release.draft || release.tracks.length > 0;
+
 export function prefillFromTags(form, tags, touched = {}) {
   const out = {};
   if (!tags) return out;

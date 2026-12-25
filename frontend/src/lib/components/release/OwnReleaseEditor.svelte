@@ -11,7 +11,7 @@
   import { toSquareJpeg } from '../../image.js';
   import { lang } from '../../stores/settings.js';
   import { recordTypeLabel, tracksCount, longDuration, year } from '../../format.js';
-  import { recordTypeFor, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog, withLast, withoutTwin } from '../../uploads.js';
+  import { recordTypeFor, dateIsChosen, missingForPublish, prefillFromTags, discsOf, createNewArtists, finishRow, rowFromCatalog, withLast, withoutTwin } from '../../uploads.js';
   import { renewRows, saveTypedLyrics, typedText, unchangedSince } from '../../releaseForm.js';
   import TrackRows from '../upload/TrackRows.svelte';
   import EditShell from './EditShell.svelte';
@@ -270,7 +270,9 @@
 
   onMount(async () => {
     try {
-      take(await api.getRelease(id), current);
+      const release = await api.getRelease(id);
+      take(release, current);
+      touched.releaseDate = dateIsChosen(release);
     } catch (e) {
       error = e.status === 404 ? $t('upload.notFound') : e.message;
     } finally {

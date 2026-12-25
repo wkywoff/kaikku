@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, canReplaceSong } from '../src/lib/uploads.js';
+import { recordTypeFor, missingForPublish, naturalCompare, fullDate, prefillFromTags, createQueue, isAudioFile, discsOf, withSeparators, newArtist, isNewArtist, createNewArtists, rowFromCatalog, isLinked, pendingRow, finishRow, withoutTwin, withLast, canReplaceSong, dateIsChosen } from '../src/lib/uploads.js';
 
 const min = 60 * 1000;
 const tracks = (n, each = 3 * min) => Array.from({ length: n }, () => ({ durationMs: each }));
@@ -61,6 +61,13 @@ test('prefillFromTags fills only empty, untouched fields', () => {
   assert.deepEqual(prefillFromTags({ title: 'Mine', artists: [{ id: 'k1' }] }, tags, { releaseDate: true }), {});
   assert.deepEqual(prefillFromTags({ title: '', artists: [] }, { album: 'X' }, { title: true }), {});
   assert.deepEqual(prefillFromTags({ title: '' }, null), {});
+});
+
+test('the date in a tag fills in a new draft and never moves a release that has songs or listeners', () => {
+  const prefill = (release) => prefillFromTags({ title: 'X', artists: [{ id: 'k1' }] }, { date: '2019-05-01' }, { releaseDate: dateIsChosen(release) });
+  assert.deepEqual(prefill({ draft: true, tracks: [] }), { releaseDate: '2019-05-01' });
+  assert.deepEqual(prefill({ draft: true, tracks: [{ id: 'k2' }] }), {});
+  assert.deepEqual(prefill({ draft: false, tracks: [] }), {});
 });
 
 test('isAudioFile: by type or extension', () => {
