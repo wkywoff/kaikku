@@ -29,6 +29,7 @@
   import QueueView from './QueueView.svelte';
   import { lyricsOpen } from '../stores/lyrics.js';
   import { openMenu, contextMenu } from '../stores/contextMenu.js';
+  import { escapeCloses } from '../playerEscape.js';
   import { get } from 'svelte/store';
   import { trackMenuItems, trackMenuHeader } from '../trackMenu.js';
   import { rowFromEntry } from '../library.js';
@@ -408,14 +409,7 @@
     if (browserFullscreen && document.fullscreenEnabled) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
-    const onFsChange = () => {
-      if (browserFullscreen && !document.fullscreenElement) close();
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape' && !document.fullscreenElement && !get(contextMenu)) close();
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    window.addEventListener('keydown', onKey, true);
+    const ignoreEscape = escapeCloses(close, { fullscreen: browserFullscreen });
     return () => {
       releaseQueueBack?.();
       closedByOther();
@@ -429,8 +423,7 @@
       clearTimeout(wideTimer);
       clearTimeout(swapTimer);
       for (const type of activity) window.removeEventListener(type, onActivity, { capture: true });
-      document.removeEventListener('fullscreenchange', onFsChange);
-      window.removeEventListener('keydown', onKey, true);
+      ignoreEscape();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (!narrow.matches) lyricsOpen.set(false);
     };

@@ -3,6 +3,8 @@ import { focusTrap } from './focusTrap.js';
 
 const open = {};
 
+export const floatingWindowOpen = () => open['modal-floating'] > 0;
+
 const options = (arg) => (typeof arg === 'function' ? { close: arg } : arg || {});
 
 export function modal(node, arg) {
