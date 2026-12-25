@@ -9,6 +9,7 @@
   import { lang } from '../../stores/settings.js';
   import { navStore, paths, link } from '../../stores/nav.js';
   import { playlists } from '../../stores/collection.js';
+  import { toast } from '../../stores/toast.js';
   import { artistPages } from '../../artistCache.js';
   import { recordCategory, recordTypeLabel, releasesCount, tracksCount, year as yearText } from '../../format.js';
   import { releaseYears } from '../../tierlist/model.js';
@@ -91,7 +92,7 @@
         year = kept?.year || null;
         types = kept?.types || [...CATEGORIES];
       } else if (src.kind === 'album') {
-        const { album, items } = await albumTracks(src.id);
+        const { album, items } = await albumTracks(src.id, () => !destroyed && my === seq);
         if (my === seq) pick({ kind: 'album', id: src.id, name: album.title, image: album.cover_url || null }, album.title, items);
       } else {
         const { playlist, items } = await playlistTracks(src.id);
@@ -138,13 +139,14 @@
     }
     error = '';
     progress = { done: 0, total: ofTypes.length };
-    const items = await artistTracks(artist.id, ofTypes, {
+    const { items, failed } = await artistTracks(artist.id, ofTypes, {
       onProgress: (done, total) => my === seq && (progress = { done, total }),
       cancelled: () => destroyed || my !== seq,
     });
     if (destroyed || my !== seq) return;
     progress = null;
-    pick(src, title, items.filter((item) => !year || item.year === year));
+    if (failed) toast($t('tier.failedReleases', { releases: releasesCount(failed, $lang) }), 'error', 6000);
+    if (items.length || !failed) pick(src, title, items.filter((item) => !year || item.year === year));
   }
 
   const albumSubtitle = (a) => [yearText(a.release_date), recordTypeLabel(a.record_type, $lang), a.artist_name].filter(Boolean).join(' • ');

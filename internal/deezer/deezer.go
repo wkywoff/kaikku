@@ -429,7 +429,7 @@ func (c *Client) SearchAlbums(q string, limit int) ([]Album, error) {
 }
 
 func (c *Client) GetArtistTop(id string, limit int) ([]Track, error) {
-	if limit <= 0 || limit > 50 {
+	if limit <= 0 || limit > 100 {
 		limit = 5
 	}
 	path := fmt.Sprintf("/artist/%s/top?limit=%d", url.PathEscape(id), limit)
@@ -515,10 +515,14 @@ func (c *Client) AlbumRequests(id string, limit int) int {
 	if !c.albums.has(id) {
 		n++
 	}
-	if !c.albumTracks.has(id + ":" + strconv.Itoa(limit)) {
+	if !c.HasTracklist(id, limit) {
 		n++
 	}
 	return n
+}
+
+func (c *Client) HasTracklist(id string, limit int) bool {
+	return c.albumTracks.has(id + ":" + strconv.Itoa(limit))
 }
 
 func (c *Client) HasTrack(id string) bool { return c.tracks.has(id) }
@@ -540,11 +544,7 @@ func (c *Client) GetAlbumTracks(album *Album, limit int) ([]Track, error) {
 			for _, t := range data {
 				tracks = append(tracks, convertTrack(t))
 			}
-			ttl := tracklistCacheTTL
-			if FreshRelease(album.ReleaseDate) || len(tracks) < min(album.NbTracks, limit) {
-				ttl = freshCacheTTL
-			}
-			c.albumTracks.putFor(key, tracks, ttl)
+			c.albumTracks.putFor(key, tracks, tracklistTTL(album, len(tracks), limit))
 			return tracks, nil
 		})
 		if err != nil {
@@ -558,6 +558,16 @@ func (c *Client) GetAlbumTracks(album *Album, limit int) ([]Track, error) {
 		tracks[i].CoverURL = album.CoverURL
 	}
 	return tracks, nil
+}
+
+func tracklistTTL(album *Album, got, limit int) time.Duration {
+	switch {
+	case FreshRelease(album.ReleaseDate), got == 0, got < min(album.NbTracks, limit):
+		return freshCacheTTL
+	case album.NbTracks == 0:
+		return unknownLengthTTL
+	}
+	return tracklistCacheTTL
 }
 
 func convertTrack(t deezerTrack) Track {

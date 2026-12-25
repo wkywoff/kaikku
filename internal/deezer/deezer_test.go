@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 )
 
 const sampleSearchResponse = `{
@@ -330,5 +331,26 @@ func TestClient_GetArtistAlbums_WalksPages(t *testing.T) {
 	capped, err := c.GetArtistAlbums("5", 50)
 	if err != nil || len(capped) != 50 {
 		t.Fatalf("capped: got %d albums, err %v; want 50", len(capped), err)
+	}
+}
+
+func TestTracklistTTL(t *testing.T) {
+	old, now := "2020-01-01", time.Now().Format(time.DateOnly)
+	for _, c := range []struct {
+		what  string
+		album Album
+		got   int
+		want  time.Duration
+	}{
+		{"complete", Album{ReleaseDate: old, NbTracks: 12}, 12, tracklistCacheTTL},
+		{"longer than what is asked for", Album{ReleaseDate: old, NbTracks: 300}, 200, tracklistCacheTTL},
+		{"some songs are missing", Album{ReleaseDate: old, NbTracks: 12}, 9, freshCacheTTL},
+		{"new", Album{ReleaseDate: now, NbTracks: 12}, 12, freshCacheTTL},
+		{"length unknown", Album{ReleaseDate: old}, 12, unknownLengthTTL},
+		{"length unknown and empty", Album{ReleaseDate: old}, 0, freshCacheTTL},
+	} {
+		if got := tracklistTTL(&c.album, c.got, 200); got != c.want {
+			t.Errorf("%s: kept for %s, want %s", c.what, got, c.want)
+		}
 	}
 }

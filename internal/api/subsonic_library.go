@@ -229,7 +229,7 @@ func (c *subCtx) albumPage(id string) (albumPage, error) {
 	var p albumPage
 	cost := 0
 	if !isLocalID(id) {
-		cost = c.s.Deezer.AlbumRequests(id, 200)
+		cost = c.s.Deezer.AlbumRequests(id, albumTracksLimit)
 	}
 	release, err := c.deezerShare(cost)
 	if err != nil {

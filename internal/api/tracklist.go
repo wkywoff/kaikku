@@ -15,10 +15,13 @@ import (
 	"kaikku/internal/deezer"
 )
 
-const maxTracklist = 300
+const (
+	maxTracklist     = 300
+	albumTracksLimit = 200
+)
 
 func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Track, discs map[string]int, err error) {
-	tracks, err = s.Deezer.GetAlbumTracks(album, 200)
+	tracks, err = s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,7 +53,7 @@ func withDeezerAdditions(tracks []deezer.Track, list, from []string) []string {
 }
 
 func (s *Server) tracklistIDs(album *deezer.Album) ([]string, error) {
-	tracks, err := s.Deezer.GetAlbumTracks(album, 200)
+	tracks, err := s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +174,7 @@ func (s *Server) saveTracklist(v viewer, albumDeezerID string, ids []string) err
 	if err != nil {
 		return err
 	}
-	tracks, err := s.Deezer.GetAlbumTracks(album, 200)
+	tracks, err := s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 	if err != nil {
 		return err
 	}

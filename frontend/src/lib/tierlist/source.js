@@ -1,9 +1,11 @@
 import { api } from '../api.js';
+import { lateNames } from '../albumLater.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from '../rows.js';
 import { recordCategory } from '../format.js';
 import { filterReleases, dedupeTracks, yearOf } from './model.js';
 
 const PARALLEL_ALBUMS = 4;
+const TRIES = 2;
 
 export function releaseItem(album) {
   return {
@@ -17,22 +19,18 @@ export function releaseItem(album) {
   };
 }
 
-export function trackItem(track, album = null) {
-  const row = rowFromDeezerTrack(track, album);
-  return {
-    ...row,
-    id: String(row.deezerId),
-    kind: 'track',
-    artist: row.artists.map((a) => a.name).join(', '),
-    year: yearOf(album?.release_date),
-    isrc: track.isrc || '',
-  };
-}
+const songItem = (row, track, year) => ({
+  ...row,
+  id: String(row.deezerId),
+  kind: 'track',
+  artist: row.artists.map((a) => a.name).join(', '),
+  year,
+  isrc: track.isrc || '',
+});
 
-function collectionItem(track) {
-  const row = rowFromCollectionTrack(track);
-  return { ...row, id: String(row.deezerId), kind: 'track', artist: row.artists.map((a) => a.name).join(', '), year: null, isrc: track.isrc || '' };
-}
+export const trackItem = (track, album = null) => songItem(rowFromDeezerTrack(track, album), track, yearOf(album?.release_date));
+
+const collectionItem = (track) => songItem(rowFromCollectionTrack(track), track, null);
 
 export async function artistReleases(artistId) {
   return (await api.discoverArtistAlbums(artistId)).albums || [];
@@ -42,9 +40,12 @@ export function pickReleases(albums, filter) {
   return filterReleases(albums, filter, recordCategory);
 }
 
-export async function albumTracks(albumId) {
-  const { album, tracks } = await api.discoverAlbum(albumId);
-  return { album, items: tracks.filter((tr) => tr.id).map((tr) => trackItem(tr, album)) };
+const itemsOf = (tracks, album) => tracks.filter((tr) => tr.id).map((tr) => trackItem(tr, album));
+
+export async function albumTracks(albumId, stillOpen = () => true) {
+  const { album, tracks, names_pending: incomplete } = await api.discoverAlbum(albumId);
+  const names = incomplete ? await lateNames(albumId, stillOpen) : {};
+  return { album, items: itemsOf(tracks.map((tr) => (names[tr.id] ? { ...tr, contributors: names[tr.id] } : tr)), album) };
 }
 
 export async function playlistTracks(id) {
@@ -54,27 +55,34 @@ export async function playlistTracks(id) {
 
 const byArtist = (artistId) => (item) => item.artists.some((a) => String(a.id) === String(artistId));
 
-export async function artistTracks(artistId, albums, { onProgress = () => {}, cancelled = () => false } = {}) {
-  const found = new Array(albums.length);
+function songsBy(artistId, items) {
+  const own = items.filter(byArtist(artistId));
+  return own.length || items.some((item) => item.artists.some((a) => a.id)) ? own : items;
+}
+
+async function inParallel(list, work) {
   let next = 0;
-  let done = 0;
+  const worker = async () => {
+    while (next < list.length) await work(list[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_ALBUMS, list.length) }, worker));
+}
+
+export async function artistTracks(artistId, albums, { onProgress = () => {}, cancelled = () => false } = {}) {
+  const found = new Map();
+  let missing = albums;
   onProgress(0, albums.length);
-  async function worker() {
-    while (next < albums.length && !cancelled()) {
-      const i = next++;
+  for (let attempt = 0; attempt < TRIES && missing.length; attempt++) {
+    await inParallel(missing, async (album) => {
+      if (cancelled()) return;
       try {
-        found[i] = (await albumTracks(albums[i].id)).items;
+        const { tracks } = await api.artistSongs(artistId, album.id);
+        found.set(album, itemsOf(tracks, album));
+        onProgress(found.size, albums.length);
       } catch {
-        found[i] = [];
       }
-      onProgress(++done, albums.length);
-    }
+    });
+    missing = albums.filter((album) => !found.has(album));
   }
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_ALBUMS, albums.length) }, worker));
-  const items = found.flatMap((list) => {
-    if (!list?.length) return [];
-    const own = list.filter(byArtist(artistId));
-    return own.length || list.some((item) => item.artists.some((a) => a.id)) ? own : list;
-  });
-  return dedupeTracks(items);
+  return { items: dedupeTracks(albums.flatMap((album) => songsBy(artistId, found.get(album) || []))), failed: missing.length };
 }

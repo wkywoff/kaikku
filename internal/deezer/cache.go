@@ -10,6 +10,7 @@ const (
 	albumCacheTTL     = 7 * 24 * time.Hour
 	tracklistCacheTTL = 7 * 24 * time.Hour
 	freshCacheTTL     = 3 * time.Hour
+	unknownLengthTTL  = 24 * time.Hour
 	freshReleaseAge   = 14 * 24 * time.Hour
 	cacheMaxEntries   = 20000
 )

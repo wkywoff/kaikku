@@ -72,7 +72,7 @@ func (s *Server) importReleases(albums map[string]bool) map[string]importRelease
 			defer func() { <-slots }()
 			var rel importRelease
 			err := guard("import albums", func() error {
-				for range s.Deezer.AlbumRequests(id, 200) {
+				for range s.Deezer.AlbumRequests(id, albumTracksLimit) {
 					importLimit.Wait()
 				}
 				album, err := s.Deezer.GetAlbum(id)
@@ -80,7 +80,7 @@ func (s *Server) importReleases(albums map[string]bool) map[string]importRelease
 					return err
 				}
 				rel.recordType = album.RecordType
-				rel.tracks, err = s.Deezer.GetAlbumTracks(album, 200)
+				rel.tracks, err = s.Deezer.GetAlbumTracks(album, albumTracksLimit)
 				return err
 			})
 			if err != nil {
