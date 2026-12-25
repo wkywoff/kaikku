@@ -102,9 +102,10 @@ func (s *Server) handleGenre(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := *page
-	out.Own, out.Tracks, out.Artists = cloneTracks(page.Own), cloneTracks(page.Tracks), slices.Clone(page.Artists)
-	s.overlayFor(artistPtrs(out.Artists), nil, append(out.Own, out.Tracks...))
-	out.Own, out.Tracks = visibleTracks(r, out.Own), visibleTracks(r, out.Tracks)
+	tracks, own := cloneTracks(slices.Concat(page.Own, page.Tracks)), len(page.Own)
+	out.Artists = slices.Clone(page.Artists)
+	s.overlayFor(artistPtrs(out.Artists), nil, tracks)
+	out.Own, out.Tracks = visibleTracks(r, tracks[:own]), visibleTracks(r, tracks[own:])
 	writeJSON(w, http.StatusOK, out)
 }
 

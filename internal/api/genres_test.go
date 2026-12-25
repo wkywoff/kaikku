@@ -47,3 +47,47 @@ func TestGenres(t *testing.T) {
 	}
 	call(t, router, "GET", "/api/genres/jazz", token, "", http.StatusNotFound)
 }
+
+func TestGenrePageFollowsAdminEdits(t *testing.T) {
+	db, router, token, _ := newTestServer(t)
+	clean := func() { db.Exec(`TRUNCATE plays, liked_tracks, artist_tags`) }
+	clean()
+	t.Cleanup(clean)
+	me := userIDOf(t, router, token)
+	db.Exec(`INSERT INTO artist_tags (deezer_id, name, tags) VALUES
+	         ('1', 'Test Artist', '[{"name":"phonk","count":100}]'), ('2', 'Other Artist', '[{"name":"phonk","count":70}]')`)
+	if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, '700', $2, 'album', '55')`, me,
+		`{"id":"700","title":"Mine","artist":"Other Artist","artist_id":"2","album":"Al","album_id":"55"}`); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(fields string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO albums (deezer_id, title) VALUES ('9', 'Renamed') ON CONFLICT (deezer_id) DO NOTHING`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE albums SET ` + fields + ` WHERE deezer_id = '9'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := func() string {
+		t.Helper()
+		var page struct{ Own, Tracks []deezer.Track }
+		json.Unmarshal(call(t, router, "GET", "/api/genres/phonk", token, "", http.StatusOK), &page)
+		out := ""
+		for _, x := range append(page.Own, page.Tracks...) {
+			out += x.ID + ":" + x.Album + " "
+		}
+		return out
+	}
+	if got := shown(); got != "700:Al 888:Test Album " {
+		t.Fatalf("before the edits: %s", got)
+	}
+	edit("edited = true")
+	if got := shown(); got != "700:Al 888:Renamed " {
+		t.Errorf("a renamed release: %s", got)
+	}
+	edit("hidden = true")
+	if got := shown(); got != "700:Al " {
+		t.Errorf("a hidden release: %s", got)
+	}
+}
