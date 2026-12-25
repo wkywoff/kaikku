@@ -234,7 +234,10 @@ func NewRouter(s *Server) http.Handler {
 	return limitBodies(mux)
 }
 
-const maxJSONBody = 64 << 10
+const (
+	maxJSONBody         = 64 << 10
+	maxImportAlbumsBody = 512 << 10
+)
 
 func limitBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +245,12 @@ func limitBodies(next http.Handler) http.Handler {
 			(strings.HasSuffix(r.URL.Path, "/picture") || strings.HasSuffix(r.URL.Path, "/cover") || strings.HasSuffix(r.URL.Path, "/header") ||
 				r.URL.Path == "/api/admin/youtube/cookies") ||
 			(r.Method == http.MethodPut || r.Method == http.MethodPost) && strings.HasSuffix(r.URL.Path, "/audio")
+		limit := int64(maxJSONBody)
+		if r.URL.Path == "/api/import/albums" {
+			limit = maxImportAlbumsBody
+		}
 		if r.Body != nil && !upload {
-			r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"kaikku/internal/deezer"
@@ -87,4 +90,38 @@ func TestImportAlbums(t *testing.T) {
 		t.Fatalf("matches: %s", body)
 	}
 	call(t, router, "POST", "/api/import/albums", token, `{"tracks":[]}`, http.StatusBadRequest)
+}
+
+func TestImportAlbumsTakesALongList(t *testing.T) {
+	_, router, token := newTestRouter(t)
+	cover := "https://cdn-images.dzcdn.net/images/cover/0123456789abcdef0123456789abcdef/1000x1000-000000-80-0-0.jpg"
+	matches := make([]deezer.Track, maxImportAlbumsTracks)
+	for i := range matches {
+		artist := fmt.Sprint(123456000 + i)
+		matches[i] = deezer.Track{
+			ID: fmt.Sprint(3000000000 + i), Title: "Песня с самым обычным названием (Remastered 2011)", Artist: "Обычный исполнитель", ArtistID: artist,
+			Album: "Альбом с обычным названием (Deluxe Edition)", AlbumID: fmt.Sprint(700000000 + i), DurationMs: 215000, CoverURL: cover, ISRC: fmt.Sprintf("TEST%08d", i),
+			Contributors: []deezer.ArtistRef{{ID: artist, Name: "Обычный исполнитель", PictureURL: cover}, {ID: "99", Name: "Приглашённый гость", PictureURL: cover}},
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"tracks": matches})
+	if len(body) <= maxJSONBody {
+		t.Fatalf("the list takes only %d KB", len(body)>>10)
+	}
+	var got struct{ Matches []deezer.Track }
+	json.Unmarshal(call(t, router, "POST", "/api/import/albums", token, string(body), http.StatusOK), &got)
+	if len(got.Matches) != len(matches) || got.Matches[299].ID != matches[299].ID {
+		t.Errorf("%d songs came back", len(got.Matches))
+	}
+}
+
+func TestOnlyTheImportedListMayBeLong(t *testing.T) {
+	for path, want := range map[string]int64{"/api/import/albums": maxImportAlbumsBody, "/api/import/match": maxJSONBody, "/api/login": maxJSONBody} {
+		var got int64
+		h := limitBodies(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got, _ = io.Copy(io.Discard, r.Body) }))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", path, bytes.NewReader(make([]byte, 1<<20))))
+		if got != want {
+			t.Errorf("%s: %d KB read, want %d", path, got>>10, want>>10)
+		}
+	}
 }
