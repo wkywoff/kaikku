@@ -2,7 +2,9 @@
   import { onMount, onDestroy, createEventDispatcher } from 'svelte';
   import { api } from '../api.js';
   import { t } from '../i18n.js';
-  import { refreshPlaylists } from '../stores/collection.js';
+  import { addedPartly, refreshPlaylists } from '../stores/collection.js';
+  import { toast } from '../stores/toast.js';
+  import { createSongAdder } from '../songAdder.js';
   import { parseTrackList, spotifyLink } from '../importList.js';
   import Dialog from './Dialog.svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -10,7 +12,6 @@
 
   const dispatch = createEventDispatcher();
   const BATCH = 20;
-  const ADD_CHUNK = 50;
 
   let step = 'input';
   let text = '';
@@ -48,7 +49,7 @@
     error = '';
     busy = true;
     created = null;
-    added = 0;
+    adder = null;
     try {
       const link = spotifyLink(text);
       if (link) {
@@ -111,7 +112,7 @@
   }
 
   let created = null;
-  let added = 0;
+  let adder = null;
 
   async function create() {
     busy = true;
@@ -122,12 +123,10 @@
         title: title.trim() || $t('import.defaultTitle'),
         description: source.spotify ? $t('import.fromSpotify') : '',
       });
-      while (added < ids.length) {
-        const chunk = ids.slice(added, added + ADD_CHUNK);
-        await api.addToPlaylist(created.id, chunk, { download: false });
-        added += chunk.length;
-      }
+      adder ||= createSongAdder(created.id, ids, { download: false });
+      await adder.run();
       await refreshPlaylists();
+      if (adder.skipped) toast(addedPartly(created, adder), 'error', 6000);
       dispatch('created', created);
     } catch (e) {
       error = e.message;

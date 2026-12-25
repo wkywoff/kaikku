@@ -33,9 +33,31 @@ const answers = {
   '/api/playlists': () => server.playlists,
 };
 const without = (list, id) => list.filter((x) => x !== id);
-global.fetch = async (url, { method = 'GET' } = {}) => {
+const songsOf = {};
+const gone = new Set();
+const refuse = (status, error) => ({ ok: false, status, headers: new Headers(), json: async () => ({ error }) });
+function addToPlaylist(id, { deezer_ids: songs, download }) {
+  if (!songsOf[id]) return refuse(404, 'playlist not found');
+  if (!songs.length || songs.length > 200) return refuse(400, 'deezer_ids: 1–200 song IDs are required');
+  if (songs.some((song) => gone.has(song))) return refuse(404, 'track lookup failed: not found on deezer');
+  songsOf[id].push(...songs);
+  if (download !== false) downloads.push(...songs);
+  return { ok: true, status: 200, headers: new Headers(), json: async () => ({ added: songs.length }) };
+}
+const downloads = [];
+global.fetch = async (url, { method = 'GET', body } = {}) => {
   asked.push(`${method} ${url}`);
   if (down.has(url)) throw new TypeError('Failed to fetch');
+  const playlist = url.match(/\/playlists\/(\w+)\/tracks$/)?.[1];
+  if (playlist) {
+    await held.get(`${method} ${url}`);
+    return addToPlaylist(playlist, JSON.parse(body));
+  }
+  if (method === 'POST' && url === '/api/playlists') {
+    const created = { id: `new${Object.keys(songsOf).length}`, title: JSON.parse(body).title };
+    songsOf[created.id] = [];
+    return { ok: true, status: 201, headers: new Headers(), json: async () => created };
+  }
   const read = method === 'GET' ? structuredClone(answers[url]()) : null;
   await held.get(`${method} ${url}`);
   const song = url.match(/\/me\/liked\/(\w+)$/)?.[1];
@@ -55,8 +77,9 @@ function hold(request) {
 
 const { loadAccount } = await import('../src/lib/stores/account.js');
 const { me } = await import('../src/lib/stores/me.js');
-const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson } =
+const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson, addToPlaylist: copyInto, createPlaylist } =
   await import('../src/lib/stores/collection.js');
+const { toasts } = await import('../src/lib/stores/toast.js');
 
 const settle = async () => {
   for (let i = 0; i < 20; i++) await null;
@@ -193,4 +216,70 @@ test('following a person back brings their playlists at once', async () => {
   assert.deepEqual(await toggleFollowPerson({ id: 'u2', i_follow: false }), { id: 'u2', i_follow: true });
   await settle();
   assert.deepEqual(get(playlists).others.map((p) => p.id), ['f1']);
+});
+
+const numbered = (n) => Array.from({ length: n }, (_, i) => `s${i}`);
+const requestsTo = (id) => asked.filter((request) => request === `POST /api/playlists/${id}/tracks`).length;
+
+test('a playlist longer than one request takes is copied whole and in order', async () => {
+  asked.length = 0;
+  const songs = numbered(460);
+  const playlist = await createPlaylist(songs);
+  await settle();
+  assert.deepEqual(songsOf[playlist.id], songs);
+  assert.equal(requestsTo(playlist.id), 10);
+  assert.ok(asked.includes('GET /api/playlists'), 'the list of playlists knows about it');
+  assert.deepEqual(downloads, [], 'hundreds of songs are not downloaded at once');
+
+  songsOf.short = [];
+  assert.equal(await copyInto({ id: 'short', title: 'Short' }, ['s1', 's2']), true);
+  assert.deepEqual(downloads, ['s1', 's2']);
+});
+
+test('while a long copy runs, one message counts the songs', async () => {
+  songsOf.long = [];
+  const seen = [];
+  const stop = toasts.subscribe((message) => seen.push(message));
+  seen.length = 0;
+  await copyInto({ id: 'long', title: 'Long' }, numbered(120));
+  stop();
+  assert.deepEqual(seen.slice(0, -1).map(({ text }) => Number(text.match(/\d+/)[0])), [0, 50, 100, 120]);
+  assert.equal(new Set(seen.slice(0, -1).map(({ id }) => id)).size, 1, 'the text changes in place');
+  assert.notEqual(seen.at(-1).id, seen[0].id);
+});
+
+test('a copy cut off half way says how many songs made it', async () => {
+  songsOf.half = [];
+  const songs = numbered(300);
+  const url = '/api/playlists/half/tracks';
+  const push = songsOf.half.push.bind(songsOf.half);
+  songsOf.half.push = (...added) => {
+    push(...added);
+    if (songsOf.half.length >= 100) down.add(url);
+  };
+  assert.equal(await copyInto({ id: 'half', title: 'Half' }, songs), false);
+  down.clear();
+  assert.deepEqual(songsOf.half.slice(), songs.slice(0, 100));
+  assert.match(get(toasts).text, /100 .*300.*Half/);
+  assert.equal(get(toasts).kind, 'error');
+});
+
+test('a song that is gone from Deezer does not hold back the rest of the copy', async () => {
+  const songs = numbered(120);
+  gone.add('s70');
+  const playlist = await createPlaylist(songs);
+  assert.deepEqual(songsOf[playlist.id], without(songs, 's70'));
+  assert.match(get(toasts).text, /119 .*120/);
+
+  songsOf.one = [];
+  assert.equal(await copyInto({ id: 'one', title: 'One' }, ['s70']), false);
+  assert.match(get(toasts).text, /not found on deezer/, 'a single song says why');
+  gone.clear();
+});
+
+test('a playlist deleted meanwhile is not asked again and again', async () => {
+  asked.length = 0;
+  assert.equal(await copyInto({ id: 'deleted', title: 'Deleted' }, numbered(120)), false);
+  assert.equal(requestsTo('deleted'), 1);
+  assert.equal(get(toasts).text, 'playlist not found');
 });

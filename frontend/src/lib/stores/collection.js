@@ -1,6 +1,7 @@
 import { derived, writable, get } from 'svelte/store';
 import { api } from '../api.js';
 import { createLoader } from '../loader.js';
+import { PART, createSongAdder } from '../songAdder.js';
 import { toast } from './toast.js';
 import { translate } from '../i18n.js';
 import { lang } from './settings.js';
@@ -13,6 +14,9 @@ export const likedCount = derived([likedIds, songSuccessors], ([liked, successor
 export const savedAlbumIds = writable(new Set());
 export const followedIds = writable(new Set());
 export const playlists = writable({ mine: [], others: [] });
+
+const MAX_DOWNLOADED = 200;
+const WORKING_MS = 60000;
 
 const tr = (key, vars) => translate(get(lang), key, vars);
 
@@ -117,28 +121,40 @@ export async function toggleFollowPerson(person) {
   return fresh;
 }
 
-export async function addToPlaylist(playlist, deezerIds) {
+export const addedPartly = (playlist, { added, total }) => tr('collection.addedPartly', { added, total, name: playlist.title });
+
+async function addSongs(playlist, deezerIds, { download = deezerIds.length <= MAX_DOWNLOADED } = {}) {
+  const adder = createSongAdder(playlist.id, deezerIds, { download });
+  let shown;
+  const progress = () => (shown = toast(addedPartly(playlist, adder), 'info', WORKING_MS, shown));
+  let trouble;
   try {
-    await api.addToPlaylist(playlist.id, deezerIds);
-    toast(tr('collection.addedTo', { name: playlist.title }));
-    refreshPlaylists();
-    return true;
+    if (adder.total > PART) progress();
+    await adder.run(() => shown && progress());
+    trouble = adder.skipped;
   } catch (e) {
-    toast(e.message, 'error');
-    return false;
+    trouble = e;
   }
+  refreshPlaylists();
+  if (trouble) toast(adder.added ? addedPartly(playlist, adder) : trouble.message, 'error', 6000);
+  return !trouble;
 }
 
-export async function createPlaylist(deezerIds = [], fields = {}, { download } = {}) {
+export async function addToPlaylist(playlist, deezerIds) {
+  const complete = await addSongs(playlist, deezerIds);
+  if (complete) toast(tr('collection.addedTo', { name: playlist.title }));
+  return complete;
+}
+
+export async function createPlaylist(deezerIds = [], fields = {}, options = {}) {
   const n = get(playlists).mine.length + 1;
+  let playlist;
   try {
-    const p = await api.createPlaylist({ title: tr('playlist.defaultTitle', { n }), ...fields });
-    if (deezerIds.length) await api.addToPlaylist(p.id, deezerIds, { download });
-    await refreshPlaylists();
-    toast(tr('collection.created', { name: p.title }));
-    return p;
+    playlist = await api.createPlaylist({ title: tr('playlist.defaultTitle', { n }), ...fields });
   } catch (e) {
     toast(e.message, 'error');
     return null;
   }
+  if (await addSongs(playlist, deezerIds, options)) toast(tr('collection.created', { name: playlist.title }));
+  return playlist;
 }
