@@ -241,6 +241,7 @@
     --fit-min: 32px;
     --fit-max: 340px;
     position: relative;
+    overflow-x: clip;
     height: clamp(380px, 38vw, 560px);
     isolation: isolate;
   }
@@ -335,6 +336,7 @@
       justify-content: center;
     }
     .poster {
+      --fit-min: 14px;
       height: clamp(340px, 110vw, 460px);
     }
     .top {
