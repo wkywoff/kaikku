@@ -2,6 +2,7 @@ package ytdlp
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,21 @@ func TestParseListing(t *testing.T) {
 	}
 	if _, err := Listing(t.Context(), "https://example.com/watch?v=1"); !errors.Is(err, ErrNotYouTube) {
 		t.Fatalf("a non-YouTube link: %v", err)
+	}
+}
+
+func TestListingOfASongPlayedFromAMix(t *testing.T) {
+	const video, playlist = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/playlist?list="
+	for link, want := range map[string]string{
+		video + "&list=RDdQw4w9WgXcQ&start_radio=1":                            video,
+		"https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVMdQw4w9WgXcQ": video,
+		video + "&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG":                     playlist + "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG",
+		video + "&list=RDCLAK5uy_kAbCdEfGhIjKlMnOpQrStUvWxYz01234":             playlist + "RDCLAK5uy_kAbCdEfGhIjKlMnOpQrStUvWxYz01234",
+	} {
+		calls := fakeYtDlp(t, "{}")
+		Listing(t.Context(), link)
+		if len(*calls) == 0 || !strings.HasSuffix((*calls)[0], " "+want) {
+			t.Errorf("%s: yt-dlp was asked for %v, want %s", link, *calls, want)
+		}
 	}
 }

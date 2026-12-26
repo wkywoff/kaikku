@@ -38,12 +38,17 @@ func PlaylistIDFromURL(s string) (string, bool) {
 	return m[1], true
 }
 
+func isMix(playlistID string) bool {
+	return strings.HasPrefix(playlistID, "RD") && !strings.HasPrefix(playlistID, "RDCLAK5uy_")
+}
+
 func Listing(ctx context.Context, link string) ([]Entry, error) {
-	if id, ok := PlaylistIDFromURL(link); ok {
+	video, isVideo := VideoIDFromURL(link)
+	if id, ok := PlaylistIDFromURL(link); ok && !(isVideo && isMix(id)) {
 		return listing(ctx, "--flat-playlist", "--playlist-end", fmt.Sprint(maxPlaylist), "https://www.youtube.com/playlist?list="+id)
 	}
-	if id, ok := VideoIDFromURL(link); ok {
-		return listing(ctx, "--skip-download", "https://www.youtube.com/watch?v="+id)
+	if isVideo {
+		return listing(ctx, "--skip-download", "https://www.youtube.com/watch?v="+video)
 	}
 	return nil, ErrNotYouTube
 }
