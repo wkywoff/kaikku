@@ -150,9 +150,11 @@ func (s *Server) deezerArtistsOf(spotifyIDs []string) map[string]string {
 		return out
 	}
 	rows, err := s.DB.Query(`
-		SELECT spotify_id, deezer_id FROM spotify_artists WHERE spotify_id = ANY($1)
-		UNION ALL
-		SELECT spotify_id, deezer_id FROM spotify_deezer WHERE spotify_id = ANY($1) AND deezer_id IS NOT NULL`, pq.Array(spotifyIDs))
+		SELECT spotify_id, deezer_id FROM (
+			SELECT CASE WHEN matched_by = $2 THEN 0 ELSE 1 END AS rank, spotify_id, deezer_id FROM spotify_artists WHERE spotify_id = ANY($1)
+			UNION ALL
+			SELECT 2, spotify_id, deezer_id FROM spotify_deezer WHERE spotify_id = ANY($1) AND deezer_id IS NOT NULL) x
+		 ORDER BY rank, deezer_id`, pq.Array(spotifyIDs), spotifyByHand)
 	if err != nil {
 		log.Printf("deezer artists of spotify ones: %v", err)
 		return out
@@ -182,7 +184,7 @@ func (s *Server) linkCredits(c *spotify.Credits, performers []deezer.ArtistRef) 
 			if a.ID == "" || a.Name == "" {
 				continue
 			}
-			if a.ID == person.DeezerID || (person.DeezerID == "" && matchKey(a.Name) == matchKey(p.Name)) {
+			if a.ID == person.DeezerID || matchKey(a.Name) == matchKey(p.Name) {
 				person.DeezerID, person.Name = a.ID, a.Name
 				break
 			}

@@ -1399,6 +1399,20 @@ func TestSpotify_CreditsOfADeletedSong(t *testing.T) {
 	}
 }
 
+func TestSpotify_CreditsLeadToTheArtistOfTheSong(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('40', $1, 'isrc'), ('50', $1, 'manual')`, spBand)
+	f.db.Exec(`INSERT INTO spotify_deezer (spotify_id, deezer_id, deezer_name) VALUES ($1, '30', 'Test Band')`, spBand)
+	if got := f.srv.deezerArtistsOf([]string{spBand})[spBand]; got != "50" {
+		t.Errorf("two profiles of one artist: %s, want the one linked by hand", got)
+	}
+	credits := &spotify.Credits{People: []spotify.Credit{{Name: "Test Band", Artist: spBand}}}
+	reply := f.srv.linkCredits(credits, []deezer.ArtistRef{{ID: "77", Name: "TEST BAND"}})
+	if reply.People[0].DeezerID != "77" {
+		t.Errorf("credits lead to %s, want the profile the song is on", reply.People[0].DeezerID)
+	}
+}
+
 func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	var artistID string
