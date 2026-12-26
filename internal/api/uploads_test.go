@@ -739,7 +739,12 @@ func TestUploads_DeleteKeepsPlaysOfBorrowedSongs(t *testing.T) {
 		call(t, router, "POST", "/api/me/plays", fan, `{"deezer_id":"`+song+`","context":{"kind":"album","id":"`+id+`"}}`, http.StatusOK)
 	}
 	if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
-		SELECT user_id, '404', meta || '{"id":"404","title":"Gone from Deezer"}', context_kind, context_id FROM plays WHERE deezer_id = '12345'`); err != nil {
+		SELECT user_id, song, meta || jsonb_build_object('id', song, 'title', 'Gone from Deezer'), context_kind, context_id
+		  FROM plays, unnest(ARRAY['404', '405']) song WHERE deezer_id = '12345' ORDER BY song`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ingest_jobs (source_ref, title, artist_name, album_artist_name, album_title, album_deezer_id, cover_url, duration_ms, status)
+		VALUES ('deezer:405', 'Gone from Deezer', 'A', 'A', 'Its Own Album', '63', 'http://example.com/63.jpg', 1000, 'done')`); err != nil {
 		t.Fatal(err)
 	}
 	type play struct{ song, context, albumID, album, cover, title string }
@@ -772,6 +777,7 @@ func TestUploads_DeleteKeepsPlaysOfBorrowedSongs(t *testing.T) {
 		{"12345", "album:9", "9", "Test Album", "http://example.com/cover.jpg", "Test Song"},
 		{other.tracks[0], "album:" + other.album, other.album, "Own EP", "/media/covers/custom/00112233445566778899aabbccddeeff.jpg", "First"},
 		{"404", "album:", "", "", "", "Gone from Deezer"},
+		{"405", "album:63", "63", "Its Own Album", "http://example.com/63.jpg", "Gone from Deezer"},
 	}
 	if got := plays(); !slices.Equal(got, want) {
 		t.Errorf("plays after the delete:\n%+v\nwant\n%+v", got, want)
@@ -780,8 +786,12 @@ func TestUploads_DeleteKeepsPlaysOfBorrowedSongs(t *testing.T) {
 		Items []struct{ Album *struct{ ID, Title string } }
 	}
 	json.Unmarshal(call(t, router, "GET", "/api/me/recent", fan, "", http.StatusOK), &recent)
-	if len(recent.Items) != 2 || recent.Items[0].Album.Title != "Own EP" || recent.Items[1].Album.Title != "Test Album" {
-		t.Errorf("recently played = %+v", recent.Items)
+	titles := map[string]bool{}
+	for _, item := range recent.Items {
+		titles[item.Album.Title] = true
+	}
+	if len(titles) != 3 || !titles["Own EP"] || !titles["Test Album"] || !titles["Its Own Album"] {
+		t.Errorf("recently played = %v", titles)
 	}
 }
 

@@ -648,16 +648,40 @@ func (s *Server) playedBorrowedSongs(albumID, libraryID string) ([]deezer.Track,
 		return nil, err
 	}
 	songs := append([]deezer.Track{}, own...)
-	found, err := s.Deezer.GetTracks(slices.DeleteFunc(ids, isLocalID))
+	ids = slices.DeleteFunc(ids, isLocalID)
+	found, err := s.Deezer.GetTracks(ids)
 	if err != nil {
 		log.Printf("delete %s: albums of the borrowed songs: %v", albumID, err)
 	}
-	for _, t := range found {
+	var missing []string
+	for i, t := range found {
 		if t != nil {
 			songs = append(songs, *t)
+		} else {
+			missing = append(missing, "deezer:"+ids[i])
 		}
 	}
-	return songs, nil
+	downloaded, err := s.releasesOfJobs(missing)
+	return append(songs, downloaded...), err
+}
+
+func (s *Server) releasesOfJobs(sourceRefs []string) ([]deezer.Track, error) {
+	rows, err := s.DB.Query(
+		`SELECT substr(source_ref, 8), album_deezer_id, album_title, COALESCE(cover_url, '') FROM ingest_jobs
+		  WHERE source_ref = ANY($1) AND album_deezer_id <> ''`, pq.Array(sourceRefs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var songs []deezer.Track
+	for rows.Next() {
+		var t deezer.Track
+		if err := rows.Scan(&t.ID, &t.AlbumID, &t.Album, &t.CoverURL); err != nil {
+			return nil, err
+		}
+		songs = append(songs, t)
+	}
+	return songs, rows.Err()
 }
 
 func (s *Server) deleteOwn(albumID, libraryID, trackID string) ([]string, error) {
