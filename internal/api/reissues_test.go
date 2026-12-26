@@ -47,13 +47,20 @@ func reissueServer(t *testing.T) (*sql.DB, http.Handler, string, *Server, string
 	song("603", 603, false, "DELETED", 100, 63, "dead")
 	song("isrc:DELETED", 603, false, "DELETED", 100, 63, "dead")
 	album(63, goneAnswer)
+	album(68, goneAnswer)
+	mux.HandleFunc("/album/62/tracks", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":602,"title":"Song 602","duration":125,"track_position":1,"disk_number":1,"artist":{"id":1,"name":"Test Artist"}}],"total":1}`))
+	})
+	mux.HandleFunc("/artist/1/radio", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[]}`)) })
 	song("604", 604, true, "FINE", 100, 64, "fine")
 	song("605", 605, false, "REGION", 100, 65, "fine")
 	song("isrc:REGION", 606, true, "REGION", 100, 66, "new")
 	album(65, `{"id":65,"title":"Release 65"}`)
 	song("607", 607, false, "EDIT", 100, 63, "dead")
 	song("isrc:EDIT", 608, true, "EDIT", 180, 67, "new")
-	mux.HandleFunc("/track/609", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(goneAnswer)) })
+	for _, id := range []string{"609", "610", "611"} {
+		mux.HandleFunc("/track/"+id, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(goneAnswer)) })
+	}
 	mux.HandleFunc("/cover/dead", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/cover/d41d8cd98f00b204e9800998ecf8427e/1.jpg", http.StatusFound)
 	})

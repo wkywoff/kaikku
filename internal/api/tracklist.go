@@ -25,7 +25,11 @@ func (s *Server) albumTracks(v viewer, album *deezer.Album) (tracks []deezer.Tra
 	if err != nil {
 		return nil, nil, err
 	}
-	list, from, err := s.savedTracklist(album.ID)
+	return s.withSavedTracklist(v, album.ID, tracks)
+}
+
+func (s *Server) withSavedTracklist(v viewer, albumID string, tracks []deezer.Track) ([]deezer.Track, map[string]int, error) {
+	list, from, err := s.savedTracklist(albumID)
 	if err != nil || list == nil {
 		return tracks, nil, err
 	}
@@ -108,6 +112,10 @@ func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []str
 	for _, t := range kaikku {
 		known[t.ID] = t
 	}
+	find := s.deezerOrSavedTrack
+	if v.editing {
+		find = s.Deezer.GetTrack
+	}
 	ids := withDeezerAdditions(tracks, list, from)
 	out := make([]deezer.Track, 0, len(ids))
 	for _, id := range ids {
@@ -118,7 +126,7 @@ func (s *Server) arrangeTracks(v viewer, tracks []deezer.Track, list, from []str
 		if isLocalID(id) {
 			continue
 		}
-		t, err := s.Deezer.GetTrack(id)
+		t, err := find(id)
 		if err != nil {
 			log.Printf("tracklist: track %s: %v", id, err)
 			if !v.editing {

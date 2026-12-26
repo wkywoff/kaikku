@@ -149,7 +149,7 @@ func (s *Server) albumCard(id string) *deezer.Album {
 		}
 		return &cards[0]
 	}
-	full, err := s.Deezer.GetAlbum(id)
+	full, err := s.knownAlbum(id)
 	if err != nil {
 		return nil
 	}

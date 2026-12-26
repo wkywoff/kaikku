@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
+
 	"kaikku/internal/deezer"
 )
 
@@ -453,7 +455,7 @@ func TestPlaysQueriesUseTheirIndexes(t *testing.T) {
 	invitedUser(t, router, token, "another")
 	if _, err := db.Exec(`
 		INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at)
-		SELECT u.id, n::text, jsonb_build_object('id', n::text, 'title', repeat('Title ', 40), 'artist_id', (n % 500)::text,
+		SELECT u.id, n::text, jsonb_build_object('id', n::text, 'title', repeat('Title ', 40), 'artist_id', (n % 500)::text, 'album_id', (n % 400)::text,
 		         'contributors', jsonb_build_array(jsonb_build_object('id', (n % 500)::text), jsonb_build_object('id', (n % 499)::text))),
 		       'album', (n % 100)::text, now() - n * interval '5 minutes'
 		  FROM users u, generate_series(1, 4000) n`); err != nil {
@@ -468,6 +470,8 @@ func TestPlaysQueriesUseTheirIndexes(t *testing.T) {
 	}{
 		playedMostByArtist:  {[]any{"7", 20, topWindow}, []string{"idx_plays_artist", "idx_plays_contributors"}},
 		lastPlayedByContext: {[]any{me}, []string{"idx_plays_context_time"}},
+		keptSongsOfAlbum:    {[]any{"7"}, []string{"idx_plays_album"}},
+		savedCopies:         {[]any{pq.Array([]string{"7", "8"}), pq.Array([]string{"deezer:7", "deezer:8"})}, []string{"idx_plays_song"}},
 	} {
 		rows, err := db.Query(`EXPLAIN `+query, want.args...)
 		if err != nil {

@@ -53,6 +53,9 @@ and count as one song in the mixes. A song that is gone from Deezer keeps
 playing if it was downloaded or its video is known, and its plays, scrobbles
 and lyrics use the saved copy of its details.
 
+A deleted release still opens (`internal/api/gone_albums.go`), with the songs
+kaikku knows from likes, playlists, plays and downloads.
+
 The releases of followed artists for "New releases" are asked for in the
 background every few hours (`internal/api/releases.go`), so Home doesn't wait
 for Deezer. If that fails, the last lists are shown, up to a week old.

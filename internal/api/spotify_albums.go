@@ -54,7 +54,7 @@ func (s *Server) spotifyAlbumOf(id string) (spotifyAlbumRow, error) {
 	return r, nil
 }
 
-func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pending bool) {
+func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track, mayLoad bool) (pending bool) {
 	if s.Spotify == nil || !validDeezerID(album.ID) {
 		return false
 	}
@@ -70,7 +70,7 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track) (pe
 		}
 	}
 	s.addAlbumPlays(album.ID, row, tracks)
-	if row.stale(time.Now()) {
+	if mayLoad && row.stale(time.Now()) {
 		s.loadSpotifyAlbumSoon(album.ID)
 	}
 	return s.albumLoading(album.ID)

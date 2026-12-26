@@ -87,7 +87,7 @@
 
   async function loadDeezer(id) {
     const answer = await api.discoverAlbum(id);
-    const { album: a, versions, draft, editable, spotify_pending, names_pending } = answer;
+    const { album: a, versions, draft, editable, gone, spotify_pending, names_pending } = answer;
     const contributors = a.contributors?.length ? a.contributors : [{ id: a.artist_id, name: a.artist_name }];
     return {
       album: {
@@ -107,6 +107,7 @@
         own: isLocalId(a.id),
         draft: !!draft,
         editable: !!editable,
+        gone: !!gone,
       },
       rows: rowsOfAlbum(answer),
       pending: { names: !!names_pending, numbers: !!spotify_pending },
@@ -215,10 +216,13 @@
   </div>
 
   {#if album.draft}
-    <div class="draft-note page-pad">
+    <div class="note page-pad">
       <span class="chip">{$t('upload.draftNote')}</span>
       {#if album.editable}<a href={paths.releaseEdit(album.deezerId)} use:link>{$t('upload.continue')}</a>{/if}
     </div>
+  {/if}
+  {#if album.gone}
+    <div class="note page-pad">{$t('album.gone')}</div>
   {/if}
 
   <HeroActions>
@@ -232,7 +236,7 @@
         {#if saved}<CircleCheck size={32} />{:else}<CirclePlus size={32} />{/if}
       </button>
     {/if}
-    {#if album.deezerId && (album.own ? album.editable : $canEdit)}
+    {#if album.deezerId && (album.own ? album.editable : $canEdit && !album.gone)}
       <a class="icon-btn" href={paths.releaseEdit(album.deezerId)} use:link title={$t('upload.editRelease')} aria-label={$t('upload.editRelease')}>
         <Pencil size={22} />
       </a>
@@ -305,7 +309,7 @@
   .muted-meta {
     color: rgba(255, 255, 255, 0.7);
   }
-  .draft-note {
+  .note {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -314,7 +318,7 @@
     font-size: 14px;
     color: var(--text-dim);
   }
-  .draft-note a {
+  .note a {
     font-weight: 700;
     color: var(--text);
     text-decoration: underline;

@@ -243,31 +243,32 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid deezer id")
 		return
 	}
-	album, err := s.Deezer.GetAlbum(id)
+	v := viewerOf(r)
+	v.editing = v.adminMode && r.URL.Query().Get("edit") == "1"
+	opened, err := s.openAlbum(v, id)
 	if err != nil {
 		writeDeezerError(w, "deezer album lookup failed", err)
 		return
 	}
-	v := viewerOf(r)
-	v.editing = v.adminMode && r.URL.Query().Get("edit") == "1"
-	tracks, discs, err := s.albumTracks(v, album)
-	if err != nil {
-		writeDeezerError(w, "deezer album tracks lookup failed", err)
-		return
+	album, tracks, namesPending := opened.album, opened.tracks, false
+	if opened.gone {
+		guessContributors(album, tracks)
+	} else {
+		s.noteReleaseOutsideDiscography(album)
+		namesPending = s.enrichAlbumTracks(r, v, album, tracks)
 	}
-	s.noteReleaseOutsideDiscography(album)
-	namesPending := s.enrichAlbumTracks(r, v, album, tracks)
 	s.overlayFor(nil, []*deezer.Album{album}, tracks)
-	if discs != nil {
-		renumber(tracks, album.ID, discs)
+	if opened.discs != nil {
+		renumber(tracks, album.ID, opened.discs)
 	}
 	for i := range tracks {
 		tracks[i].Album = album.Title
 		tracks[i].CoverURL = album.CoverURL
 	}
-	pending := s.addAlbumSpotify(album, tracks)
+	pending := s.addAlbumSpotify(album, tracks, !opened.gone)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "spotify_pending": pending, "names_pending": namesPending,
+		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "gone": opened.gone,
+		"spotify_pending": pending, "names_pending": namesPending,
 	})
 }
 

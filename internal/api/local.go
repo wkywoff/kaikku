@@ -327,7 +327,7 @@ func (s *Server) fromDeezerRelease(byID map[string]deezer.Track, bonus map[strin
 		return
 	}
 	for albumID, ids := range bonus {
-		album, err := s.Deezer.GetAlbum(albumID)
+		album, err := s.knownAlbum(albumID)
 		if err != nil {
 			log.Printf("bonus tracks of %s: %v", albumID, err)
 			continue

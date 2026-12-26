@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
 	"time"
 
@@ -48,11 +46,7 @@ func (s *Server) followReissues(tracks []deezer.Track) {
 	if len(tracks) == 0 {
 		return
 	}
-	ids := make([]string, len(tracks))
-	for i, t := range tracks {
-		ids[i] = t.ID
-	}
-	checks := s.reissuesOf(ids)
+	checks := s.reissuesOf(songIDs(tracks))
 	for i := range tracks {
 		checks[tracks[i].ID].apply(&tracks[i])
 	}
@@ -180,26 +174,47 @@ func sameLength(a, b int) bool {
 }
 
 func (s *Server) savedTrack(id string) (deezer.Track, error) {
-	var t deezer.Track
-	var meta []byte
-	err := s.DB.QueryRow(`
-		SELECT meta FROM (
-			SELECT meta, 1 AS choice, added_at AS saved_at FROM liked_tracks WHERE deezer_id = $1
-			UNION ALL SELECT meta, 2, added_at FROM playlist_items WHERE deezer_id = $1
-			UNION ALL SELECT meta, 3, played_at FROM plays WHERE deezer_id = $1
-			UNION ALL SELECT jsonb_build_object(
-				'id', $1::text, 'title', title, 'artist', artist_name, 'artist_id', artist_deezer_id,
-				'album', album_title, 'album_id', album_deezer_id, 'cover_url', cover_url, 'isrc', isrc,
-				'track_no', track_no, 'disc_no', disc_no, 'duration_ms', duration_ms, 'explicit', explicit), 4, created_at
-			  FROM ingest_jobs WHERE source_ref = 'deezer:' || $1) x
-		 ORDER BY choice = 4, COALESCE(meta->>'isrc', '') = '', choice, saved_at LIMIT 1`, id).Scan(&meta)
-	if errors.Is(err, sql.ErrNoRows) {
-		return t, nil
+	saved, err := s.savedTracks([]string{id})
+	return saved[id], err
+}
+
+const savedCopies = `
+	SELECT DISTINCT ON (deezer_id) deezer_id, meta FROM (
+		SELECT deezer_id, meta, 1 AS choice, added_at AS saved_at FROM liked_tracks WHERE deezer_id = ANY($1)
+		UNION ALL SELECT deezer_id, meta, 2, added_at FROM playlist_items WHERE deezer_id = ANY($1)
+		UNION ALL SELECT deezer_id, meta, 3, played_at FROM plays WHERE deezer_id = ANY($1)
+		UNION ALL SELECT substr(source_ref, 8), jsonb_build_object(
+			'title', title, 'artist', artist_name, 'artist_id', artist_deezer_id,
+			'album', album_title, 'album_id', album_deezer_id, 'cover_url', cover_url, 'isrc', isrc,
+			'track_no', track_no, 'disc_no', disc_no, 'duration_ms', duration_ms, 'explicit', explicit), 4, created_at
+		  FROM ingest_jobs WHERE source_ref = ANY($2)) x
+	 ORDER BY deezer_id, choice = 4, COALESCE(meta->>'isrc', '') = '', choice, saved_at`
+
+func (s *Server) savedTracks(ids []string) (map[string]deezer.Track, error) {
+	jobs := make([]string, len(ids))
+	for i, id := range ids {
+		jobs[i] = "deezer:" + id
 	}
+	rows, err := s.DB.Query(savedCopies, pq.Array(ids), pq.Array(jobs))
 	if err != nil {
-		return t, err
+		return nil, err
 	}
-	return t, json.Unmarshal(meta, &t)
+	defer rows.Close()
+	saved := make(map[string]deezer.Track, len(ids))
+	for rows.Next() {
+		var id string
+		var meta []byte
+		var t deezer.Track
+		if err := rows.Scan(&id, &meta); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(meta, &t); err != nil {
+			return nil, err
+		}
+		t.ID = id
+		saved[id] = t
+	}
+	return saved, rows.Err()
 }
 
 func (s *Server) storeTrackCheck(id string, c trackCheck) error {

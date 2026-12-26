@@ -59,15 +59,15 @@ func (s *Server) downloadTracks(userID string, deezerIDs ...string) {
 	})
 }
 
-func (s *Server) downloadAlbum(userID string, album *deezer.Album) {
+func (s *Server) downloadAlbum(userID, albumID string) {
 	s.inBackground(func() {
-		tracks, _, err := s.albumTracks(viewer{}, album)
+		opened, err := s.openAlbum(viewer{}, albumID)
 		if err != nil {
-			log.Printf("background download album %s: %v", album.ID, err)
+			log.Printf("background download album %s: %v", albumID, err)
 			return
 		}
-		tracks = deezerTracksOnly(tracks)
-		if missing := s.Deezer.EnrichContributorsCached(tracks); len(missing) > 0 {
+		album, tracks := opened.album, deezerTracksOnly(opened.tracks)
+		if missing := s.Deezer.EnrichContributorsCached(tracks); len(missing) > 0 && !opened.gone {
 			<-s.loadNames(album.ID, missing)
 			s.Deezer.EnrichContributorsCached(tracks)
 		}
@@ -265,7 +265,7 @@ func (s *Server) handleSaveAlbum(w http.ResponseWriter, r *http.Request) {
 	if isLocalID(id) {
 		album, err = s.catalogAlbum(viewerOf(r), id)
 	} else {
-		album, err = s.Deezer.GetAlbum(id)
+		album, err = s.knownAlbum(id)
 	}
 	if err != nil {
 		writeCatalogError(w, "album lookup failed", err)
@@ -281,7 +281,7 @@ func (s *Server) handleSaveAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	s.forgetLibrary(userID)
 	if !isLocalID(id) {
-		s.downloadAlbum(userID, album)
+		s.downloadAlbum(userID, id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
