@@ -153,6 +153,9 @@ func TestAlbumKnownOnlyFromHistoryOpens(t *testing.T) {
 	if got, want := g.page(63).String(), `63 "Release 63" by Test Artist, gone true: 611 Song 611`; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
+	if _, err := g.srv.enqueueTrack(g.me, "611"); err != nil {
+		t.Errorf("its song can't be downloaded: %v", err)
+	}
 }
 
 func TestAlbumDeletedFromDeezerKeepsTheAdminsTracklist(t *testing.T) {
@@ -196,6 +199,13 @@ func TestAlbumPutOutAgainOpensAsTheNewRelease(t *testing.T) {
 	json.Unmarshal(call(t, g.router, "GET", "/api/me/recent", g.token, "", http.StatusOK), &recent)
 	if len(recent.Items) != 1 || recent.Items[0].Album.ID != "62" {
 		t.Errorf("one release opened by both IDs is listed %d times", len(recent.Items))
+	}
+
+	if _, err := g.srv.enqueueTrack(g.me, "609"); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.list(`SELECT album_deezer_id FROM ingest_jobs WHERE source_ref = 'deezer:609'`); got != "68" {
+		t.Errorf("a song of the old release is filed under release %s, want 68", got)
 	}
 
 	g.downloaded(611, 68, 2)
@@ -338,7 +348,7 @@ func TestSubsonicAlbumDeletedFromDeezer(t *testing.T) {
 		t.Helper()
 		for _, ask := range [][2]string{
 			{"getAlbum", "al63"}, {"getAlbumInfo2", "al63"}, {"getMusicDirectory", "al63"}, {"getSimilarSongs2", "al63"},
-			{"star", "al63"},
+			{"getSong", "t603"}, {"getSong", "t610"}, {"getSimilarSongs2", "t610"}, {"star", "t610"}, {"star", "al63"},
 		} {
 			c.get(ask[0], url.Values{"id": {ask[1]}})
 		}
@@ -346,8 +356,17 @@ func TestSubsonicAlbumDeletedFromDeezer(t *testing.T) {
 	everythingTheAppAsks()
 	g.srv.reissueBatch(context.Background())
 	everythingTheAppAsks()
-	if rec := c.raw("getCoverArt", url.Values{"id": {"al63"}}); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "image/") {
-		t.Errorf("cover: %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	for _, id := range []string{"al63", "t610"} {
+		if rec := c.raw("getCoverArt", url.Values{"id": {id}}); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "image/") {
+			t.Errorf("cover of %s: %d %s", id, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	p := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t610", "t603", "t610"}})["playlist"].(map[string]any)
+	if got := ids(jsonList(t, p, "entry")); !slices.Equal(got, []string{"t610", "t603", "t610"}) {
+		t.Errorf("a playlist of deleted songs: %v", got)
+	}
+	if code := subErrorCode(t, c.raw("getSong", url.Values{"f": {"json"}, "id": {"t609"}})); code != subErrNotFound {
+		t.Errorf("a song nobody knows: code %d", code)
 	}
 }
 
@@ -366,5 +385,31 @@ func TestSubsonicMostPlayedFollowsReissues(t *testing.T) {
 	g.srv.reissueBatch(context.Background())
 	if got := mostPlayed(); !slices.Equal(got, []string{"al62"}) {
 		t.Errorf("the old release must become the new one: %v", got)
+	}
+}
+
+func TestSongDeletedFromDeezerIsDownloadedByItsSavedCopy(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	if _, err := g.srv.enqueueTrack(g.me, "609"); err == nil {
+		t.Error("a song nobody knows was queued")
+	}
+	g.inPlaylist(611, 63, 4)
+	call(t, g.router, "PUT", "/api/me/albums/63", g.token, "", http.StatusNoContent)
+	got := g.list(`SELECT concat_ws(' / ', source_ref, title, artist_name, album_title, album_deezer_id, track_no, status) FROM ingest_jobs`)
+	if want := "deezer:611 / Song 611 / Test Artist / Release 63 / 63 / 4 / pending"; got != want {
+		t.Errorf("after the album was saved: jobs %q, want %q", got, want)
+	}
+}
+
+func TestSavedCopyIsNotKeptWhileDeezerIsDown(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	const asked = 699
+	g.downloaded(asked, 63, 1)
+	call(t, g.router, "PUT", fmt.Sprintf("/api/me/liked/%d", asked), g.token, "", http.StatusBadGateway)
+	var playlist struct{ ID string }
+	json.Unmarshal(call(t, g.router, "POST", "/api/playlists", g.token, `{"title":"Mine"}`, http.StatusCreated), &playlist)
+	call(t, g.router, "POST", "/api/playlists/"+playlist.ID+"/tracks", g.token, fmt.Sprintf(`{"deezer_ids":["%d"]}`, asked), http.StatusBadGateway)
+	if got := g.list(`SELECT deezer_id FROM liked_tracks UNION ALL SELECT deezer_id FROM playlist_items`); got != "" {
+		t.Errorf("a poorer copy was saved for good: %s", got)
 	}
 }

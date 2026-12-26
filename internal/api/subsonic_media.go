@@ -111,7 +111,7 @@ func (c *subCtx) coverURL(id string) (string, error) {
 			return a.CoverURL, nil
 		}
 	case kind == subTrack && validCatalogID(raw):
-		t, err := c.s.catalogTrack(viewerOf(c.r), raw)
+		t, err := c.s.playedTrack(viewerOf(c.r), raw)
 		if err != nil {
 			return "", subFail(subErrNotFound, "song not found")
 		}

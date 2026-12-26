@@ -269,11 +269,11 @@ func subsonicGetAlbum(c *subCtx) error {
 }
 
 func (c *subCtx) track(id string) (*subSong, error) {
-	var t deezer.Track
-	if err := c.call(c.s.handleDiscoverTrack, "GET", "/", map[string]string{"id": id}, nil, &t); err != nil {
-		return nil, err
+	t, err := c.s.playedTrack(viewerOf(c.r), id)
+	if err != nil {
+		return nil, songFail(err)
 	}
-	songs := c.songs([]deezer.Track{t})
+	songs := c.songs([]deezer.Track{*t})
 	if len(songs) == 0 {
 		return nil, subFail(subErrNotFound, "song not found")
 	}

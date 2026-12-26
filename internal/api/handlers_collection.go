@@ -146,7 +146,7 @@ func (s *Server) handleLike(w http.ResponseWriter, r *http.Request) {
 	if isLocalID(id) {
 		track, err = s.catalogTrack(viewerOf(r), id)
 	} else {
-		track, err = s.Deezer.GetTrack(id)
+		track, err = s.trackToKeep(id)
 	}
 	if err != nil {
 		writeCatalogError(w, "track lookup failed", err)

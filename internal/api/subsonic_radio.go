@@ -39,7 +39,7 @@ func subsonicSimilar(c *subCtx, key string) error {
 	artist := raw
 	switch kind {
 	case subTrack:
-		t, err := c.s.catalogTrack(viewerOf(c.r), raw)
+		t, err := c.s.playedTrack(viewerOf(c.r), raw)
 		if err != nil {
 			return subFail(subErrNotFound, "song not found")
 		}

@@ -420,6 +420,18 @@ func (s *Server) deezerOrSavedTrack(id string) (*deezer.Track, error) {
 	if err == nil {
 		return t, nil
 	}
+	return s.savedCopyOr(err, id)
+}
+
+func (s *Server) trackToKeep(id string) (*deezer.Track, error) {
+	t, err := s.Deezer.GetTrack(id)
+	if !goneFromDeezer(err) {
+		return t, err
+	}
+	return s.savedCopyOr(err, id)
+}
+
+func (s *Server) savedCopyOr(err error, id string) (*deezer.Track, error) {
 	saved, savedErr := s.savedTrack(id)
 	if savedErr != nil {
 		log.Printf("saved track %s: %v", id, savedErr)
@@ -441,11 +453,14 @@ func (s *Server) catalogTracks(v viewer, ids []string) ([]deezer.Track, error) {
 	}
 	byID := map[string]deezer.Track{}
 	if len(dz) > 0 {
-		got, err := s.Deezer.GetTracks(dz)
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range got {
+		got, _ := s.Deezer.GetTracks(dz)
+		for i, t := range got {
+			if t == nil {
+				var err error
+				if t, err = s.trackToKeep(dz[i]); err != nil {
+					return nil, err
+				}
+			}
 			byID[t.ID] = *t
 		}
 	}

@@ -22,11 +22,11 @@ func (s *Server) enqueueTrack(userID, deezerTrackID string) (map[string]any, err
 		return existing, err
 	}
 
-	track, err := s.Deezer.GetTrack(deezerTrackID)
+	track, err := s.trackToKeep(deezerTrackID)
 	if err != nil {
 		return nil, err
 	}
-	album, err := s.Deezer.GetAlbum(track.AlbumID)
+	album, _, err := s.albumOrCopy(track.AlbumID)
 	if err != nil {
 		return nil, err
 	}
