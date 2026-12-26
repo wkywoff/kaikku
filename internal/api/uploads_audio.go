@@ -421,6 +421,12 @@ func (s *Server) SweepUploads() {
 			os.Remove(p)
 		}
 	}
+	fromYouTube, _ := filepath.Glob(filepath.Join(s.StorageDir, ".youtube-*"))
+	for _, dir := range fromYouTube {
+		if old(dir) {
+			os.RemoveAll(dir)
+		}
+	}
 	files, _ := filepath.Glob(filepath.Join(s.StorageDir, "uploads", "*.m4a"))
 	var keys []string
 	for _, f := range files {

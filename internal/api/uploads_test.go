@@ -963,6 +963,14 @@ func TestSweepUploads(t *testing.T) {
 		os.WriteFile(p, []byte("x"), 0o644)
 		os.Chtimes(p, old, old)
 	}
+	for name, keep := range map[string]bool{".youtube-1": false, ".youtube-2": true} {
+		dir := filepath.Join(srv.StorageDir, name)
+		os.Mkdir(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "audio.m4a"), []byte("x"), 0o644)
+		if files[dir] = keep; !keep {
+			os.Chtimes(dir, old, old)
+		}
+	}
 	fresh := filepath.Join(up, "fresh.m4a")
 	os.WriteFile(fresh, []byte("x"), 0o644)
 	files[fresh] = true
