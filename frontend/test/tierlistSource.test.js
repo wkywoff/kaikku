@@ -84,3 +84,24 @@ test('one release waits for the names of its guests', async () => {
     mock.timers.reset();
   }
 });
+
+test('names of a release put out again are asked for by its new ID', async () => {
+  const bare = song('751', 'Mine', me);
+  replies['albums/74'] = [{ album: { ...albums[0], id: '75' }, tracks: [bare], names_pending: true }];
+  replies['albums/75/spotify?names=1'] = [{ names_pending: false, names: { 751: [me, guest] } }];
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    asked.length = 0;
+    const loading = albumTracks('74');
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setImmediate(r));
+      mock.timers.tick(5000);
+    }
+    const { items } = await loading;
+    assert.deepEqual(asked, ['albums/74', 'albums/75/spotify?names=1']);
+    assert.equal(items[0].artist, 'Me, Guest');
+  } finally {
+    mock.timers.reset();
+  }
+});
+

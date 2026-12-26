@@ -44,7 +44,7 @@ const itemsOf = (tracks, album) => tracks.filter((tr) => tr.id).map((tr) => trac
 
 export async function albumTracks(albumId, stillOpen = () => true) {
   const { album, tracks, names_pending: incomplete } = await api.discoverAlbum(albumId);
-  const names = incomplete ? await lateNames(albumId, stillOpen) : {};
+  const names = incomplete ? await lateNames(album.id, stillOpen) : {};
   return { album, items: itemsOf(tracks.map((tr) => (names[tr.id] ? { ...tr, contributors: names[tr.id] } : tr)), album) };
 }
 
