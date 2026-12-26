@@ -7,6 +7,7 @@
   export let step = 0.01;
   export let label = '';
   export let formatPeek = null;
+  export let exact = null;
 
   const dispatch = createEventDispatcher();
   let dragging = false;
@@ -29,6 +30,9 @@
     const box = e.currentTarget.getBoundingClientRect();
     hovered = ratioAt(e.clientX - box.left, box.width);
   }
+  function onKeyDown(e) {
+    if (exact && !dragging) e.currentTarget.value = exact();
+  }
   function onInput(e) {
     dragging = true;
     dragValue = Number(e.target.value);
@@ -50,6 +54,7 @@
     {step}
     value={shown}
     aria-label={label}
+    on:keydown={onKeyDown}
     on:input={onInput}
     on:change={onChange}
     on:pointerenter={onPointerEnter}
