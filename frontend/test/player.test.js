@@ -1877,6 +1877,65 @@ test('a song picked while autoplay looks for more is not replaced', async () => 
   }
 });
 
+test('Pause works while autoplay looks for more', async () => {
+  settings.set('crossfade', false);
+  settings.set('autoplay', true);
+  let found;
+  player.setHooks({ autoplay: () => new Promise((r) => (found = r)) });
+  try {
+    for (const [leave, pause] of [
+      [() => player.next(), () => player.pause()],
+      [(el) => el.finish(), () => player.toggle({ cancel: true })],
+    ]) {
+      await player.playQueue([{ id: 'wait1', title: 'Last' }]);
+      const el = elementWith('wait1');
+      leave(el);
+      await pass();
+      const plays = el.playCalls;
+      pause();
+      assert.equal(stateOf().isPlaying, false);
+      found([{ id: 'wait2', title: 'Similar' }]);
+      await pass(5);
+      const s = stateOf();
+      assert.deepEqual([s.isPlaying, s.index, s.queue.length, el.playCalls], [false, 0, 2, plays]);
+      await player.next();
+      assert.deepEqual([stateOf().isPlaying, stateOf().index], [true, 1]);
+    }
+  } finally {
+    settings.set('autoplay', false);
+    player.setHooks({ autoplay: null });
+  }
+});
+
+test('Next pressed twice, or as the song ends, plays the first song autoplay finds', async () => {
+  settings.set('crossfade', false);
+  settings.set('autoplay', true);
+  let found;
+  player.setHooks({ autoplay: () => new Promise((r) => (found = r)) });
+  try {
+    for (const first of [() => player.next(), (el) => el.finish()]) {
+      await player.playQueue([{ id: 'twice1', title: 'Last' }]);
+      first(elementWith('twice1'));
+      await pass();
+      player.next();
+      await pass();
+      found([{ id: 'twice2', title: 'A' }, { id: 'twice3', title: 'B' }]);
+      await pass(5);
+      assert.deepEqual([stateOf().index, stateOf().queue.length], [1, 3]);
+    }
+    await player.playQueue([{ id: 'twice4', title: 'Last' }]);
+    player.next();
+    await pass();
+    elementWith('twice4').finish();
+    found([]);
+    await pass(5);
+    assert.deepEqual([stateOf().index, stateOf().isPlaying], [0, false], 'nothing found: the music stops');
+  } finally {
+    settings.set('autoplay', false);
+    player.setHooks({ autoplay: null });
+  }
+});
+
 test('adding an album to the queue saves the queue once', async () => {
   const { queueRows } = await import('../src/lib/library.js');
   settings.set('crossfade', false);

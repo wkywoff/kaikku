@@ -422,7 +422,7 @@ function createPlayerStore() {
     let nextIndex = followingIndex(s);
     if (nextIndex === null && autoplayOn()) {
       const seq = loadSeq;
-      await extendWithAutoplay();
+      await continueWithAutoplay();
       if (seq !== loadSeq) return;
       s = get(state);
       nextIndex = followingIndex(s);
@@ -744,6 +744,7 @@ function createPlayerStore() {
 
   function pause() {
     stopLoading();
+    stopAwaitingAutoplay();
     if (fadeStarted) cancelPendingCrossfade();
     if (elements[activeSlot]) elements[activeSlot].pause();
     endSleepFade();
@@ -787,6 +788,7 @@ function createPlayerStore() {
     if (restoredPending) return playRestored();
     const el = elements[activeSlot];
     if (!el) return;
+    if (awaitingAutoplay() && get(state).isPlaying) return pause();
     if (el.paused) {
       endSleepFade();
       el.play();
@@ -805,7 +807,7 @@ function createPlayerStore() {
     let i = followingIndex(get(state));
     if (i === null && autoplayOn()) {
       const seq = loadSeq;
-      await extendWithAutoplay();
+      await continueWithAutoplay();
       if (seq !== loadSeq) return;
       i = followingIndex(get(state));
     }
@@ -841,6 +843,23 @@ function createPlayerStore() {
 
   function autoplayOn() {
     return get(settings).autoplay && get(state).repeat === 'off';
+  }
+
+  let awaitedFrom = null;
+  const awaitingAutoplay = () => awaitedFrom === loadSeq;
+
+  async function continueWithAutoplay() {
+    const seq = loadSeq;
+    awaitedFrom = seq;
+    await extendWithAutoplay();
+    if (awaitedFrom === seq) awaitedFrom = null;
+  }
+
+  function stopAwaitingAutoplay() {
+    if (!awaitingAutoplay()) return;
+    loadSeq++;
+    state.update((x) => ({ ...x, isPlaying: false }));
+    setPlaybackState('paused');
   }
 
   function extendWithAutoplay() {
@@ -892,7 +911,7 @@ function createPlayerStore() {
   let sleepFade = null;
 
   function fadeOutAndPause() {
-    if (outage || linkPending()) return pause();
+    if (outage || linkPending() || awaitingAutoplay()) return pause();
     const el = elements[activeSlot];
     if (!el || el.paused) return;
     cancelPendingCrossfade();
