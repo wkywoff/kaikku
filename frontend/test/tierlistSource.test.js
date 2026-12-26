@@ -31,7 +31,7 @@ global.fetch = async (url) => {
   return json({ tracks: songs[path.match(/albums\/(\d+)\/songs/)[1]] });
 };
 
-const { artistTracks, albumTracks } = await import('../src/lib/tierlist/source.js');
+const { artistTracks, albumTracks, playlistTracks } = await import('../src/lib/tierlist/source.js');
 const line = (item) => `${item.id} ${item.artist} (${item.year}) ${item.album.title} ${item.coverUrl} ${item.isrc}`;
 
 test('songs with guests stay in the list, songs of others do not', async () => {
@@ -105,3 +105,9 @@ test('names of a release put out again are asked for by its new ID', async () =>
   }
 });
 
+test('songs of different artists with one title both stay in a playlist', async () => {
+  const hello = (id, by, ms) => ({ ...song(id, 'Hello', by, [by]), duration_ms: ms });
+  replies['/api/playlists/5'] = [{ id: '5', title: 'Mix', tracks: [hello('1', me, 295000), hello('2', guest, 297000), { ...hello('3', me, 296000), isrc: 'ANOTHER' }] }];
+  const { items } = await playlistTracks('5');
+  assert.deepEqual(items.map((item) => item.id), ['1', '2']);
+});

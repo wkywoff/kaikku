@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { lateNames } from '../albumLater.js';
 import { rowFromDeezerTrack, rowFromCollectionTrack } from '../rows.js';
 import { recordCategory } from '../format.js';
-import { filterReleases, dedupeTracks, yearOf } from './model.js';
+import { artistAndTitle, filterReleases, dedupeTracks, yearOf } from './model.js';
 
 const PARALLEL_ALBUMS = 4;
 const TRIES = 2;
@@ -50,7 +50,7 @@ export async function albumTracks(albumId, stillOpen = () => true) {
 
 export async function playlistTracks(id) {
   const playlist = await api.getPlaylist(id);
-  return { playlist, items: dedupeTracks(playlist.tracks.filter((tr) => tr.id).map(collectionItem)) };
+  return { playlist, items: dedupeTracks(playlist.tracks.filter((tr) => tr.id).map(collectionItem), artistAndTitle) };
 }
 
 const byArtist = (artistId) => (item) => item.artists.some((a) => String(a.id) === String(artistId));

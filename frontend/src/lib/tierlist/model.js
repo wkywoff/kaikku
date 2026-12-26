@@ -136,12 +136,14 @@ export function trackKey(title) {
   return normalizeText(String(title || '').replace(FEATURING, '')).replace(/\s+/g, ' ');
 }
 
-export function dedupeTracks(tracks) {
+export const artistAndTitle = (track) => `${track.artists?.[0]?.id || track.artist}|${trackKey(track.title)}`;
+
+export function dedupeTracks(tracks, keyOf = (track) => trackKey(track.title)) {
   const isrcs = new Set();
   const lengths = new Map();
   const out = [];
   for (const track of tracks) {
-    const key = trackKey(track.title);
+    const key = keyOf(track);
     const seen = lengths.get(key) || [];
     const sameTitle = seen.some((ms) => !ms || !track.durationMs || Math.abs(ms - track.durationMs) <= SAME_SONG_MS);
     const repeat = (track.isrc && isrcs.has(track.isrc)) || sameTitle;
