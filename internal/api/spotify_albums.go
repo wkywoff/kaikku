@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -132,8 +133,9 @@ func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) 
 			plays[id] = p
 		}
 	}
+	newer := s.successorsOf(tracks)
 	for i, t := range tracks {
-		if n := plays[t.AlbumID][t.ID]; want(t) && n > 0 {
+		if n := cmp.Or(plays[t.AlbumID][t.ID], plays[t.AlbumID][newer[t.ID]]); want(t) && n > 0 {
 			tracks[i].Plays = n
 		}
 	}

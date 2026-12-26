@@ -1211,6 +1211,20 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	}
 }
 
+func TestSpotify_ReissuedSongShowsThePlaysOfTheNewOne(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`TRUNCATE track_checks`)
+	t.Cleanup(func() { f.db.Exec(`TRUNCATE track_checks`) })
+	f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by, plays, stats_at) VALUES ('310', $1, 'isrc', '{"311":42}', now())`, spAlbum2)
+	f.db.Exec(`INSERT INTO track_checks (deezer_id, album_id, successor_id, successor) VALUES ('900', '899', '311', '{"id":"311","album_id":"310"}')`)
+	tracks := []deezer.Track{{ID: "900", AlbumID: "899"}, {ID: "901", AlbumID: "310"}}
+	f.srv.followReissues(tracks)
+	f.srv.playsFromAlbums(tracks, func(deezer.Track) bool { return true }, false)
+	if tracks[0].Plays != 42 || tracks[1].Plays != 0 {
+		t.Errorf("plays %d and %d, want 42 for the reissued song only", tracks[0].Plays, tracks[1].Plays)
+	}
+}
+
 func TestSpotify_AppsQueueNoAlbumLookups(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	c := newSubClient(t, f.router, f.token)
