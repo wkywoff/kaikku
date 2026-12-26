@@ -196,7 +196,7 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	s.addListeners([]*deezer.Artist{&artist})
 	s.loadSpotifySoon(id)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"artist": artist, "albums": visibleAlbums(r, albums), "top": top,
+		"artist": artist, "albums": visibleDiscography(r, albums), "top": top,
 		"liked": s.likedOf(currentUser(r), id), "upcoming": upcomingCardOf(upcoming),
 	})
 }
@@ -220,7 +220,11 @@ func (s *Server) handleDiscoverArtistAlbums(w http.ResponseWriter, r *http.Reque
 		albums = []deezer.Album{}
 	}
 	s.overlayFor(nil, albumPtrs(albums), nil)
-	writeJSON(w, http.StatusOK, map[string]any{"albums": visibleAlbums(r, albums)})
+	visible := visibleDiscography
+	if isLocalID(id) {
+		visible = visibleAlbums
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"albums": visible(r, albums)})
 }
 
 func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {

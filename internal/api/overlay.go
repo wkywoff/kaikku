@@ -486,6 +486,19 @@ func showHidden(r *http.Request) bool {
 	return admin && r.Header.Get("X-Admin-Mode") == "1"
 }
 
+func visibleDiscography(r *http.Request, albums []deezer.Album) []deezer.Album {
+	listed := make(map[string]bool, len(albums))
+	for _, a := range albums {
+		listed[a.ID] = true
+	}
+	for i := range albums {
+		if main := albums[i].VersionOf; validDeezerID(main) && !listed[main] {
+			albums[i].MainGone = true
+		}
+	}
+	return visibleAlbums(r, albums)
+}
+
 func visibleAlbums(r *http.Request, albums []deezer.Album) []deezer.Album {
 	show := showHidden(r)
 	return slices.DeleteFunc(albums, func(a deezer.Album) bool {

@@ -58,3 +58,27 @@ func TestAlbumVersions(t *testing.T) {
 		t.Errorf("after unlinking: %v", got)
 	}
 }
+
+func TestVersionIsListedWhenDeezerDropsItsMainRelease(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	listener := invitedUser(t, router, token, "version-listener")
+	if _, err := db.Exec(`INSERT INTO albums (title, deezer_id, version_of) VALUES ('Test Album', '9', NULL), ('Old Single', '10', '9')`); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(when string, want ...string) {
+		t.Helper()
+		for _, path := range []string{"/api/discover/artists/1", "/api/discover/artists/1/albums"} {
+			var page struct{ Albums []pageAlbum }
+			getJSON(t, router, path, listener, false, &page)
+			if got := albumIDs(page.Albums); !slices.Equal(got, want) {
+				t.Errorf("%s: %s lists %v, want %v", when, path, got, want)
+			}
+		}
+	}
+	expect("the main release is on Deezer", "9")
+	db.Exec(`UPDATE albums SET hidden = true WHERE deezer_id = '9'`)
+	expect("the main release is hidden by an admin")
+	db.Exec(`UPDATE albums SET hidden = false, version_of = '999' WHERE deezer_id IN ('9', '10')`)
+	db.Exec(`UPDATE albums SET version_of = NULL WHERE deezer_id = '9'`)
+	expect("the main release is gone from Deezer", "9", "10")
+}
