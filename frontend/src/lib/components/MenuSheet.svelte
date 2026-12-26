@@ -239,7 +239,11 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: none;
     padding: 6px 0;
+  }
+  .list::-webkit-scrollbar {
+    display: none;
   }
   .item {
     width: 100%;
