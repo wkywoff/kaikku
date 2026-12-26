@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kaikku/internal/deezer"
 	"kaikku/internal/ytdlp"
@@ -92,5 +95,31 @@ func TestUploads_YouTube(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(srv.StorageDir, ".*")); len(left) != 0 {
 		t.Errorf("temporary files left: %v", left)
+	}
+}
+
+func TestYouTubeListingOutlivesTheServersWriteTimeout(t *testing.T) {
+	_, router, admin := newTestRouter(t)
+	fakeYouTube(t)
+	quick := youtubeListing
+	youtubeListing = func(ctx context.Context, link string) ([]ytdlp.Entry, error) {
+		time.Sleep(300 * time.Millisecond)
+		return quick(ctx, link)
+	}
+	ts := httptest.NewUnstartedServer(router)
+	ts.Config.WriteTimeout = 100 * time.Millisecond
+	ts.Start()
+	defer ts.Close()
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/uploads/youtube?url="+url.QueryEscape("https://www.youtube.com/watch?v=ccccccccccc"), nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("the answer was cut off: %v", err)
+	}
+	defer res.Body.Close()
+	var list struct{ Videos []youtubeVideo }
+	json.NewDecoder(res.Body).Decode(&list)
+	if res.StatusCode != http.StatusOK || len(list.Videos) != 1 {
+		t.Errorf("%d %+v", res.StatusCode, list)
 	}
 }

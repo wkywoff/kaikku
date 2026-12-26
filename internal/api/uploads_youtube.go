@@ -48,6 +48,7 @@ func (s *Server) handleYouTubeListing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "sign in to upload")
 		return
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(youtubeListWait + 30*time.Second))
 	ctx, cancel := context.WithTimeout(r.Context(), youtubeListWait)
 	defer cancel()
 	entries, err := youtubeListing(ctx, r.URL.Query().Get("url"))
