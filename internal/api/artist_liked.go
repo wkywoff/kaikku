@@ -32,7 +32,7 @@ const savedAlbumsByArtist = `
 	 ORDER BY s.added_at DESC`
 
 func (s *Server) savedAlbumsOf(userID, artistID string) ([]deezer.Album, error) {
-	return s.savedAlbums(`SELECT s.meta`+savedAlbumsByArtist, userID, artistID)
+	return s.savedAlbums(`SELECT s.meta || jsonb_build_object('id', s.deezer_id)`+savedAlbumsByArtist, userID, artistID)
 }
 
 type likedIDs struct {

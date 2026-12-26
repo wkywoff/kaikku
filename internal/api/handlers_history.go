@@ -274,15 +274,13 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			shown[x.id] = true
-			if t.AlbumID != "" && t.AlbumID != x.id {
-				if a := s.albumCard(x.id); a != nil {
-					items = append(items, recentItem{Kind: "album", Album: a})
+			if fromAnother := t.AlbumID != "" && t.AlbumID != x.id; fromAnother || saved[i].CoverURL == "" {
+				card := s.albumCard(x.id)
+				if card != nil && (card.ID == x.id || !shown[card.ID]) {
+					shown[card.ID] = true
+					items = append(items, recentItem{Kind: "album", Album: card})
 				}
-				continue
-			}
-			if saved[i].CoverURL == "" {
-				if a := s.albumCard(x.id); a != nil {
-					items = append(items, recentItem{Kind: "album", Album: a})
+				if card != nil || fromAnother {
 					continue
 				}
 			}

@@ -240,6 +240,7 @@ func (c *subCtx) albumPage(id string) (albumPage, error) {
 	if err == nil && p.Album.Hidden {
 		err = subFail(subErrNotFound, "album not found")
 	}
+	p.Album.ID = id
 	return p, err
 }
 
@@ -397,16 +398,25 @@ func (c *subCtx) frequentAlbums() ([]deezer.Album, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var albums []deezer.Album
+	var played []deezer.Track
 	for rows.Next() {
 		var meta []byte
 		var t deezer.Track
 		if rows.Scan(&meta) == nil && json.Unmarshal(meta, &t) == nil {
-			albums = append(albums, deezer.Album{ID: t.AlbumID, Title: t.Album, CoverURL: t.CoverURL, ArtistID: t.ArtistID, ArtistName: t.Artist})
+			played = append(played, t)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	c.s.followReissues(played)
+	albums := make([]deezer.Album, len(played))
+	for i, t := range played {
+		albums[i] = deezer.Album{ID: t.AlbumID, Title: t.Album, CoverURL: t.CoverURL, ArtistID: t.ArtistID, ArtistName: t.Artist}
+	}
+	albums = uniqueAlbums(albums)
 	c.s.overlayFor(nil, albumPtrs(albums), nil)
-	return albums, rows.Err()
+	return albums, nil
 }
 
 func subsonicAlbumList(c *subCtx, id3 bool) error {

@@ -27,6 +27,11 @@ func (s *Server) openAlbum(v viewer, id string) (openedAlbum, error) {
 	if !ok {
 		return live, err
 	}
+	if kept.reissue != "" {
+		if reissued, err := s.albumOnDeezer(v, kept.reissue); err == nil {
+			return reissued, nil
+		}
+	}
 	tracks, discs, err := s.withSavedTracklist(v, id, kept.tracks)
 	return openedAlbum{album: kept.album, tracks: tracks, discs: discs, gone: true}, err
 }
@@ -40,20 +45,31 @@ func (s *Server) albumOnDeezer(v viewer, id string) (opened openedAlbum, err err
 }
 
 func (s *Server) knownAlbum(id string) (*deezer.Album, error) {
-	live, err := s.Deezer.GetAlbum(id)
+	album, reissue, err := s.albumOrCopy(id)
+	if reissue != "" {
+		if reissued, err := s.Deezer.GetAlbum(reissue); err == nil {
+			return reissued, nil
+		}
+	}
+	return album, err
+}
+
+func (s *Server) albumOrCopy(id string) (album *deezer.Album, reissue string, err error) {
+	album, err = s.Deezer.GetAlbum(id)
 	if !goneFromDeezer(err) {
-		return live, err
+		return album, "", err
 	}
 	kept, ok := s.keptAlbum(id)
 	if !ok {
-		return nil, err
+		return nil, "", err
 	}
-	return kept.album, nil
+	return kept.album, kept.reissue, nil
 }
 
 type keptAlbum struct {
-	album  *deezer.Album
-	tracks []deezer.Track
+	album   *deezer.Album
+	tracks  []deezer.Track
+	reissue string
 }
 
 func (s *Server) keptAlbum(id string) (kept keptAlbum, ok bool) {
@@ -68,7 +84,9 @@ func (s *Server) keptAlbum(id string) (kept keptAlbum, ok bool) {
 	if kept.album == nil {
 		return kept, false
 	}
-	for _, c := range s.reissuesOf(songIDs(kept.tracks)) {
+	checks := s.reissuesOf(songIDs(kept.tracks))
+	kept.reissue = reissueOf(kept.album.Title, kept.tracks, checks)
+	for _, c := range checks {
 		if c.deadCover != "" && c.deadCover == kept.album.CoverURL {
 			kept.album.CoverURL = ""
 		}
@@ -80,7 +98,8 @@ const keptSongsOfAlbum = `
 	SELECT substr(source_ref, 8) FROM ingest_jobs WHERE album_deezer_id = $1 AND source_ref ~ '^deezer:[0-9]+$'
 	UNION SELECT deezer_id FROM liked_tracks WHERE meta->>'album_id' = $1
 	UNION SELECT deezer_id FROM playlist_items WHERE meta->>'album_id' = $1
-	UNION SELECT deezer_id FROM plays WHERE meta->>'album_id' = $1`
+	UNION SELECT deezer_id FROM plays WHERE meta->>'album_id' = $1
+	UNION SELECT deezer_id FROM track_checks WHERE successor->>'album_id' = $1`
 
 func (s *Server) keptTracks(albumID string) ([]deezer.Track, error) {
 	ids, err := s.idList(keptSongsOfAlbum, albumID)
@@ -98,7 +117,23 @@ func (s *Server) keptTracks(albumID string) ([]deezer.Track, error) {
 	slices.SortFunc(tracks, func(a, b deezer.Track) int {
 		return cmp.Or(cmp.Compare(a.DiscNo, b.DiscNo), cmp.Compare(a.TrackNo, b.TrackNo), cmp.Compare(a.ID, b.ID))
 	})
-	return tracks, nil
+	return oneVersionOfEach(tracks, s.successorsOf(tracks)), nil
+}
+
+func oneVersionOfEach(tracks []deezer.Track, successors map[string]string) []deezer.Track {
+	listed := make(map[string]bool, len(tracks))
+	for _, t := range tracks {
+		listed[t.ID] = true
+	}
+	return slices.DeleteFunc(tracks, func(t deezer.Track) bool {
+		newer := successors[t.ID]
+		if newer == "" {
+			return false
+		}
+		again := listed[newer]
+		listed[newer], listed[t.ID] = true, !again
+		return again
+	})
 }
 
 func (s *Server) keptAlbumInfo(id string, tracks []deezer.Track) (*deezer.Album, error) {
@@ -128,6 +163,26 @@ func (s *Server) keptAlbumInfo(id string, tracks []deezer.Track) (*deezer.Album,
 	}
 	album.ID = id
 	return &album, nil
+}
+
+func reissueOf(title string, tracks []deezer.Track, checks map[string]trackCheck) string {
+	sameTitle := sameTitleAs(title)
+	songsOn := map[string]int{}
+	for _, t := range tracks {
+		c := checks[t.ID]
+		if c.successor == nil || c.albumKept {
+			return ""
+		}
+		if sameTitle(c.successor.Album) {
+			songsOn[c.successor.AlbumID]++
+		}
+	}
+	for id, songs := range songsOn {
+		if 2*songs > len(tracks) {
+			return id
+		}
+	}
+	return ""
 }
 
 func songIDs(tracks []deezer.Track) []string {

@@ -90,7 +90,9 @@ func (s *Server) reissueBatch(ctx context.Context) bool {
 		SELECT x.deezer_id FROM (
 			SELECT deezer_id, 0 AS turn FROM liked_tracks
 			UNION ALL SELECT deezer_id, 1 FROM playlist_items
-			UNION ALL SELECT deezer_id, 2 FROM plays WHERE played_at > now() - interval '180 days') x
+			UNION ALL SELECT deezer_id, 2 FROM plays WHERE played_at > now() - interval '180 days'
+			UNION ALL SELECT substr(j.source_ref, 8), 3 FROM ingest_jobs j JOIN saved_albums a ON a.deezer_id = j.album_deezer_id
+			           WHERE j.source_ref LIKE 'deezer:%') x
 		  LEFT JOIN track_checks c ON c.deezer_id = x.deezer_id
 		 WHERE x.deezer_id ~ '^[1-9][0-9]*$'
 		   AND (c.checked_at IS NULL OR c.checked_at < now() - $1 * interval '1 second')

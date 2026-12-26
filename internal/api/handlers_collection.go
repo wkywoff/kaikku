@@ -265,12 +265,13 @@ func (s *Server) handleSaveAlbum(w http.ResponseWriter, r *http.Request) {
 	if isLocalID(id) {
 		album, err = s.catalogAlbum(viewerOf(r), id)
 	} else {
-		album, err = s.knownAlbum(id)
+		album, _, err = s.albumOrCopy(id)
 	}
 	if err != nil {
 		writeCatalogError(w, "album lookup failed", err)
 		return
 	}
+	album.ID = id
 	meta, _ := json.Marshal(album)
 	if _, err := s.DB.Exec(
 		`INSERT INTO saved_albums (user_id, deezer_id, meta) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
@@ -297,7 +298,7 @@ func (s *Server) handleUnsaveAlbum(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) albumsSavedBy(userID string) ([]deezer.Album, error) {
-	return s.savedAlbums(`SELECT meta FROM saved_albums WHERE user_id = $1 ORDER BY added_at DESC`, userID)
+	return s.savedAlbums(`SELECT meta || jsonb_build_object('id', deezer_id) FROM saved_albums WHERE user_id = $1 ORDER BY added_at DESC`, userID)
 }
 
 func (s *Server) handleSavedAlbums(w http.ResponseWriter, r *http.Request) {

@@ -42,19 +42,21 @@ for the first time waits 0.3 s for them and shows; the rest are asked for in the
 background, at half the limit at most, and appear on the open page.
 
 Labels sometimes delete a release from Deezer and put it out again under new
-IDs. Every saved song (liked, in a playlist, played in the last 180 days) is
-checked every two weeks (`internal/api/reissues.go`, table `track_checks`): if
-its release is gone, the same recording is looked up by ISRC, and the saved
-song then shows the cover and album of the new one. Without a new one the dead
-cover is dropped, because Deezer's image server answers for it with a gray
-placeholder. What was saved isn't rewritten, and a release an admin edited
-stays as it is. The old and the new ID share the like (view `song_versions`)
-and count as one song in the mixes. A song that is gone from Deezer keeps
-playing if it was downloaded or its video is known, and its plays, scrobbles
-and lyrics use the saved copy of its details.
+IDs. Every saved song (liked, in a playlist, played in the last 180 days, or
+downloaded with a saved album) is checked every two weeks
+(`internal/api/reissues.go`, table `track_checks`): if its release is gone, the
+same recording is looked up by ISRC, and the saved song then shows the cover and
+album of the new one. Without a new one the dead cover is dropped, because
+Deezer's image server answers for it with a gray placeholder. What was saved
+isn't rewritten, and a release an admin edited stays as it is. The old and the
+new ID share the like (view `song_versions`) and count as one song in the mixes.
+A song that is gone from Deezer keeps playing, and its plays, scrobbles and
+lyrics use the saved copy of its details.
 
 A deleted release still opens (`internal/api/gone_albums.go`), with the songs
-kaikku knows from likes, playlists, plays and downloads.
+kaikku knows from likes, playlists, plays and downloads. Once that check has
+found all of them again, most of them on one release with the same title, that
+release opens instead.
 
 The releases of followed artists for "New releases" are asked for in the
 background every few hours (`internal/api/releases.go`), so Home doesn't wait

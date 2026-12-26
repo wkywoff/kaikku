@@ -76,7 +76,7 @@
       cache.set(id, data);
       if (my !== seq) return;
       apply(data);
-      fillInLater(id, data, { stillOpen: () => my === seq, apply: (later) => show(id, later) });
+      fillInLater(data.album.deezerId, data, { stillOpen: () => my === seq, apply: (later) => show(id, later) });
     } catch (e) {
       if (isGone(e)) cache.delete(id);
       if (my === seq) error = loadError(e, cached);
@@ -92,6 +92,7 @@
     return {
       album: {
         deezerId: a.id,
+        openedAs: id,
         libraryId: a.library_id || null,
         title: a.title,
         type: a.record_type,
@@ -125,7 +126,9 @@
     tint.from(album.coverUrl);
   }
 
-  $: saved = !!album?.deezerId && $savedAlbumIds.has(album.deezerId);
+  $: idsHere = album ? [album.openedAs, album.deezerId] : [$navStore.id];
+  $: savedAs = idsHere.find((id) => $savedAlbumIds.has(id));
+  $: saved = !!savedAs;
 
   $: if (album) {
     const type = recordTypeLabel(album.type, $lang);
@@ -137,9 +140,9 @@
   }
   $: totalSec = rows.reduce((s, r) => s + (r.durationMs || 0) / 1000, 0);
 
-  $: playingHere = isContext($playingContext, 'album', $navStore.id);
+  $: playingHere = idsHere.some((id) => isContext($playingContext, 'album', id));
 
-  $: context = { kind: 'album', id: $navStore.id, title: album?.title };
+  $: context = { kind: 'album', id: savedAs || album?.deezerId || $navStore.id, title: album?.title };
 
   $: unavailable = !!album?.hidden && !$canEdit;
 
@@ -232,7 +235,7 @@
       <Shuffle size={28} />
     </button>
     {#if album.deezerId}
-      <button class="icon-btn big save" class:saved title={$t(saved ? 'album.unsave' : 'album.save')} aria-label={$t(saved ? 'album.unsave' : 'album.save')} aria-pressed={saved} on:click={() => toggleSaveAlbum(album.deezerId)}>
+      <button class="icon-btn big save" class:saved title={$t(saved ? 'album.unsave' : 'album.save')} aria-label={$t(saved ? 'album.unsave' : 'album.save')} aria-pressed={saved} on:click={() => toggleSaveAlbum(savedAs || album.deezerId)}>
         {#if saved}<CircleCheck size={32} />{:else}<CirclePlus size={32} />{/if}
       </button>
     {/if}

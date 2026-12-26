@@ -32,7 +32,8 @@ logins are counted per username, as on the site.
   sends later, after you listened offline, keep the time they were played;
   Last.fm takes them up to two weeks back.
 - **Lyrics**: synced where available (`songLyrics`).
-- **Releases deleted from Deezer**: open with the songs kaikku knows.
+- **Releases deleted from Deezer**: open with the songs kaikku knows, or as
+  the new release if they were put out again under the same title.
 - **Streaming**: always the same AAC `.m4a`; tracks that aren't downloaded
   yet stream while the server downloads them. `format` and `maxBitRate` are
   ignored, and `download` returns the same file.
