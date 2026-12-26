@@ -23,6 +23,7 @@ const (
 	spotifyTimeout     = 60 * time.Second
 	spotifyStatsTTL    = 24 * time.Hour
 	spotifyRetryMatch  = 14 * 24 * time.Hour
+	spotifyRetryFresh  = 24 * time.Hour
 	spotifyRecentPlays = 30 * 24 * time.Hour
 	spotifyGiveUpAfter = 3
 )

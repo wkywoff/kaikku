@@ -260,7 +260,10 @@ func (s *Server) refreshSpotifyAlbum(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.saveSpotifyAlbum(id, m); err != nil || m.id == "" {
+		if m.id == "" {
+			return s.saveSpotifyAlbumMiss(id, album.ReleaseDate)
+		}
+		if err := s.saveSpotifyAlbum(id, m); err != nil {
 			return err
 		}
 		spotifyID = m.id
@@ -302,6 +305,16 @@ func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
 		 ON CONFLICT (deezer_id) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, matched_by = EXCLUDED.matched_by,
 		        label = '', copyright = '[]', plays = '{}', tracks = '{}', matched_at = now(), stats_at = NULL
 		  WHERE spotify_albums.matched_by <> $4 OR EXCLUDED.matched_by = $4`, id, m.id, m.by, spotifyByHand)
+	return err
+}
+
+func (s *Server) saveSpotifyAlbumMiss(id, releaseDate string) error {
+	if err := s.saveSpotifyAlbum(id, spotifyMatch{}); err != nil || !deezer.FreshRelease(releaseDate) {
+		return err
+	}
+	_, err := s.DB.Exec(
+		`UPDATE spotify_albums SET matched_at = now() - $2 * interval '1 second'
+		  WHERE deezer_id = $1 AND spotify_id IS NULL AND matched_by = ''`, id, int((spotifyRetryMatch - spotifyRetryFresh).Seconds()))
 	return err
 }
 

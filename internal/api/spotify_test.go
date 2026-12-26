@@ -382,6 +382,10 @@ func newSpotifyTestServer(t *testing.T) *spotifyFixture {
 		case "/album/350/tracks":
 			w.Write([]byte(`{"data":[{"id":351,"title":"Deleted","duration":90,"track_position":1,"disk_number":1,"artist":{"id":50,"name":"Test Band"}},
 				{"id":352,"title":"Only","duration":121,"track_position":2,"disk_number":1,"isrc":"USRC10000030","artist":{"id":50,"name":"Test Band"}}],"total":2}`))
+		case "/album/360":
+			fmt.Fprintf(w, `{"id":360,"title":"Out Today","release_date":%q,"artist":{"id":50,"name":"Test Band"}}`, time.Now().Format(time.DateOnly))
+		case "/album/360/tracks":
+			w.Write([]byte(`{"data":[{"id":361,"title":"Nowhere Yet","duration":120,"track_position":1,"disk_number":1,"isrc":"USRC10000031","artist":{"id":50,"name":"Test Band"}}],"total":1}`))
 		case "/track/3":
 			w.Write([]byte(`{"id":3,"title":"C","isrc":"USRC10000002","artist":{"id":50,"name":"Test Band"}}`))
 		case "/artist/60":
@@ -1208,6 +1212,22 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f.srv.Spotify = nil
 	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil || album.Label != "AGONIYa" {
 		t.Fatalf("Spotify off: %v %v %q", plays, album.Copyright, album.Label)
+	}
+}
+
+func TestSpotify_NewReleaseIsLookedForAgainTheNextDay(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	for id, again := range map[string]bool{"360": true, "320": false} {
+		if err := f.srv.refreshSpotifyAlbum(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+		row, err := f.srv.spotifyAlbumOf(id)
+		if err != nil || !row.known() || row.spotifyID != "" {
+			t.Fatalf("%s: %+v, %v", id, row, err)
+		}
+		if row.stale(time.Now().Add(23*time.Hour)) || row.stale(time.Now().Add(25*time.Hour)) != again {
+			t.Errorf("%s: looked for again the next day: %t, want %t", id, !again, again)
+		}
 	}
 }
 
