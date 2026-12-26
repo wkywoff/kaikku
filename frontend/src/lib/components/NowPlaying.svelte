@@ -64,6 +64,20 @@
   }
 
   let closedByBack = false;
+  function closeOnBack() {
+    releasePlayerBack = backCloses(() => {
+      closedByBack = true;
+      close();
+    }, 'player');
+  }
+  function onIntroStart(e) {
+    if (!leaving) return;
+    leaving = closedByBack = false;
+    e.currentTarget.style.transition = 'none';
+    e.currentTarget.style.transform = '';
+    closeOnBack();
+    syncQueueBack(showQueue);
+  }
   const reopened = reopening('player');
   const flyIn = (node) => (reopened && appleTouch ? { duration: 0 } : fly(node, { y: 40, duration: 220 }));
   const flyOut = (node) => (closedByBack && appleTouch ? { duration: 0 } : fly(node, { y: 40, duration: 220 }));
@@ -394,11 +408,7 @@
   }
 
   onMount(() => {
-    const closedByOther = backCloses(() => {
-      closedByBack = true;
-      close();
-    }, 'player');
-    releasePlayerBack = closedByOther;
+    closeOnBack();
     const forgetQueue = reopensOnForward('queue', () => (showQueue = true));
     window.addEventListener('pointerdown', wake, true);
     window.addEventListener('keydown', wake, true);
@@ -412,7 +422,7 @@
     const ignoreEscape = escapeCloses(close, { fullscreen: browserFullscreen });
     return () => {
       releaseQueueBack?.();
-      closedByOther();
+      releasePlayerBack();
       forgetQueue();
       clearTimeout(dockTimer);
       window.removeEventListener('pointerdown', wake, true);
@@ -430,7 +440,7 @@
   });
 </script>
 
-<div class="np-shell" class:idle class:idle-lyrics={idle && idleLayout === 'lyrics'} class:idle-cover={idle && idleLayout === 'cover'} class:meta-wide={metaWide} class:title-hidden={titleHidden} use:swipeDown use:focusTrap in:flyIn out:flyOut role="dialog" aria-label={$t('player.nowPlaying')}>
+<div class="np-shell" class:idle class:idle-lyrics={idle && idleLayout === 'lyrics'} class:idle-cover={idle && idleLayout === 'cover'} class:meta-wide={metaWide} class:title-hidden={titleHidden} use:swipeDown use:focusTrap in:flyIn out:flyOut on:introstart={onIntroStart} role="dialog" aria-label={$t('player.nowPlaying')}>
   <MeshBackground cover={track?.coverUrl || null} animated={$settings.animatedBg && !dragging && s.isPlaying} />
   <div class="now-playing" class:dock-hidden={dockHidden} bind:this={npEl}>
     <div class="top">
