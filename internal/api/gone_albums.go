@@ -95,11 +95,13 @@ func (s *Server) keptAlbum(id string) (kept keptAlbum, ok bool) {
 }
 
 const keptSongsOfAlbum = `
-	SELECT substr(source_ref, 8) FROM ingest_jobs WHERE album_deezer_id = $1 AND source_ref ~ '^deezer:[0-9]+$'
-	UNION SELECT deezer_id FROM liked_tracks WHERE meta->>'album_id' = $1
-	UNION SELECT deezer_id FROM playlist_items WHERE meta->>'album_id' = $1
-	UNION SELECT deezer_id FROM plays WHERE meta->>'album_id' = $1
-	UNION SELECT deezer_id FROM track_checks WHERE successor->>'album_id' = $1`
+	SELECT id FROM (
+		SELECT substr(source_ref, 8) AS id FROM ingest_jobs WHERE album_deezer_id = $1 AND source_ref LIKE 'deezer:%'
+		UNION SELECT deezer_id FROM liked_tracks WHERE meta->>'album_id' = $1
+		UNION SELECT deezer_id FROM playlist_items WHERE meta->>'album_id' = $1
+		UNION SELECT deezer_id FROM plays WHERE meta->>'album_id' = $1
+		UNION SELECT deezer_id FROM track_checks WHERE successor->>'album_id' = $1) known
+	 WHERE id ~ '^[0-9]+$'`
 
 func (s *Server) keptTracks(albumID string) ([]deezer.Track, error) {
 	ids, err := s.idList(keptSongsOfAlbum, albumID)

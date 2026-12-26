@@ -221,6 +221,26 @@ func TestOwnReleaseKeepsASongDeletedFromDeezer(t *testing.T) {
 	}
 }
 
+func TestDeletedReleaseListsNoUploadsFromHistory(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	author := userIDOf(t, g.router, invitedUser(t, g.router, g.token, "draft-author"))
+	draft := seedOwnRelease(t, g.db, author, true).tracks[0]
+	g.downloaded(603, 63, 1)
+	g.exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, $2, $3, 'album', '63')`,
+		author, draft, strings.Replace(g.song(0, 63, 2, ""), `"id":"0"`, `"id":"`+draft+`"`, 1))
+	const want = `63 "Release 63" by Test Artist, gone true: 603 Job 603`
+	if got := g.page(63).String(); got != want {
+		t.Errorf("without a saved tracklist: %s\nwant %s", got, want)
+	}
+	g.exec(`INSERT INTO albums (title, deezer_id, tracklist, tracklist_from) VALUES ('Release 63', '63', $1, '{603}')`, "{603,"+draft+"}")
+	listener := invitedUser(t, g.router, g.token, "listener")
+	var page albumPageView
+	json.Unmarshal(call(t, g.router, "GET", "/api/discover/albums/63", listener, "", http.StatusOK), &page)
+	if got := page.String(); got != want {
+		t.Errorf("a listener sees %s\nwant %s", got, want)
+	}
+}
+
 func TestAlbumPutOutAgainOpensAsTheNewRelease(t *testing.T) {
 	g := newGoneAlbumTest(t)
 	g.titles[68] = "Release 62 (Deluxe)"
