@@ -157,6 +157,34 @@ func TestReissueIsFoundWhenTheCopyHasACoverOfOurOwn(t *testing.T) {
 	}
 }
 
+func TestReissueIsFoundForASongPlayedFromAnotherRelease(t *testing.T) {
+	for name, playedOn := range map[string]string{"an own release": "k7", "an edited release": "64", "a deleted release": ""} {
+		t.Run(name, func(t *testing.T) {
+			g := newGoneAlbumTest(t)
+			g.downloaded(609, 63, 1)
+			g.exec(`UPDATE ingest_jobs SET isrc = 'MOVED', duration_ms = 124000`)
+			g.exec(`INSERT INTO albums (title, deezer_id, tracklist) VALUES ('Played Here', 'k7', '{609}'), ('Edited', '64', '{604,609}')`)
+			g.exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, '609', $2, 'album', $3)`,
+				g.me, strings.Replace(savedSong(609, 1, "MOVED", g.dead), `"album_id":"1"`, `"album_id":"`+playedOn+`"`, 1), playedOn)
+			g.srv.reissueBatch(context.Background())
+			if got := g.list(`SELECT concat_ws(' ', album_id, COALESCE(successor_id, 'no successor')) FROM track_checks WHERE deezer_id = '609'`); got != "63 602" {
+				t.Errorf("check: %q, want the song's own release 63 and its new version 602", got)
+			}
+		})
+	}
+}
+
+func TestCopyOfASongFromAnEditedReleaseKeepsItsGuests(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	g.downloaded(609, 63, 1)
+	g.exec(`INSERT INTO albums (title, deezer_id, tracklist, tracklist_from) VALUES ('Edited', '63', '{610,609}', '{609}')`)
+	g.exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, '609', $2, 'album', '63')`,
+		g.me, strings.Replace(savedSong(609, 63, "MOVED", g.dead), "{", `{"contributors":[{"id":"1","name":"Test Artist"},{"id":"2","name":"Guest"}],`, 1))
+	if saved, err := g.srv.savedTrack("609"); err != nil || len(saved.Contributors) != 2 {
+		t.Errorf("the copy of a song played on its own release: %+v, %v", saved, err)
+	}
+}
+
 func TestReissuedSongTakesTheNewRelease(t *testing.T) {
 	db, router, token, srv, cdn := reissueServer(t)
 	me := userIDOf(t, router, token)

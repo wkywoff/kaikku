@@ -181,17 +181,22 @@ func (s *Server) savedTrack(id string) (deezer.Track, error) {
 	return saved[id], err
 }
 
+const albumIsOnlyTheContext = `(COALESCE(p.meta->>'album_id', '') = '' OR p.meta->>'album_id' LIKE 'k%'
+	OR EXISTS (SELECT 1 FROM albums a WHERE a.deezer_id = p.meta->>'album_id'
+	              AND p.deezer_id = ANY(a.tracklist) AND p.deezer_id <> ALL(COALESCE(a.tracklist_from, '{}'))))`
+
 const savedCopies = `
 	SELECT DISTINCT ON (deezer_id) deezer_id, meta FROM (
 		SELECT deezer_id, meta, 1 AS choice, added_at AS saved_at FROM liked_tracks WHERE deezer_id = ANY($1)
 		UNION ALL SELECT deezer_id, meta, 2, added_at FROM playlist_items WHERE deezer_id = ANY($1)
-		UNION ALL SELECT deezer_id, meta, 3, played_at FROM plays WHERE deezer_id = ANY($1)
+		UNION ALL SELECT p.deezer_id, p.meta, CASE WHEN ` + albumIsOnlyTheContext + ` THEN 5 ELSE 3 END, p.played_at
+		  FROM plays p WHERE p.deezer_id = ANY($1)
 		UNION ALL SELECT substr(source_ref, 8), jsonb_build_object(
 			'title', title, 'artist', artist_name, 'artist_id', artist_deezer_id,
 			'album', album_title, 'album_id', album_deezer_id, 'cover_url', cover_url, 'isrc', isrc,
 			'track_no', track_no, 'disc_no', disc_no, 'duration_ms', duration_ms, 'explicit', explicit), 4, created_at
 		  FROM ingest_jobs WHERE source_ref = ANY($2)) x
-	 ORDER BY deezer_id, choice = 4, COALESCE(meta->>'isrc', '') = '', choice, saved_at`
+	 ORDER BY deezer_id, choice >= 4, choice = 5, COALESCE(meta->>'isrc', '') = '', choice, saved_at`
 
 func (s *Server) savedTracks(ids []string) (map[string]deezer.Track, error) {
 	jobs := make([]string, len(ids))
