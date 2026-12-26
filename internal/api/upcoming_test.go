@@ -127,6 +127,26 @@ func TestUpcoming_GivesWayToTheReleaseOnDeezer(t *testing.T) {
 	}
 }
 
+func TestUpcoming_DraftDoesNotReplaceTheAnnouncement(t *testing.T) {
+	releaseAt := time.Now().Add(24 * time.Hour)
+	f := newUpcomingServer(t, releaseAt)
+	author := userIDOf(t, f.router, invitedUser(t, f.router, f.token, "early-bird"))
+	if _, err := f.db.Exec(`INSERT INTO albums (deezer_id, title, released_at, record_type, edited, artist_ids, owner_id, draft)
+		VALUES ('k900', 'Big Album', $1, 'album', true, '{100}', $2, true)`, releaseAt, author); err != nil {
+		t.Fatal(err)
+	}
+	if f.card(t) == nil {
+		t.Error("somebody's draft hid the announcement")
+	}
+	if p := f.preview(t); p.AlbumID != "" {
+		t.Errorf("the preview sends people to the draft %s", p.AlbumID)
+	}
+	f.db.Exec(`UPDATE albums SET draft = false WHERE deezer_id = 'k900'`)
+	if c := f.card(t); c != nil {
+		t.Errorf("the card stayed next to the published release: %+v", c)
+	}
+}
+
 func TestUpcoming_StaysUntilDeezerHasIt(t *testing.T) {
 	f := newUpcomingServer(t, time.Now().Add(-time.Hour))
 	f.sp.announced = ""

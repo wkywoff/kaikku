@@ -91,6 +91,9 @@ func releasedOnDeezer(u *spotify.Upcoming, albums []deezer.Album) string {
 	}
 	same := sameTitleAs(u.Title)
 	for _, a := range albums {
+		if a.Hidden {
+			continue
+		}
 		date, err := time.Parse(time.DateOnly, a.ReleaseDate)
 		if err == nil && date.Sub(u.ReleaseAt).Abs() <= upcomingDateSlack && same(a.Title) {
 			return a.ID
