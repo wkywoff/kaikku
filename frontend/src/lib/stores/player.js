@@ -932,6 +932,7 @@ function createPlayerStore() {
   }
 
   function seek(time) {
+    smoothTime.jump();
     if (!currentEntry()) return;
     if (!restoredPending && inElement()) {
       cancelGaplessTimer();
