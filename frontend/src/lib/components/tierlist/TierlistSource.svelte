@@ -141,7 +141,7 @@
     progress = { done: 0, total: ofTypes.length };
     const { items, failed } = await artistTracks(artist.id, ofTypes, {
       onProgress: (done, total) => my === seq && (progress = { done, total }),
-      cancelled: () => destroyed || my !== seq,
+      canceled: () => destroyed || my !== seq,
     });
     if (destroyed || my !== seq) return;
     progress = null;

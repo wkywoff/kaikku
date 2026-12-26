@@ -62,7 +62,7 @@ test('a release that failed is tried once more, and what is still missing is cou
 test('a list left halfway asks for nothing more', async () => {
   asked.length = 0;
   const many = Array.from({ length: 20 }, () => ({ ...albums[0] }));
-  await artistTracks('1', many, { cancelled: () => asked.length >= 4 });
+  await artistTracks('1', many, { canceled: () => asked.length >= 4 });
   assert.equal(asked.length, 4);
 });
 

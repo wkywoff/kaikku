@@ -68,13 +68,13 @@ async function inParallel(list, work) {
   await Promise.all(Array.from({ length: Math.min(PARALLEL_ALBUMS, list.length) }, worker));
 }
 
-export async function artistTracks(artistId, albums, { onProgress = () => {}, cancelled = () => false } = {}) {
+export async function artistTracks(artistId, albums, { onProgress = () => {}, canceled = () => false } = {}) {
   const found = new Map();
   let missing = albums;
   onProgress(0, albums.length);
   for (let attempt = 0; attempt < TRIES && missing.length; attempt++) {
     await inParallel(missing, async (album) => {
-      if (cancelled()) return;
+      if (canceled()) return;
       try {
         const { tracks } = await api.artistSongs(artistId, album.id);
         found.set(album, itemsOf(tracks, album));
