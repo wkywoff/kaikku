@@ -305,6 +305,17 @@ func (s *Server) saveSpotifyAlbum(id string, m spotifyMatch) error {
 	return err
 }
 
+func (s *Server) spotifyAlbumWithoutDeezer(id string) error {
+	kept, err := s.DB.Exec(`UPDATE spotify_albums SET stats_at = now() WHERE deezer_id = $1 AND spotify_id IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := kept.RowsAffected(); n > 0 {
+		return nil
+	}
+	return s.saveSpotifyAlbum(id, spotifyMatch{})
+}
+
 func (s *Server) matchSpotifyAlbum(ctx context.Context, album *deezer.Album, tracks []deezer.Track) (spotifyMatch, error) {
 	refs, err := s.Spotify.AlbumsOfUPC(ctx, album.UPC)
 	if err != nil {
@@ -411,7 +422,7 @@ func (s *Server) spotifyAlbumBatch(ctx context.Context) bool {
 		defer s.spotifyLoading.Delete(key)
 		err := s.refreshSpotifyAlbum(ctx, id)
 		if goneFromDeezer(err) {
-			err = s.saveSpotifyAlbum(id, spotifyMatch{})
+			err = s.spotifyAlbumWithoutDeezer(id)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", id, err)

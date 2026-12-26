@@ -1211,6 +1211,26 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	}
 }
 
+func TestSpotify_AlbumDeletedFromDeezerKeepsItsNumbers(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	if _, err := f.db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id)
+		SELECT id, '1', '{"album_id":"130"}', 'album', '130' FROM users LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	state := func() (s string) {
+		f.srv.spotifyAlbumBatch(context.Background())
+		f.db.QueryRow(`SELECT concat_ws(' ', COALESCE(spotify_id, 'missing'), label, plays, stats_at > now() - interval '1 hour') FROM spotify_albums WHERE deezer_id = '130'`).Scan(&s)
+		return s
+	}
+	if got := state(); got != "missing  {}" {
+		t.Errorf("never linked: %q", got)
+	}
+	f.db.Exec(`UPDATE spotify_albums SET spotify_id = $1, matched_by = 'upc', label = 'Kept', plays = '{"1":5}', stats_at = now() - interval '2 days'`, spAlbum)
+	if got, want := state(), spAlbum+` Kept {"1": 5} t`; got != want {
+		t.Errorf("linked before: %q, want %q", got, want)
+	}
+}
+
 func TestSpotify_ReissuedSongShowsThePlaysOfTheNewOne(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	f.db.Exec(`TRUNCATE track_checks`)
