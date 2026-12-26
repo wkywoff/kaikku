@@ -13,7 +13,7 @@
   import { playLiked } from '../stores/likedSongs.js';
   import { loadShelf } from '../stores/homeShelves.js';
   import { mixTitle, mixSubtitle, mixHue } from '../mixes.js';
-  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded } from '../stores/collection.js';
+  import { likedIds, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection } from '../stores/collection.js';
   import { albumArtists, recordTypeLabel, wrappedSeasonYear } from '../format.js';
   import { lang } from '../stores/settings.js';
   import { t } from '../i18n.js';
@@ -36,6 +36,7 @@
       apply(await fetch());
     } catch {
       giveUp();
+      loadCollection();
     }
   }
   function load() {
