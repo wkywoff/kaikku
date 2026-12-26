@@ -31,6 +31,7 @@
   export let showAlbum = false;
   export let showAdded = false;
   export let showPlays = false;
+  export let releaseId = null;
 
   $: baseKey = layoutKey({ compact: viewCompact, album: showAlbum, added: showAdded, plays: showPlays });
   let hidden = [];
@@ -479,7 +480,7 @@
 
 {#if editingTrack}
   {#await import('./EditDialog.svelte') then m}
-    <svelte:component this={m.default} kind="track" deezerId={editingTrack} albumId={context?.kind === 'album' ? context.id : null} on:close={() => (editingTrack = null)} on:saved={() => ((editingTrack = null), dispatch('changed'))} />
+    <svelte:component this={m.default} kind="track" deezerId={editingTrack} albumId={releaseId} on:close={() => (editingTrack = null)} on:saved={() => ((editingTrack = null), dispatch('changed'))} />
   {/await}
 {/if}
 

@@ -257,6 +257,7 @@
       <TrackList
         {rows}
         {context}
+        releaseId={album.gone ? null : album.deezerId}
         showPlays={!album.own || rows.some((r) => r.plays > 0)}
         highlight={$navStore.track || null}
         ownEditable={!!(album.own && album.editable)}
