@@ -23,6 +23,15 @@ export function imageFromTransfer(data) {
   return null;
 }
 
+export function pastedImage(data, intoTextField) {
+  const text = data?.getData('text/plain') || '';
+  const image = imageFromTransfer(data);
+  const textIsTheFile = !!image?.name && text.includes(image.name);
+  if (intoTextField && text.trim() && !textIsTheFile) return {};
+  if (image) return { image };
+  return intoTextField ? {} : { link: httpLink(text) };
+}
+
 export function isTextField(el) {
   if (!el) return false;
   if (el.isContentEditable) return true;

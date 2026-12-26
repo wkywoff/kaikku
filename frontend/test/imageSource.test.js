@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { httpLink, imageFromTransfer, isTextField, readClipboard, linkErrorKey } from '../src/lib/imageSource.js';
+import { httpLink, imageFromTransfer, isTextField, pastedImage, readClipboard, linkErrorKey } from '../src/lib/imageSource.js';
 
 const blob = (type) => ({ type });
 
@@ -42,6 +42,22 @@ test('imageFromTransfer: picks the first image file, ignores text and other file
   assert.equal(imageFromTransfer({ items: [], files: [blob('text/plain'), jpeg] }), jpeg);
   assert.equal(imageFromTransfer({ items: [{ kind: 'string', type: 'text/plain' }], files: [] }), null);
   assert.equal(imageFromTransfer(null), null);
+});
+
+test('pastedImage: a text field gets the text of a cell copied with its picture', () => {
+  const png = blob('image/png');
+  const pasted = (text, image) => ({ getData: () => text, items: image ? [{ kind: 'file', type: image.type, getAsFile: () => image }] : [] });
+  assert.deepEqual(pastedImage(pasted('Song title', png), true), {});
+  assert.deepEqual(pastedImage(pasted('Song title', png), false), { image: png });
+  assert.deepEqual(pastedImage(pasted('', png), true), { image: png });
+  assert.deepEqual(pastedImage(pasted('https://example.com/a.png'), true), {});
+  assert.deepEqual(pastedImage(pasted('https://example.com/a.png'), false), { link: 'https://example.com/a.png' });
+  assert.deepEqual(pastedImage(pasted('just text'), false), { link: null });
+  const file = { type: 'image/jpeg', name: 'cover.jpg' };
+  assert.deepEqual(pastedImage(pasted('cover.jpg', file), true), { image: file }, 'a file copied in a file manager comes with its name');
+  assert.deepEqual(pastedImage(pasted('/home/me/cover.jpg', file), true), { image: file });
+  assert.deepEqual(pastedImage(pasted('Song title', { type: 'image/png', name: 'image.png' }), true), {});
+  assert.deepEqual(pastedImage(null, true), {});
 });
 
 test('isTextField: text inputs and textareas, not buttons or checkboxes', () => {

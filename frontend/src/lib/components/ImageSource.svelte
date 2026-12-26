@@ -3,7 +3,7 @@
   import { api } from '../api.js';
   import { t } from '../i18n.js';
   import { toast } from '../stores/toast.js';
-  import { httpLink, imageFromTransfer, isTextField, readClipboard, linkErrorKey } from '../imageSource.js';
+  import { httpLink, pastedImage, isTextField, readClipboard, linkErrorKey } from '../imageSource.js';
   import Link2 from '@lucide/svelte/icons/link-2';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -71,18 +71,11 @@
 
   function onPaste(e) {
     if (!catchPaste || disabled || loading || !root || !inTopLayer()) return;
-    const file = imageFromTransfer(e.clipboardData);
-    if (file) {
-      e.preventDefault();
-      emit(file);
-      return;
-    }
-    if (isTextField(e.target)) return;
-    const url = httpLink(e.clipboardData?.getData('text/plain'));
-    if (url) {
-      e.preventDefault();
-      fetchLink(url);
-    }
+    const { image, link: url } = pastedImage(e.clipboardData, isTextField(e.target));
+    if (!image && !url) return;
+    e.preventDefault();
+    if (image) emit(image);
+    else fetchLink(url);
   }
 
   function onLinkKey(e) {
