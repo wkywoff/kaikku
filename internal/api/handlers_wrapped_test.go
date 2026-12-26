@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"kaikku/internal/deezer"
 )
 
 func addPlay(t *testing.T, db *sql.DB, token string, router http.Handler, user, track, artistID, album string, sec int, at time.Time) {
@@ -287,5 +289,81 @@ func TestWrappedUsesCurrentCoverWhenThePlayHadNone(t *testing.T) {
 	}
 	if len(w.TopTracks) != 1 || w.TopTracks[0].CoverURL != "http://example.com/cover.jpg" {
 		t.Errorf("top tracks: %+v", w.TopTracks)
+	}
+}
+
+func TestWrappedCountsAReissuedAlbumOnce(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	clean := func() { db.Exec(`TRUNCATE plays, track_checks`) }
+	clean()
+	t.Cleanup(clean)
+	me := userIDOf(t, router, token)
+	at := time.Date(2025, 5, 1, 12, 0, 0, 0, time.UTC)
+	plays := func(times int, track, albumID, album, cover string) {
+		t.Helper()
+		for range times {
+			at = at.Add(time.Hour)
+			meta := fmt.Sprintf(`{"id":%q,"title":"Song %s","artist":"Artist 91","artist_id":"91","album":%q,"album_id":%q,"cover_url":%q,"duration_ms":60000}`,
+				track, track, album, albumID, cover)
+			if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id, played_at) VALUES ($1, $2, $3, 'album', $4, $5)`,
+				me, track, meta, albumID, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	putOutAgain := func(track, albumID, newTrack, newAlbumID, newAlbum string) {
+		t.Helper()
+		successor := fmt.Sprintf(`{"id":%q,"album":%q,"album_id":%q,"cover_url":"new-%s"}`, newTrack, newAlbum, newAlbumID, newAlbumID)
+		if _, err := db.Exec(`INSERT INTO track_checks (deezer_id, album_id, dead_cover, successor_id, successor) VALUES ($1, $2, $3, $4, $5)`,
+			track, albumID, "dead-"+albumID, newTrack, successor); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	plays(3, "9001", "901", "Twice", "dead-901")
+	plays(2, "9002", "901", "Twice", "dead-901")
+	plays(4, "9003", "901", "Twice", "dead-901")
+	putOutAgain("9001", "901", "9011", "902", "Twice (Deluxe)")
+	putOutAgain("9002", "901", "9012", "902", "Twice (Deluxe)")
+	putOutAgain("9003", "901", "9013", "903", "A Compilation")
+	plays(1, "9001", "902", "Twice (Deluxe)", "new-902")
+	plays(6, "9101", "911", "Rival", "fine")
+	plays(5, "9201", "921", "Old Single", "dead-921")
+	putOutAgain("9201", "921", "9211", "10", "Old Single")
+	plays(5, "9201", "10", "Old Single", "new-10")
+	putOutAgain("9401", "941", "9411", "9", "Test Album")
+	plays(2, "9401", "9", "Test Album", "new-9")
+	plays(1, "9301", "931", "Moved", "dead-931")
+	putOutAgain("9301", "931", "9311", "932", "Another Title")
+	db.Exec(`INSERT INTO albums (title, deezer_id, record_type) VALUES ('Old Single', '921', 'single'), ('Test Album', '941', 'single'), ('Rival', '911', 'album')`)
+
+	var w wrappedStats
+	json.Unmarshal(call(t, router, "GET", "/api/me/wrapped?year=2025&tz=UTC", token, "", http.StatusOK), &w)
+	got := ""
+	for _, a := range w.TopAlbums {
+		got += fmt.Sprintf("%s %s %d %s\n", a.ID, a.Title, a.Plays, a.CoverURL)
+	}
+	const want = "902 Twice (Deluxe) 10 new-902\n911 Rival 6 fine\n9 Test Album 2 new-9\n931 Moved 1 new-932\n"
+	if got != want || w.Albums != 4 {
+		t.Errorf("%d albums:\n%swant\n%s", w.Albums, got, want)
+	}
+}
+
+func TestLatestRelease(t *testing.T) {
+	to := func(id string) *deezer.Track { return &deezer.Track{AlbumID: id} }
+	reissued := map[string]*deezer.Track{"1": to("2"), "2": to("3"), "8": to("9"), "9": to("8")}
+	for id, want := range map[string]string{"1": "3", "2": "3"} {
+		if got := latestRelease(reissued, id).AlbumID; got != want {
+			t.Errorf("%s ends at %s, want %s", id, got, want)
+		}
+	}
+	albums := map[string]*wrappedCounter{"8": {plays: 2}, "9": {plays: 3}}
+	joinReissues(albums, reissued)
+	total := 0
+	for _, a := range albums {
+		total += a.plays
+	}
+	if len(albums) != 1 || total != 5 {
+		t.Errorf("two releases that point at each other: %d rows, %d plays", len(albums), total)
 	}
 }

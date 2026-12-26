@@ -3,7 +3,9 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -278,10 +280,12 @@ func (s *Server) computeWrapped(userID string, year int, loc *time.Location) (*w
 		st.Months[i] /= 60000
 	}
 	st.Minutes = int(totalMs / 60000)
+	checks := s.reissuesOf(slices.Collect(maps.Keys(tracks)))
 	tracks = mergeRecordings(tracks)
-	if err := s.dropSingles(albums); err != nil {
+	if err := s.dropSingles(albums, checks); err != nil {
 		return nil, err
 	}
+	joinReissues(albums, reissuedAlbums(albums, checks))
 	st.Tracks, st.Artists, st.Albums = len(tracks), len(artists), len(albums)
 	st.Since = firstPlay.at.In(loc).Format("2006-01-02")
 	st.TopDay, st.Streak = topDayAndStreak(days)
@@ -344,6 +348,7 @@ func (s *Server) computeWrapped(userID string, year int, loc *time.Location) (*w
 		st.First = &one[0]
 	}
 
+	liveCovers := replacedCovers(checks)
 	albumIDs := top(albums, len(albums))
 	albumList := make([]deezer.Album, len(albumIDs))
 	for i, id := range albumIDs {
@@ -351,6 +356,9 @@ func (s *Server) computeWrapped(userID string, year int, loc *time.Location) (*w
 		albumList[i] = deezer.Album{ID: id, Title: c.p.album, ArtistID: c.p.artistID, ArtistName: c.p.artist, CoverURL: c.p.cover}
 		if c.p.cover == "" {
 			albumList[i].CoverURL = currentCover(id)
+		}
+		if live, dead := liveCovers[albumList[i].CoverURL]; dead {
+			albumList[i].CoverURL = live
 		}
 	}
 	s.overlayFor(nil, albumPtrs(albumList), nil)
@@ -390,24 +398,111 @@ func (s *Server) computeWrapped(userID string, year int, loc *time.Location) (*w
 	return st, nil
 }
 
-func (s *Server) dropSingles(albums map[string]*wrappedCounter) error {
-	ids := make([]string, 0, len(albums))
-	for id := range albums {
-		ids = append(ids, id)
+func (s *Server) dropSingles(albums map[string]*wrappedCounter, checks map[string]trackCheck) error {
+	ids := slices.Collect(maps.Keys(albums))
+	for _, c := range checks {
+		if c.successor != nil {
+			ids = append(ids, c.albumID)
+		}
 	}
-	rows, err := s.DB.Query(`SELECT deezer_id FROM albums WHERE deezer_id = ANY($1) AND record_type = 'single'`, pq.Array(ids))
+	types, err := s.recordTypes(ids)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return err
+	for _, c := range checks {
+		if c.successor == nil || types[c.albumID] != "single" || albums[c.successor.AlbumID] == nil || types[c.successor.AlbumID] != "" {
+			continue
 		}
+		types[c.successor.AlbumID] = "unknown"
+		if a, err := s.Deezer.GetAlbum(c.successor.AlbumID); err == nil {
+			types[c.successor.AlbumID] = a.RecordType
+		}
+	}
+	for id, recordType := range types {
+		if recordType == "single" {
+			delete(albums, id)
+		}
+	}
+	return nil
+}
+
+func (s *Server) recordTypes(albumIDs []string) (map[string]string, error) {
+	rows, err := s.DB.Query(`SELECT deezer_id, record_type FROM albums WHERE deezer_id = ANY($1) AND record_type <> ''`, pq.Array(albumIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	types := map[string]string{}
+	for rows.Next() {
+		var id, recordType string
+		if err := rows.Scan(&id, &recordType); err != nil {
+			return nil, err
+		}
+		types[id] = recordType
+	}
+	return types, rows.Err()
+}
+
+func reissuedAlbums(albums map[string]*wrappedCounter, checks map[string]trackCheck) map[string]*deezer.Track {
+	reissued := map[string]*deezer.Track{}
+	songsOn := map[[2]string]int{}
+	for _, id := range slices.Sorted(maps.Keys(checks)) {
+		c := checks[id]
+		old := albums[c.albumID]
+		if old == nil || c.successor == nil || c.albumKept || c.successor.AlbumID == c.albumID || !sameTitleAs(old.p.album)(c.successor.Album) {
+			continue
+		}
+		songsOn[[2]string{c.albumID, c.successor.AlbumID}]++
+		best := reissued[c.albumID]
+		if best == nil || songsOn[[2]string{c.albumID, c.successor.AlbumID}] > songsOn[[2]string{c.albumID, best.AlbumID}] {
+			reissued[c.albumID] = c.successor
+		}
+	}
+	return reissued
+}
+
+func joinReissues(albums map[string]*wrappedCounter, reissued map[string]*deezer.Track) {
+	for id := range reissued {
+		old, latest := albums[id], latestRelease(reissued, id)
+		if old == nil || latest.AlbumID == id {
+			continue
+		}
+		joined := albums[latest.AlbumID]
+		if joined == nil {
+			joined = &wrappedCounter{p: old.p}
+			joined.p.albumID, joined.p.album, joined.p.cover = latest.AlbumID, latest.Album, latest.CoverURL
+			albums[latest.AlbumID] = joined
+		}
+		joined.plays += old.plays
+		joined.ms += old.ms
 		delete(albums, id)
 	}
-	return rows.Err()
+}
+
+func latestRelease(reissued map[string]*deezer.Track, id string) *deezer.Track {
+	latest := reissued[id]
+	for range reissued {
+		if newer := reissued[latest.AlbumID]; newer != nil {
+			latest = newer
+		}
+	}
+	return latest
+}
+
+func replacedCovers(checks map[string]trackCheck) map[string]string {
+	covers := map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(checks)) {
+		c := checks[id]
+		if c.deadCover == "" {
+			continue
+		}
+		live := covers[c.deadCover]
+		if live == "" && c.successor != nil {
+			live = c.successor.CoverURL
+		}
+		covers[c.deadCover] = live
+	}
+	return covers
 }
 
 func (s *Server) latestPlayMetas(userID string, ids []string) (map[string]deezer.Track, error) {
