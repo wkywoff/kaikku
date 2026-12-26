@@ -15,7 +15,17 @@ import (
 	"kaikku/internal/spotify"
 )
 
-const creditsTTL = 30 * 24 * time.Hour
+const (
+	creditsTTL   = 30 * 24 * time.Hour
+	noCreditsTTL = 24 * time.Hour
+)
+
+func creditsKeptFor(c *spotify.Credits) time.Duration {
+	if len(c.People) == 0 {
+		return noCreditsTTL
+	}
+	return creditsTTL
+}
 
 type creditPerson struct {
 	spotify.Credit
@@ -69,12 +79,14 @@ func (s *Server) trackCredits(ctx context.Context, id string) (*spotify.Credits,
 	err = s.DB.QueryRow(`SELECT coalesce(spotify_id, ''), credits, checked_at FROM spotify_credits WHERE deezer_id = $1`, id).
 		Scan(&savedFor, &raw, &checked)
 	switch {
-	case err == nil && time.Since(checked) < creditsTTL && (spotifyID == "" || spotifyID == savedFor):
+	case err == nil && (spotifyID == "" || spotifyID == savedFor):
 		var c spotify.Credits
 		if err := json.Unmarshal(raw, &c); err != nil {
 			return nil, err
 		}
-		return &c, nil
+		if time.Since(checked) < creditsKeptFor(&c) {
+			return &c, nil
+		}
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return nil, err
 	}

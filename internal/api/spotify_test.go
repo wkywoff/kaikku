@@ -1399,6 +1399,21 @@ func TestSpotify_CreditsOfADeletedSong(t *testing.T) {
 	}
 }
 
+func TestSpotify_MissingCreditsAreAskedForAgain(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	f.db.Exec(`INSERT INTO spotify_tracks (spotify_id, isrc, deezer_id, meta) VALUES ('5TrackTrackTrackTrack5', 'USRC10000001', '1', '{}')`)
+	for id, want := range map[string]int32{"1": 0, "311": 1} {
+		path := "/api/discover/tracks/" + id + "/credits"
+		call(t, f.router, "GET", path, f.token, "", http.StatusOK)
+		f.db.Exec(`UPDATE spotify_credits SET checked_at = now() - interval '2 days'`)
+		before := f.sp.credits.Load()
+		call(t, f.router, "GET", path, f.token, "", http.StatusOK)
+		if asked := f.sp.credits.Load() - before; asked != want {
+			t.Errorf("song %s: asked %d times two days later, want %d", id, asked, want)
+		}
+	}
+}
+
 func TestSpotify_CreditsLeadToTheArtistOfTheSong(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	f.db.Exec(`INSERT INTO spotify_artists (deezer_id, spotify_id, matched_by) VALUES ('40', $1, 'isrc'), ('50', $1, 'manual')`, spBand)
