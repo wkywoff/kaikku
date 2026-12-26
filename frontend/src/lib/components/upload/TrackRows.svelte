@@ -4,10 +4,11 @@
   import { api } from '../../api.js';
   import { t } from '../../i18n.js';
   import { toast } from '../../stores/toast.js';
+  import { isAdmin } from '../../stores/me.js';
   import { clearPageCaches } from '../../lru.js';
   import { formatTime } from '../../stores/player.js';
   import { openMenu } from '../../stores/contextMenu.js';
-  import { trackIdFrom, isShortDeezerLink } from '../../links.js';
+  import { trackIdFrom, isShortDeezerLink, isLocalId } from '../../links.js';
   import { MAX_AUDIO_BYTES, createQueue, discsOf, pendingRow, rowFromCatalog, isLinked, withFound } from '../../uploads.js';
   import ArtistPicker from './ArtistPicker.svelte';
   import AudioDrop from './AudioDrop.svelte';
@@ -195,7 +196,7 @@
   function menu(e, row) {
     const items = [];
     if (row.id && isLinked(row)) {
-      items.push({ label: $t('edit.trackTitle'), icon: Pencil, onClick: () => dispatch('edit', row) });
+      if ($isAdmin || isLocalId(row.id)) items.push({ label: $t('edit.trackTitle'), icon: Pencil, onClick: () => dispatch('edit', row) });
       items.push({ label: $t('edit.replaceTrack'), icon: Replace, onClick: () => startSwap(row) });
     } else if (row.id) {
       items.push({ label: $t('upload.trackDetails'), icon: UsersRound, onClick: () => toggleDetails(row) });
@@ -362,9 +363,11 @@
           {#if row.id && isLinked(row)}
             <span class="e on" class:ghost={!row.explicit} title={row.explicit ? $t('upload.explicitHint') : null}>E</span>
             <span class="dur num">{formatTime((row.durationMs || 0) / 1000)}</span>
-            <button type="button" class="icon-btn pencil" title={$t('edit.trackTitle')} aria-label={$t('edit.trackTitle')} on:click={() => dispatch('edit', row)}>
-              <Pencil size={18} />
-            </button>
+            {#if $isAdmin || isLocalId(row.id)}
+              <button type="button" class="icon-btn pencil" title={$t('edit.trackTitle')} aria-label={$t('edit.trackTitle')} on:click={() => dispatch('edit', row)}>
+                <Pencil size={18} />
+              </button>
+            {/if}
           {:else if row.id}
             <button
               type="button"
