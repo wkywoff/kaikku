@@ -152,16 +152,18 @@ of its first two songs plus the same album title (`spotify_albums`); songs
 are paired by position and length (±3 s), then by title and length. In a
 tracklist an admin edited, the title goes first, since its positions no
 longer match Spotify's. An album is looked up when its page is opened, and
-albums played in the last 30 days get fresh numbers once a day. In the
-release editor an admin can paste the right Spotify album link or clear it;
-that stays, and the album's songs then take their credits from it too.
+albums played in the last 30 days get fresh numbers once a day. An album
+missing on Spotify is looked for again after 14 days, or the next day while it
+is new. In the release editor an admin can paste the right Spotify album link
+or clear it; that stays, and the album's songs then take their credits from it
+too.
 
 "Credits" in a song's menu shows who made it, by role, and its source (label
 or distributor), from the query Spotify's own credits dialog uses. The song is
 found on Spotify through an album linked by hand, the top-tracks table, its
-matched album or its ISRC, in that order. The answer is kept for 30 days
-(`spotify_credits`), or until one of these finds a different song on Spotify,
-and people kaikku knows link to their pages.
+matched album or its ISRC, in that order. The answer is kept for 30 days, an
+empty one for a day (`spotify_credits`), or until one of these finds a
+different song on Spotify, and people kaikku knows link to their pages.
 
 ## Downloads
 

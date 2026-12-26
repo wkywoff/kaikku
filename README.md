@@ -58,6 +58,10 @@ app, or use any Subsonic app.
 - Artist pages show genres, where the artist comes from and when they were
   born or formed, from MusicBrainz, and monthly listeners, followers,
   popular tracks and the artist's own picture from Spotify.
+- Play counts, labels and song credits from Spotify; albums announced there
+  can be previewed before they come out.
+- Tier lists of an artist's releases or songs, an album or a playlist, saved
+  or shared as a picture.
 
 **Friends**
 - Profiles with public playlists. Follow each other to become friends.
@@ -67,6 +71,7 @@ app, or use any Subsonic app.
 - Upload your releases (FLAC, WAV, MP3, M4A, OGG and more): tags, covers
   and lyrics are read from the files; a draft is visible only to you and
   the admins until you publish it.
+- Add songs to a release from a YouTube video or playlist, too.
 
 **Apps and integrations**
 - Subsonic API: Feishin, Amperfy, Symfonium and other apps.
