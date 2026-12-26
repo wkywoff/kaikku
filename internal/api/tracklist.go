@@ -224,6 +224,9 @@ func (s *Server) editTracklist(v viewer, albumDeezerID string, tracks []deezer.T
 		Scan(pq.Array(&list), pq.Array(&listFrom)); err != nil {
 		return err
 	}
+	if list == nil {
+		listFrom = nil
+	}
 	ids, err := edit(tx, withDeezerAdditions(tracks, list, listFrom))
 	if err != nil {
 		return err

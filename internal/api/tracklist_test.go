@@ -492,3 +492,37 @@ func TestAlbumTracklist_BonusTrackOutsideTheTracklistIsNotFound(t *testing.T) {
 		t.Errorf("search finds %+v, %v", found.tracks, err)
 	}
 }
+
+func TestAlbumTracklist_DeletedOnlySongLeavesTheReleaseEditable(t *testing.T) {
+	db, router, token, srv := newTestServer(t)
+	srv.StorageDir = t.TempDir()
+	fakeAudioProcessing(t)
+	if rec := postJSON(router, "/api/albums/deezer/77/claim", "", token); rec.Code != http.StatusOK {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body.String())
+	}
+	leftByADeletedUpload := func() {
+		t.Helper()
+		if _, err := db.Exec(`UPDATE albums SET tracklist = NULL, tracklist_from = '{501,502}' WHERE deezer_id = '77'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := func() string {
+		return strings.Join(mustIDs(db, `SELECT unnest(tracklist) FROM albums WHERE deezer_id = '77'`), " ")
+	}
+
+	leftByADeletedUpload()
+	if rec := postJSON(router, "/api/albums/deezer/77/tracklist/replace", `{"track":"501","with":"888"}`, token); rec.Code != http.StatusOK {
+		t.Errorf("replace: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := saved(); got != "888 502" {
+		t.Errorf("after a replaced song: %s", got)
+	}
+
+	leftByADeletedUpload()
+	rec := uploadAudio(router, token, "/api/albums/deezer/77/tracklist/audio?name=Bonus.wav", []byte("RIFF"))
+	var added struct{ Track struct{ ID string } }
+	json.Unmarshal(rec.Body.Bytes(), &added)
+	if got, want := saved(), "501 502 "+added.Track.ID; rec.Code != http.StatusCreated || got != want {
+		t.Errorf("after an upload: %d, %s, want %s", rec.Code, got, want)
+	}
+}
