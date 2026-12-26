@@ -1,7 +1,7 @@
 <script>
   import { t } from '../i18n.js';
   import { pageTint } from '../stores/theme.js';
-  import { navigate, paths } from '../stores/nav.js';
+  import { navStore, navigate, paths } from '../stores/nav.js';
   import { toast } from '../stores/toast.js';
   import { newDraft, loadDraft, saveDraft, clearDraft } from '../tierlist/model.js';
   import TierlistSource from '../components/tierlist/TierlistSource.svelte';
@@ -12,7 +12,15 @@
 
   let draft = loadDraft();
   let picked = null;
+  let pickedAt = '';
   let warned = false;
+
+  $: address = $navStore.source ? `${$navStore.source.kind}:${$navStore.source.id}` : '';
+  $: if (picked && pickedAt !== address) picked = null;
+  function pick(e) {
+    picked = e.detail;
+    pickedAt = address;
+  }
 
   $: if (draft) persist(draft);
   function persist(d) {
@@ -49,6 +57,6 @@
   {:else if picked}
     <TierlistSetup {picked} on:back={back} on:start={start} />
   {:else}
-    <TierlistSource on:pick={(e) => (picked = e.detail)} />
+    <TierlistSource on:pick={pick} />
   {/if}
 </div>
