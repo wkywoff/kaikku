@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1212,6 +1213,33 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f.srv.Spotify = nil
 	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil || album.Label != "AGONIYa" {
 		t.Fatalf("Spotify off: %v %v %q", plays, album.Copyright, album.Label)
+	}
+}
+
+func TestSpotify_AlbumsCachedWithoutUPCAreAskedForAgain(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	migration, err := os.ReadFile("../../migrations/0066_albums_without_upc.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean := func() { f.db.Exec(`TRUNCATE deezer_cache`) }
+	clean()
+	t.Cleanup(clean)
+	if _, err := f.db.Exec(`INSERT INTO deezer_cache (key, data, expires_at)
+		SELECT key, data::jsonb, now() + interval '1 day' FROM (VALUES ('album:1', '{"id":"1"}'), ('album:2', '{"id":"2","upc":"5057827808383"}'),
+			('api:albums:1', '[]'), ('track:1', '{"id":"1"}')) x(key, data)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO spotify_albums (deezer_id, spotify_id, matched_by) VALUES ('1', NULL, ''), ('2', $1, 'upc'), ('3', NULL, 'manual')`, spAlbum); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	cached := mustIDs(f.db, `SELECT key FROM deezer_cache ORDER BY key`)
+	matched := mustIDs(f.db, `SELECT deezer_id FROM spotify_albums ORDER BY deezer_id`)
+	if got := strings.Join(cached, " ") + " | " + strings.Join(matched, " "); got != "album:2 api:albums:1 track:1 | 2 3" {
+		t.Errorf("left: %s", got)
 	}
 }
 
