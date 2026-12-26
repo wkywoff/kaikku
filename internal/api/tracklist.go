@@ -396,10 +396,11 @@ func (s *Server) bonusTrackState(r *http.Request, rel releaseRow, trackID string
 	if err != nil {
 		return nil, err
 	}
-	album, err := s.catalogAlbum(v, rel.id)
+	album, err := s.knownAlbum(rel.id)
 	if err != nil {
 		return nil, err
 	}
+	s.overlayFor(nil, []*deezer.Album{album}, nil)
 	st := &ownTrackState{
 		uploadTrack: uploadTrack{ID: t.ID, Title: t.Title, DurationMs: t.DurationMs, Explicit: t.Explicit, Disc: max(t.DiscNo, 1)},
 		AlbumID:     rel.id, AlbumTitle: album.Title, ReleaseArtists: albumRefs(album),

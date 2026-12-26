@@ -179,6 +179,28 @@ func TestAlbumDeletedFromDeezerKeepsTheAdminsTracklist(t *testing.T) {
 	}
 }
 
+func TestBonusSongOfADeletedReleaseCanBeEdited(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	g.downloaded(603, 63, 1)
+	g.exec(`WITH ar AS (INSERT INTO artists (name, deezer_id) VALUES ('Test Artist', '1') RETURNING id),
+		al AS (INSERT INTO albums (artist_id, title, deezer_id, edited, tracklist, tracklist_from)
+			SELECT id, 'My title', '63', true, '{603,k5}', '{603}' FROM ar RETURNING id)
+		INSERT INTO tracks (deezer_id, album_id, title, duration_ms, storage_key, edited) SELECT 'k5', id, 'Bonus', 90000, 'bonus.m4a', true FROM al`)
+	var st struct {
+		Title      string
+		AlbumID    string `json:"album_id"`
+		AlbumTitle string `json:"album_title"`
+	}
+	json.Unmarshal(call(t, g.router, "GET", "/api/uploads/tracks/k5", g.token, "", http.StatusOK), &st)
+	if st.Title != "Bonus" || st.AlbumID != "63" || st.AlbumTitle != "My title" {
+		t.Errorf("the editor gets %+v", st)
+	}
+	call(t, g.router, "PUT", "/api/uploads/tracks/k5", g.token, `{"title":"Renamed","artists":null}`, http.StatusOK)
+	if got, want := g.page(63).String(), `63 "My title" by Test Artist, gone true: 603 Job 603, k5 Renamed`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestOwnReleaseKeepsASongDeletedFromDeezer(t *testing.T) {
 	g := newGoneAlbumTest(t)
 	rel := seedOwnRelease(t, g.db, g.me, false)
