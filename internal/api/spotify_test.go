@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1207,6 +1208,34 @@ func TestSpotify_AlbumPlays(t *testing.T) {
 	f.srv.Spotify = nil
 	if album, plays := f.albumPage(t, "300"); len(plays) != 0 || album.Copyright != nil || album.Label != "AGONIYa" {
 		t.Fatalf("Spotify off: %v %v %q", plays, album.Copyright, album.Label)
+	}
+}
+
+func TestSpotify_AppsQueueNoAlbumLookups(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	c := newSubClient(t, f.router, f.token)
+	lookups := func() (n int) {
+		f.db.QueryRow(`SELECT count(*) FROM spotify_albums`).Scan(&n)
+		return n + int(f.sp.albumSearches.Load()+f.sp.albumLookups.Load())
+	}
+	for _, id := range []string{"al300", "al310", "al320"} {
+		c.get("getAlbum", url.Values{"id": {id}})
+	}
+	if n := lookups(); n != 0 {
+		t.Errorf("an app opened three albums and caused %d Spotify lookups", n)
+	}
+	borrowed := []deezer.Track{{ID: "311", AlbumID: "310"}}
+	f.srv.addAlbumPlays("300", spotifyAlbumRow{}, borrowed, false)
+	if n := lookups(); n != 0 {
+		t.Errorf("a song from another release caused %d Spotify lookups for an app", n)
+	}
+	f.srv.addAlbumPlays("300", spotifyAlbumRow{}, borrowed, true)
+	if lookups() == 0 {
+		t.Error("the site must still load the numbers of borrowed songs")
+	}
+	before := lookups()
+	if f.albumPage(t, "300"); lookups() == before {
+		t.Error("the site must still load the numbers of an album")
 	}
 }
 

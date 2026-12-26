@@ -183,7 +183,7 @@ func (s *Server) handleDiscoverArtist(w http.ResponseWriter, r *http.Request) {
 	spotifyTop = visibleTracks(r, spotifyTop)
 	albums, top = s.creditedDiscography(id, cloneAlbums(albums)), popularTracks(visibleTracks(r, played), spotifyTop, visibleTracks(r, creditedTo(id, top)))
 	withTopPlays(top, spotifyTop)
-	s.playsFromAlbums(top, func(t deezer.Track) bool { return t.Plays == 0 })
+	s.playsFromAlbums(top, func(t deezer.Track) bool { return t.Plays == 0 }, !fromApp(r))
 	upcoming := s.announcedBy(id)
 	if upcoming != nil {
 		if releasedOnDeezer(upcoming, albums) != "" {
@@ -232,7 +232,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 			writeCatalogError(w, "album lookup failed", err)
 			return
 		}
-		s.playsFromAlbums(tracks, func(t deezer.Track) bool { return t.AlbumID != id })
+		s.playsFromAlbums(tracks, func(t deezer.Track) bool { return t.AlbumID != id }, !fromApp(r))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"album": album, "tracks": tracks, "versions": s.albumVersions(r, album),
 			"draft": rel.draft, "editable": v.adminMode,
@@ -265,7 +265,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 		tracks[i].Album = album.Title
 		tracks[i].CoverURL = album.CoverURL
 	}
-	pending := s.addAlbumSpotify(album, tracks, !opened.gone)
+	pending := s.addAlbumSpotify(album, tracks, !opened.gone && !fromApp(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "gone": opened.gone,
 		"spotify_pending": pending, "names_pending": namesPending,

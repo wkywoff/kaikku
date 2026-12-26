@@ -69,7 +69,7 @@ func (s *Server) addAlbumSpotify(album *deezer.Album, tracks []deezer.Track, may
 			album.Label = row.label
 		}
 	}
-	s.addAlbumPlays(album.ID, row, tracks)
+	s.addAlbumPlays(album.ID, row, tracks, mayLoad)
 	if mayLoad && row.stale(time.Now()) {
 		s.loadSpotifyAlbumSoon(album.ID)
 	}
@@ -95,16 +95,16 @@ func ownFirst(tracks []deezer.Track, albumID string) []deezer.Track {
 	return out
 }
 
-func (s *Server) addAlbumPlays(albumID string, row spotifyAlbumRow, tracks []deezer.Track) {
+func (s *Server) addAlbumPlays(albumID string, row spotifyAlbumRow, tracks []deezer.Track, mayLoad bool) {
 	if row.spotifyID != "" {
 		for i := range tracks {
 			tracks[i].Plays = row.plays[tracks[i].ID]
 		}
 	}
-	s.playsFromAlbums(tracks, func(t deezer.Track) bool { return borrowed(t, albumID) })
+	s.playsFromAlbums(tracks, func(t deezer.Track) bool { return borrowed(t, albumID) }, mayLoad)
 }
 
-func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) bool) {
+func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) bool, mayLoad bool) {
 	if s.Spotify == nil {
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) playsFromAlbums(tracks []deezer.Track, want func(deezer.Track) 
 		}
 	}
 	for _, id := range from {
-		if _, known := plays[id]; !known {
+		if _, known := plays[id]; mayLoad && !known {
 			s.loadSpotifyAlbumSoon(id)
 		}
 	}
@@ -193,7 +193,7 @@ func (s *Server) handleAlbumSpotify(w http.ResponseWriter, r *http.Request) {
 		if row.spotifyID != "" {
 			reply.Label, reply.Copyright = row.label, row.copyright
 		}
-		s.addAlbumPlays(id, row, tracks)
+		s.addAlbumPlays(id, row, tracks, true)
 		for _, t := range tracks {
 			if t.Plays > 0 {
 				reply.Plays[t.ID] = t.Plays
