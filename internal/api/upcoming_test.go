@@ -107,6 +107,18 @@ func TestUpcoming_CardAndPreview(t *testing.T) {
 	call(t, f.router, "GET", "/api/discover/artists/bad/upcoming", f.token, "", http.StatusBadRequest)
 }
 
+func TestUpcoming_OneSongIsNotListedTwice(t *testing.T) {
+	f := newUpcomingServer(t, time.Now().Add(48*time.Hour))
+	f.db.Exec(`UPDATE spotify_artists SET upcoming = jsonb_set(upcoming, '{tracks}', (upcoming->'tracks') || (upcoming->'tracks'->0) || (upcoming->'tracks'->2)) WHERE deezer_id = '100'`)
+	var ids []string
+	for _, tr := range f.preview(t).Tracks {
+		ids = append(ids, tr.ID)
+	}
+	if got := strings.Join(ids, ","); got != "101,,103,,,," {
+		t.Errorf("songs = %q, want each released song once", got)
+	}
+}
+
 func TestUpcoming_GivesWayToTheReleaseOnDeezer(t *testing.T) {
 	releaseAt := time.Now().Add(-3 * time.Hour)
 	f := newUpcomingServer(t, releaseAt)

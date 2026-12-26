@@ -264,13 +264,15 @@ func (s *Server) alreadyOut(announced []deezer.Track, artistID string, albums []
 	}
 	known := slices.Concat(cloneTracks(top), s.spotifyTop(artistID))
 	out := make([]deezer.Track, len(announced))
+	listed := map[string]bool{}
 	for i, t := range announced {
-		same := func(x deezer.Track) bool { return isCredited(artistID, x) && sameRecording(t, x) }
+		same := func(x deezer.Track) bool { return !listed[x.ID] && isCredited(artistID, x) && sameRecording(t, x) }
 		if j := slices.IndexFunc(known, same); j >= 0 {
 			out[i] = known[j]
-			continue
+		} else {
+			out[i] = s.fromSingle(t, albums, same)
 		}
-		out[i] = s.fromSingle(t, albums, same)
+		listed[out[i].ID] = true
 	}
 	return out
 }
