@@ -589,6 +589,11 @@
   .cols-btn:focus-visible {
     opacity: 1;
   }
+  @media (hover: none) {
+    .cols-btn {
+      opacity: 1;
+    }
+  }
   .head,
   .row {
     display: grid;
