@@ -112,6 +112,10 @@ func (s *Server) arrangeOwn(v viewer, a *deezer.Album, own []deezer.Track, list 
 	for _, t := range own {
 		byID[t.ID] = t
 	}
+	find := s.playedTrack
+	if v.editing {
+		find = s.catalogTrack
+	}
 	out := make([]deezer.Track, 0, len(list)+len(own))
 	placed := map[string]bool{}
 	disc := 1
@@ -128,7 +132,7 @@ func (s *Server) arrangeOwn(v viewer, a *deezer.Album, own []deezer.Track, list 
 			out = append(out, t)
 			continue
 		}
-		t, err := s.catalogTrack(v, id)
+		t, err := find(v, id)
 		if errors.Is(err, errNotFound) {
 			continue
 		}
@@ -241,7 +245,7 @@ func (s *Server) trackDurations(ids []string) map[string]int {
 		if _, ok := out[id]; ok || isLocalID(id) {
 			continue
 		}
-		if t, err := s.Deezer.GetTrack(id); err == nil {
+		if t, err := s.deezerOrSavedTrack(id); err == nil {
 			out[id] = t.DurationMs
 		}
 	}
@@ -268,7 +272,7 @@ func (s *Server) explicitTracks(ids []string) map[string]bool {
 		if edited[id] || isLocalID(id) {
 			continue
 		}
-		if t, err := s.Deezer.GetTrack(id); err == nil {
+		if t, err := s.deezerOrSavedTrack(id); err == nil {
 			out[id] = t.Explicit
 		}
 	}

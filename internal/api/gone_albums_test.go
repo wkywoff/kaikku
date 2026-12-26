@@ -179,6 +179,26 @@ func TestAlbumDeletedFromDeezerKeepsTheAdminsTracklist(t *testing.T) {
 	}
 }
 
+func TestOwnReleaseKeepsASongDeletedFromDeezer(t *testing.T) {
+	g := newGoneAlbumTest(t)
+	rel := seedOwnRelease(t, g.db, g.me, false)
+	g.exec(`UPDATE albums SET tracklist = $2 WHERE deezer_id = $1`, rel.album, "{"+rel.tracks[0]+",610,"+rel.tracks[1]+"}")
+	g.like(610, 63, 1, "")
+	var page albumPageView
+	json.Unmarshal(call(t, g.router, "GET", "/api/discover/albums/"+rel.album, g.token, "", http.StatusOK), &page)
+	want := fmt.Sprintf(`%s "Own EP" by Own Artist, gone false: %s First, 610 Song 610, %s Second`, rel.album, rel.tracks[0], rel.tracks[1])
+	if got := page.String(); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if page.Album.NbTracks != 3 || page.Tracks[1].TrackNo != 2 || page.Tracks[1].Album != "Own EP" {
+		t.Errorf("%d songs, the deleted one: %+v", page.Album.NbTracks, page.Tracks[1])
+	}
+	cards, err := g.srv.localAlbumCards([]string{rel.album})
+	if err != nil || len(cards) != 1 || cards[0].DurationSec != page.Album.DurationSec {
+		t.Errorf("the card is %+v, %v; the page lasts %d s", cards, err, page.Album.DurationSec)
+	}
+}
+
 func TestAlbumPutOutAgainOpensAsTheNewRelease(t *testing.T) {
 	g := newGoneAlbumTest(t)
 	g.titles[68] = "Release 62 (Deluxe)"
