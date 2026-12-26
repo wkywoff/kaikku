@@ -38,7 +38,7 @@
   let hiddenFor = '';
   $: if (baseKey !== hiddenFor) {
     hiddenFor = baseKey;
-    hidden = loadHidden(baseKey);
+    hidden = header ? loadHidden(baseKey) : [];
   }
   $: albumCol = showAlbum && !hidden.includes('album');
   $: addedCol = showAdded && !hidden.includes('added');

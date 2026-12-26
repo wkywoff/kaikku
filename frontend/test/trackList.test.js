@@ -70,3 +70,15 @@ test('discs are headed where they start, whatever block of rows that falls into'
   assert.equal(order[order.indexOf('disc 3') + 1], 13);
   assert.equal(order.filter((x) => typeof x === 'string').length, 3);
 });
+
+test('columns hidden in one list stay in lists without a header to bring them back', async () => {
+  const { localStorage: before } = global;
+  global.localStorage = { ...before, getItem: (key) => (key === 'kaikku_tracklist_hidden' ? '{"list+plays":["plays","duration"]}' : null) };
+  try {
+    const played = () => songs(2, () => ({ plays: 1234567 }));
+    assert.doesNotMatch((await draw(played(), { showPlays: true })).html, /1,234,567/);
+    assert.match((await draw(played(), { showPlays: true, header: false })).html, /1,234,567/);
+  } finally {
+    global.localStorage = before;
+  }
+});
