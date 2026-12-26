@@ -66,6 +66,19 @@ func (s *Server) albumOrCopy(id string) (album *deezer.Album, reissue string, er
 	return kept.album, kept.reissue, nil
 }
 
+func (s *Server) savedUnderOldIDs(userID, albumID string) []string {
+	old, err := s.idList(`
+		SELECT DISTINCT a.deezer_id FROM saved_albums a JOIN track_checks c ON c.album_id = a.deezer_id
+		 WHERE a.user_id = $1 AND a.deezer_id <> $2 AND c.successor->>'album_id' = $2`, userID, albumID)
+	if err != nil {
+		log.Printf("old releases of album %s: %v", albumID, err)
+	}
+	return slices.DeleteFunc(old, func(id string) bool {
+		kept, ok := s.keptAlbum(id)
+		return !ok || kept.reissue != albumID
+	})
+}
+
 type keptAlbum struct {
 	album   *deezer.Album
 	tracks  []deezer.Track

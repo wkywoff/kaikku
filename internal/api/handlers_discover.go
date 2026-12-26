@@ -268,7 +268,7 @@ func (s *Server) handleDiscoverAlbum(w http.ResponseWriter, r *http.Request) {
 	pending := s.addAlbumSpotify(album, tracks, !opened.gone && !fromApp(r))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"album": album, "tracks": tracks, "versions": s.albumVersions(r, album), "gone": opened.gone,
-		"spotify_pending": pending, "names_pending": namesPending,
+		"spotify_pending": pending, "names_pending": namesPending, "saved_as": s.savedUnderOldIDs(currentUser(r), album.ID),
 	})
 }
 

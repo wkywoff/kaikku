@@ -87,12 +87,13 @@
 
   async function loadDeezer(id) {
     const answer = await api.discoverAlbum(id);
-    const { album: a, versions, draft, editable, gone, spotify_pending, names_pending } = answer;
+    const { album: a, versions, draft, editable, gone, spotify_pending, names_pending, saved_as } = answer;
     const contributors = a.contributors?.length ? a.contributors : [{ id: a.artist_id, name: a.artist_name }];
     return {
       album: {
         deezerId: a.id,
         openedAs: id,
+        savedAs: saved_as || [],
         libraryId: a.library_id || null,
         title: a.title,
         type: a.record_type,
@@ -126,7 +127,7 @@
     tint.from(album.coverUrl);
   }
 
-  $: idsHere = album ? [album.openedAs, album.deezerId] : [$navStore.id];
+  $: idsHere = album ? [album.openedAs, album.deezerId, ...album.savedAs] : [$navStore.id];
   $: savedAs = idsHere.find((id) => $savedAlbumIds.has(id));
   $: saved = !!savedAs;
 
@@ -235,7 +236,7 @@
       <Shuffle size={28} />
     </button>
     {#if album.deezerId}
-      <button class="icon-btn big save" class:saved title={$t(saved ? 'album.unsave' : 'album.save')} aria-label={$t(saved ? 'album.unsave' : 'album.save')} aria-pressed={saved} on:click={() => toggleSaveAlbum(savedAs || album.deezerId)}>
+      <button class="icon-btn big save" class:saved title={$t(saved ? 'album.unsave' : 'album.save')} aria-label={$t(saved ? 'album.unsave' : 'album.save')} aria-pressed={saved} on:click={() => toggleSaveAlbum(album.deezerId, idsHere)}>
         {#if saved}<CircleCheck size={32} />{:else}<CirclePlus size={32} />{/if}
       </button>
     {/if}

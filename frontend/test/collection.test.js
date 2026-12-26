@@ -78,7 +78,7 @@ function hold(request) {
 const { refreshAfterOutage } = await import('../src/lib/refresh.js');
 const { loadAccount } = await import('../src/lib/stores/account.js');
 const { me } = await import('../src/lib/stores/me.js');
-const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleFollowPerson, addToPlaylist: copyInto, createPlaylist } =
+const { likedIds, likedCount, savedAlbumIds, followedIds, playlists, collectionLoaded, collectionTried, playlistsLoaded, loadCollection, toggleLike, toggleSaveAlbum, toggleFollowPerson, addToPlaylist: copyInto, createPlaylist } =
   await import('../src/lib/stores/collection.js');
 const { toasts } = await import('../src/lib/stores/toast.js');
 
@@ -307,4 +307,17 @@ test('a playlist deleted meanwhile is not asked again and again', async () => {
   assert.equal(await copyInto({ id: 'deleted', title: 'Deleted' }, numbered(120)), false);
   assert.equal(requestsTo('deleted'), 1);
   assert.equal(get(toasts).text, 'playlist not found');
+});
+
+test('one press removes an album saved under its old and its new ID', async () => {
+  server.albums = ['62', '68', 'a1'];
+  await loadCollection();
+  asked.length = 0;
+  await toggleSaveAlbum('62', ['62', '62', '68']);
+  assert.deepEqual([...get(savedAlbumIds)], ['a1']);
+  assert.deepEqual(asked, ['DELETE /api/me/albums/62', 'DELETE /api/me/albums/68']);
+  asked.length = 0;
+  await toggleSaveAlbum('62', ['62', '62', '68']);
+  assert.deepEqual([...get(savedAlbumIds)].sort(), ['62', 'a1']);
+  assert.deepEqual(asked, ['PUT /api/me/albums/62']);
 });

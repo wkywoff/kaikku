@@ -97,9 +97,10 @@ func (g *goneAlbumTest) savedAlbum(album int) {
 }
 
 type albumPageView struct {
-	Album  deezer.Album
-	Tracks []deezer.Track
-	Gone   bool
+	Album   deezer.Album
+	Tracks  []deezer.Track
+	Gone    bool
+	SavedAs []string `json:"saved_as"`
 }
 
 func (p albumPageView) String() string {
@@ -305,6 +306,19 @@ func TestSavedAlbumKeepsItsIDWhenPutOutAgain(t *testing.T) {
 	if c.get("star", url.Values{"albumId": {"al68"}}); saved() != "68 68" || !slices.Equal(starred(), []string{"al68"}) {
 		t.Errorf("saved by its old ID: %q, %v", saved(), starred())
 	}
+
+	savedAs := func(album int) string { return strings.Join(g.page(album).SavedAs, ", ") }
+	if got := savedAs(62); got != "68" {
+		t.Errorf("the page of the new release doesn't know it is saved as 68: %q", got)
+	}
+	g.titles[69] = "Release 62"
+	g.savedAlbum(69)
+	g.like(603, 69, 1, "DELETED")
+	g.exec(`INSERT INTO track_checks (deezer_id, album_id, successor_id, successor) VALUES ('612', '69', '602', '{"id":"602","album":"Release 62","album_id":"62"}')`)
+	if got := savedAs(62); got != "68" {
+		t.Errorf("a saved release with a song that is nowhere else counts as the new one: %q", got)
+	}
+	g.exec(`DELETE FROM saved_albums WHERE deezer_id = '69'`)
 
 	g.exec(`UPDATE saved_albums SET meta = meta || '{"id":"62"}'`)
 	var library struct{ Albums []deezer.Album }

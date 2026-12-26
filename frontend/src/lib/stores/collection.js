@@ -103,10 +103,11 @@ export async function toggleLike(deezerId) {
   }
 }
 
-export async function toggleSaveAlbum(deezerId) {
-  const on = !get(savedAlbumIds).has(deezerId);
+export async function toggleSaveAlbum(deezerId, oldIds = []) {
+  const saved = [...new Set([deezerId, ...oldIds])].filter((id) => get(savedAlbumIds).has(id));
+  const on = saved.length === 0;
   try {
-    await press(savedAlbumIds, [deezerId], on, () => (on ? api.saveAlbum(deezerId) : api.unsaveAlbum(deezerId)));
+    await press(savedAlbumIds, on ? [deezerId] : saved, on, () => (on ? api.saveAlbum(deezerId) : Promise.all(saved.map((id) => api.unsaveAlbum(id)))));
     toast(tr(on ? 'collection.albumSaved' : 'collection.albumRemoved'));
   } catch (e) {
     toast(e.message, 'error');
