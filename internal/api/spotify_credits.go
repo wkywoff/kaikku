@@ -50,7 +50,7 @@ func (s *Server) handleTrackCredits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var performers []deezer.ArtistRef
-	if t, err := s.Deezer.GetTrack(id); err == nil {
+	if t, err := s.deezerOrSavedTrack(id); err == nil {
 		tracks := []deezer.Track{*t}
 		s.overlayFor(nil, nil, tracks)
 		performers = trackArtists(tracks[0])
@@ -127,7 +127,7 @@ func (s *Server) knownSpotifyTrack(id string) (string, error) {
 }
 
 func (s *Server) spotifyTrackByISRC(ctx context.Context, id string) (string, error) {
-	t, err := s.Deezer.GetTrack(id)
+	t, err := s.deezerOrSavedTrack(id)
 	if err != nil {
 		return "", err
 	}

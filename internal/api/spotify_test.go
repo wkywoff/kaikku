@@ -1384,6 +1384,21 @@ func TestSpotify_TrackCredits(t *testing.T) {
 	}
 }
 
+func TestSpotify_CreditsOfADeletedSong(t *testing.T) {
+	f := newSpotifyTestServer(t)
+	call(t, f.router, "GET", "/api/discover/tracks/351/credits", f.token, "", http.StatusNotFound)
+	if _, err := f.db.Exec(`INSERT INTO liked_tracks (user_id, deezer_id, meta)
+		SELECT id, '351', '{"title":"Deleted","artist":"Test Band","artist_id":"50","isrc":"USRC10000030"}' FROM users LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	call(t, f.router, "GET", "/api/discover/tracks/351/credits", f.token, "", http.StatusOK)
+	var spotifyID string
+	f.db.QueryRow(`SELECT spotify_id FROM spotify_credits WHERE deezer_id = '351'`).Scan(&spotifyID)
+	if spotifyID != "6OnlyOnlyOnlyOnlyOnly6" {
+		t.Errorf("the song on Spotify = %q", spotifyID)
+	}
+}
+
 func TestSpotify_AlbumPlaysFollowTheShownTracklist(t *testing.T) {
 	f := newSpotifyTestServer(t)
 	var artistID string
