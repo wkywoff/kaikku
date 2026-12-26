@@ -570,6 +570,10 @@ func (s *Server) handleDeezerStream(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, resp["url"].(string), http.StatusFound)
 			return
 		}
+		if s.Streams.recentlyNotFound(deezerID) {
+			http.Error(w, "the song was not found on YouTube", http.StatusNotFound)
+			return
+		}
 		if err := s.startStream(deezerID); err == sql.ErrNoRows {
 			http.Error(w, "track is not queued", http.StatusNotFound)
 			return

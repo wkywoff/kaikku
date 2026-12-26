@@ -436,6 +436,11 @@ func TestDeezerStream_NotFoundIsRemembered(t *testing.T) {
 	if res.StatusCode != http.StatusNotFound || body.Reason != "not_found" {
 		t.Fatalf("second request: %d %+v", res.StatusCode, body)
 	}
+	again := getAudio(t, ts.URL+link.URL, "")
+	again.Body.Close()
+	if again.StatusCode != http.StatusNotFound || src.calls.Load() != 1 {
+		t.Errorf("a link prepared earlier: %d after %d searches, want 404 after one", again.StatusCode, src.calls.Load())
+	}
 	srv.Streams.clearNotFound("12345")
 	if srv.Streams.recentlyNotFound("12345") {
 		t.Fatal("cleared")
