@@ -123,7 +123,7 @@
       </div>
       <div class="progress">
         <span class="num time">{formatTime(s.currentTime)}</span>
-        <Slider value={$smoothTime} max={s.duration || 0} step={0.1} label={$t('player.position')} on:change={(e) => player.seek(e.detail)} />
+        <Slider value={$smoothTime} max={s.duration || 0} step={0.1} label={$t('player.position')} formatPeek={formatTime} on:change={(e) => player.seek(e.detail)} />
         <span class="num time">{formatTime(s.duration)}</span>
       </div>
     </div>

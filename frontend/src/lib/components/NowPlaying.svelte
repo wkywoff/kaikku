@@ -484,7 +484,7 @@
 
           <div class="dock" bind:this={dock} bind:clientHeight={dockH}>
             <div class="progress">
-              <Slider value={$smoothTime} max={s.duration || 0} step={0.1} label={$t('player.position')} on:change={(e) => player.seek(e.detail)} />
+              <Slider value={$smoothTime} max={s.duration || 0} step={0.1} label={$t('player.position')} formatPeek={formatTime} on:change={(e) => player.seek(e.detail)} />
               <div class="times num"><span>{formatTime(s.currentTime)}</span><span>{formatTime(s.duration)}</span></div>
             </div>
 
