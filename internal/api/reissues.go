@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -137,7 +138,7 @@ func (s *Server) checkGoneTrack(ctx context.Context, id string, known deezer.Tra
 	if gone, err := s.Deezer.AlbumGone(known.AlbumID); err != nil || !gone {
 		return check, err
 	}
-	if known.CoverURL != "" {
+	if strings.HasPrefix(known.CoverURL, "http") {
 		gone, err := s.Deezer.CoverGone(known.CoverURL)
 		if err != nil {
 			return check, err

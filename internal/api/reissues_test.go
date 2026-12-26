@@ -142,6 +142,21 @@ func TestReissueIsFoundAgainAfterItWasPlayed(t *testing.T) {
 	}
 }
 
+func TestReissueIsFoundWhenTheCopyHasACoverOfOurOwn(t *testing.T) {
+	db, router, token, srv, _ := reissueServer(t)
+	meta := savedSong(609, 63, "MOVED", "/media/covers/custom/00112233445566778899aabbccddeeff.jpg")
+	if _, err := db.Exec(`INSERT INTO plays (user_id, deezer_id, meta, context_kind, context_id) VALUES ($1, '609', $2, 'album', '63')`,
+		userIDOf(t, router, token), meta); err != nil {
+		t.Fatal(err)
+	}
+	srv.reissueBatch(context.Background())
+	var state string
+	db.QueryRow(`SELECT COALESCE(successor_id, '-') || ' ' || (dead_cover IS NOT NULL)::text FROM track_checks WHERE deezer_id = '609'`).Scan(&state)
+	if state != "602 false" {
+		t.Errorf("check: %q, want the new song and no dead cover", state)
+	}
+}
+
 func TestReissuedSongTakesTheNewRelease(t *testing.T) {
 	db, router, token, srv, cdn := reissueServer(t)
 	me := userIDOf(t, router, token)
