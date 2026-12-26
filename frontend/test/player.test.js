@@ -1936,6 +1936,44 @@ test('Next pressed twice, or as the song ends, plays the first song autoplay fin
   }
 });
 
+test('autoplay asks again at the end of the song and on Next after a lost request', async () => {
+  settings.set('crossfade', false);
+  settings.set('autoplay', true);
+  let calls = 0;
+  let failing = 0;
+  player.setHooks({
+    autoplay: async () => {
+      if (++calls <= failing) throw new Error('Failed to fetch');
+      return [{ id: 'later', title: 'Similar' }];
+    },
+  });
+  const lastSeconds = async (failures) => {
+    calls = 0;
+    failing = failures;
+    await player.playQueue([{ id: 'lone', title: 'Last' }]);
+    const el = elementWith('lone');
+    el.duration = 200;
+    for (el.currentTime = 192; el.currentTime < 195; el.currentTime++) {
+      el.dispatch('timeupdate');
+      await pass();
+    }
+    assert.equal(calls, 1, 'not on every tick');
+    el.finish();
+    await pass(5);
+  };
+  try {
+    await lastSeconds(1);
+    assert.deepEqual([calls, stateOf().index, stateOf().isPlaying], [2, 1, true]);
+    await lastSeconds(2);
+    assert.deepEqual([calls, stateOf().index, stateOf().isPlaying], [2, 0, false]);
+    await player.next();
+    assert.deepEqual([calls, stateOf().index, stateOf().isPlaying], [3, 1, true]);
+  } finally {
+    settings.set('autoplay', false);
+    player.setHooks({ autoplay: null });
+  }
+});
+
 test('adding an album to the queue saves the queue once', async () => {
   const { queueRows } = await import('../src/lib/library.js');
   settings.set('crossfade', false);

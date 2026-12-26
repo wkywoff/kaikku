@@ -851,6 +851,7 @@ function createPlayerStore() {
   async function continueWithAutoplay() {
     const seq = loadSeq;
     awaitedFrom = seq;
+    autoplayFailedAfter = null;
     await extendWithAutoplay();
     if (awaitedFrom === seq) awaitedFrom = null;
   }
