@@ -58,7 +58,7 @@
   $: albumTotal = data?.albums ?? data?.top_albums?.length ?? 0;
 
   const monthName = (m, l) => new Date(2000, m, 1).toLocaleDateString(l === 'en' ? 'en-US' : 'ru-RU', { month: 'long' });
-  const monthShort = (m, l) => new Date(2000, m, 1).toLocaleDateString(l === 'en' ? 'en-US' : 'ru-RU', { month: 'narrow' });
+  const monthShort = (m, l) => new Date(2000, m, 1).toLocaleDateString(l === 'en' ? 'en-US' : 'ru-RU', { month: 'short' }).replace('.', '');
 
   function persona(hours) {
     const parts = { night: [0, 6], morning: [6, 12], day: [12, 18], evening: [18, 24] };
@@ -211,20 +211,21 @@
       <section class="card months">
         <p class="kicker">{$t('wrapped.byMonth')}</p>
         {#if bestMonth >= 0}<p class="big-text">{$t('wrapped.bestMonth', { month: monthName(bestMonth, $lang) })}</p>{/if}
-        <div class="bars" role="img" aria-label={$t('wrapped.byMonth')}>
+        <ol class="month-bars">
           {#each data.months as m, i}
-            <div class="bar-col" title="{monthName(i, $lang)}: {m} {$t('wrapped.min')}">
-              <div class="bar" class:best={i === bestMonth} style:--share={m / maxMonth}></div>
-              <span>{monthShort(i, $lang)}</span>
-            </div>
+            <li class:best={i === bestMonth} style:--share={m / maxMonth}>
+              <span class="month">{monthShort(i, $lang)}</span>
+              <span class="bar"></span>
+              <span class="minutes num">{num(m, $lang)}</span>
+            </li>
           {/each}
-        </div>
+        </ol>
       </section>
 
       <section class="card hours">
         <p class="kicker">{$t('wrapped.byHour')}</p>
         <p class="big-text">{$t(`wrapped.persona.${persona(data.hours)}`)}</p>
-        <div class="bars hours-bars" role="img" aria-label={$t('wrapped.byHour')}>
+        <div class="bars" role="img" aria-label={$t('wrapped.byHour')}>
           {#each data.hours as h, i}
             <div class="bar-col" title="{i}:00 — {h}">
               <div class="bar" style:--share={h / maxHour}></div>
@@ -470,15 +471,81 @@
   .rows {
     margin: 0 -12px;
   }
+  .months {
+    container-type: inline-size;
+  }
+  .months,
+  .hours {
+    --bar-max: 160px;
+  }
+  .bar {
+    border-radius: 4px 4px 0 0;
+    background: rgba(255, 255, 255, 0.45);
+  }
+  .best .bar {
+    background: #fff;
+  }
+  .month-bars {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .month-bars li {
+    display: contents;
+  }
+  .month-bars .bar {
+    width: calc(var(--share) * 100%);
+    min-width: 2px;
+    height: 16px;
+    border-radius: 0 4px 4px 0;
+  }
+  .month {
+    font-size: 11px;
+    opacity: 0.8;
+    text-transform: uppercase;
+  }
+  .minutes {
+    font-size: 13px;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+  }
+  @container (min-width: 640px) {
+    .month-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .month-bars li {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .month-bars .bar {
+      width: 100%;
+      height: calc(var(--share) * var(--bar-max));
+      min-height: 2px;
+      border-radius: 4px 4px 0 0;
+    }
+    .minutes {
+      order: -1;
+    }
+    .month {
+      order: 1;
+    }
+  }
   .bars {
     display: flex;
     align-items: flex-end;
-    gap: 6px;
-    --bar-max: 160px;
-    margin-top: 12px;
-  }
-  .hours-bars {
     gap: 3px;
+    margin-top: 12px;
   }
   .bar-col {
     flex: 1;
@@ -487,21 +554,15 @@
     align-items: center;
     gap: 6px;
   }
-  .bar {
+  .bar-col .bar {
     width: 100%;
     height: calc(var(--share) * var(--bar-max));
     min-height: 2px;
-    border-radius: 4px 4px 0 0;
-    background: rgba(255, 255, 255, 0.45);
-  }
-  .bar.best {
-    background: #fff;
   }
   .bar-col span {
     height: 14px;
     font-size: 11px;
     opacity: 0.8;
-    text-transform: uppercase;
   }
   .fact-grid {
     display: grid;
@@ -536,7 +597,8 @@
       width: 140px;
       height: 140px;
     }
-    .bars {
+    .months,
+    .hours {
       --bar-max: 120px;
     }
   }
