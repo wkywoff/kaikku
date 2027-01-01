@@ -214,7 +214,7 @@
         <div class="bars" role="img" aria-label={$t('wrapped.byMonth')}>
           {#each data.months as m, i}
             <div class="bar-col" title="{monthName(i, $lang)}: {m} {$t('wrapped.min')}">
-              <div class="bar" class:best={i === bestMonth} style="height: {(m / maxMonth) * 100}%"></div>
+              <div class="bar" class:best={i === bestMonth} style:--share={m / maxMonth}></div>
               <span>{monthShort(i, $lang)}</span>
             </div>
           {/each}
@@ -227,7 +227,7 @@
         <div class="bars hours-bars" role="img" aria-label={$t('wrapped.byHour')}>
           {#each data.hours as h, i}
             <div class="bar-col" title="{i}:00 — {h}">
-              <div class="bar" style="height: {(h / maxHour) * 100}%"></div>
+              <div class="bar" style:--share={h / maxHour}></div>
               <span>{i % 6 === 0 ? i : ''}</span>
             </div>
           {/each}
@@ -474,7 +474,7 @@
     display: flex;
     align-items: flex-end;
     gap: 6px;
-    height: 180px;
+    --bar-max: 160px;
     margin-top: 12px;
   }
   .hours-bars {
@@ -482,15 +482,14 @@
   }
   .bar-col {
     flex: 1;
-    height: 100%;
     display: flex;
     flex-direction: column;
-    justify-content: flex-end;
     align-items: center;
     gap: 6px;
   }
   .bar {
     width: 100%;
+    height: calc(var(--share) * var(--bar-max));
     min-height: 2px;
     border-radius: 4px 4px 0 0;
     background: rgba(255, 255, 255, 0.45);
@@ -538,7 +537,7 @@
       height: 140px;
     }
     .bars {
-      height: 140px;
+      --bar-max: 120px;
     }
   }
 </style>
