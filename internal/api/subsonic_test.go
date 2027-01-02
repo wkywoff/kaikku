@@ -464,6 +464,25 @@ func TestSubsonicAlbumEntriesHaveNameSongsAndLength(t *testing.T) {
 	}
 }
 
+func TestSubsonicEmptyAlbumListIsStillAList(t *testing.T) {
+	_, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	empty := func(why string, params url.Values) {
+		t.Helper()
+		for method, list := range map[string]string{"getAlbumList": "albumList", "getAlbumList2": "albumList2"} {
+			if albums, ok := c.get(method, params)[list].(map[string]any)["album"].([]any); !ok || len(albums) != 0 {
+				t.Errorf("%s, %s: albums = %v, want []", why, method, albums)
+			}
+		}
+	}
+	for _, typ := range []string{"newest", "recent", "frequent", "random", "starred", "alphabeticalByName", "alphabeticalByArtist", "byYear"} {
+		empty("nothing saved or played, "+typ, url.Values{"type": {typ}})
+	}
+	c.get("star", url.Values{"albumId": {"al9"}})
+	empty("no album from those years", url.Values{"type": {"byYear"}, "fromYear": {"1950"}, "toYear": {"1960"}})
+	empty("past the last page", url.Values{"type": {"alphabeticalByName"}, "offset": {"500"}, "size": {"500"}})
+}
+
 func TestSubsonicStreamDownloaded(t *testing.T) {
 	srv, _, token, _ := newStreamTestServer(t)
 	db, router := srv.DB, NewRouter(srv)

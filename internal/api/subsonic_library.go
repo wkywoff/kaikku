@@ -432,11 +432,11 @@ func subsonicAlbumList(c *subCtx, id3 bool) error {
 	albums = page(albums, c.intParam("offset", 0, 1<<20), c.intParam("size", 10, 500))
 	if id3 {
 		return c.ok("albumList2", struct {
-			Albums []subAlbumID3 `xml:"album" json:"album,omitempty"`
+			Albums []subAlbumID3 `xml:"album" json:"album"`
 		}{c.albums(albums)})
 	}
 	return c.ok("albumList", struct {
-		Albums []subAlbumDir `xml:"album" json:"album,omitempty"`
+		Albums []subAlbumDir `xml:"album" json:"album"`
 	}{c.albumDirs(albums)})
 }
 
