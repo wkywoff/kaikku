@@ -188,6 +188,12 @@ func subsonicUpdatePlaylist(c *subCtx) error {
 	if v, ok := c.r.Form["public"]; ok {
 		fields["is_public"] = v[0] == "true"
 	}
+	changesSongs := c.r.Form.Has("songIdToAdd") || c.r.Form.Has("songIndexToRemove")
+	if changesSongs && len(fields) > 0 {
+		if p, err := c.s.visiblePlaylist(c.userID, id); err == nil && !p.Mine {
+			clear(fields)
+		}
+	}
 	if len(fields) > 0 {
 		if err := c.call(c.s.handleUpdatePlaylist, "PUT", "/", map[string]string{"id": id}, fields, nil); err != nil {
 			return err

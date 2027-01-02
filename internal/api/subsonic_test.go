@@ -914,6 +914,54 @@ func TestSubsonicUpdatePlaylist_RefusedChangesNothing(t *testing.T) {
 	}
 }
 
+func TestSubsonicUpdatePlaylist_CollaboratorsAppSendsTheNameToo(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	owner := newSubClient(t, router, token)
+	friend := newSubClient(t, router, invitedUser(t, router, token, "name-friend"))
+	stranger := newSubClient(t, router, invitedUser(t, router, token, "name-stranger"))
+	id := owner.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345", "t888"}})["playlist"].(map[string]any)["id"].(string)
+	if _, err := db.Exec(`INSERT INTO playlist_collaborators (playlist_id, user_id) SELECT $1, id FROM users WHERE username = 'name-friend'`, strings.TrimPrefix(id, subPlaylist)); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(who *subClient, change url.Values) int {
+		change.Set("f", "json")
+		change.Set("playlistId", id)
+		return subErrorCode(t, who.raw("updatePlaylist", change))
+	}
+	is := func(after, name string, songs ...string) {
+		t.Helper()
+		p := owner.get("getPlaylist", url.Values{"id": {id}})["playlist"].(map[string]any)
+		if got := ids(jsonList(t, p, "entry")); p["name"] != name || p["comment"] != nil || p["public"] != false || !slices.Equal(got, songs) {
+			t.Errorf("after %s: %q, comment %v, public %v, %v; want %q with %v", after, p["name"], p["comment"], p["public"], got, name, songs)
+		}
+	}
+	for _, x := range []struct {
+		what   string
+		change url.Values
+		songs  []string
+	}{
+		{"adding a song", url.Values{"name": {"Road"}, "songIdToAdd": {"t501"}}, []string{"t12345", "t888", "t501"}},
+		{"removing one", url.Values{"name": {"A name from before"}, "comment": {"old"}, "public": {"true"}, "songIndexToRemove": {"0"}}, []string{"t888", "t501"}},
+		{"reordering", url.Values{"name": {"Road"}, "songIndexToRemove": {"0", "1"}, "songIdToAdd": {"t501", "t888"}}, []string{"t501", "t888"}},
+	} {
+		if code := edit(friend, x.change); code != -1 {
+			t.Errorf("a collaborator %s: code %d", x.what, code)
+		}
+		is("a collaborator "+x.what, "Road", x.songs...)
+	}
+	if code := edit(friend, url.Values{"name": {"Mine now"}}); code != subErrForbidden {
+		t.Errorf("a collaborator renaming: code %d, want %d", code, subErrForbidden)
+	}
+	if code := edit(stranger, url.Values{"name": {"Road"}, "songIdToAdd": {"t501"}}); code != subErrNotFound {
+		t.Errorf("a stranger adding a song: code %d, want %d", code, subErrNotFound)
+	}
+	is("refused edits", "Road", "t501", "t888")
+	if code := edit(owner, url.Values{"name": {"Road trip"}, "songIdToAdd": {"t12345"}}); code != -1 {
+		t.Errorf("the owner renaming and adding: code %d", code)
+	}
+	is("the owner's edit", "Road trip", "t501", "t888", "t12345")
+}
+
 func TestSubsonicUpdatePlaylist_RemovesTheRowsTheAppNamed(t *testing.T) {
 	db, router, token := newTestRouter(t)
 	c := newSubClient(t, router, token)
