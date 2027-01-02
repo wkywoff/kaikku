@@ -145,14 +145,27 @@ func TestSubsonicLogin(t *testing.T) {
 	}
 }
 
-func TestSubsonicLoginThrottled(t *testing.T) {
+func TestSubsonicRightPasswordWorksAfterFailedAttempts(t *testing.T) {
 	_, router, token := newTestRouter(t)
-	c := newSubClient(t, router, token)
-	for range loginFreeAttempts {
-		c.raw("ping", url.Values{"f": {"json"}, "p": {"wrong"}})
+	old, c := newSubClient(t, router, token), newSubClient(t, router, token)
+	refusal := func() string {
+		t.Helper()
+		e, _ := subResponse(t, old.raw("ping", url.Values{"f": {"json"}}))["error"].(map[string]any)
+		if e["code"] != float64(subErrWrongCreds) {
+			t.Fatalf("the old password: %v, want code 40", e)
+		}
+		return e["message"].(string)
 	}
-	if code := subErrorCode(t, c.raw("ping", url.Values{"f": {"json"}})); code != subErrWrongCreds {
-		t.Errorf("right password during the pause: code %d, want 40", code)
+	first := refusal()
+	for range 2 * loginFreeAttempts {
+		refusal()
+	}
+	if refusal() == first {
+		t.Error("the app with the old password isn't told about the many attempts")
+	}
+	c.get("ping", nil)
+	if got := refusal(); got != first {
+		t.Errorf("after the right password: %q, want the count to start over", got)
 	}
 }
 

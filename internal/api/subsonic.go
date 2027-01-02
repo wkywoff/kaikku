@@ -124,11 +124,6 @@ func (c *subCtx) login() error {
 	if len(name) > 4*maxUsernameLen {
 		return subFail(subErrWrongCreds, "wrong username or app password")
 	}
-	now := time.Now()
-	key := loginPairKey(name, clientIP(c.r))
-	if c.s.subsonicLogins.wait(key, now) > 0 {
-		return subFail(subErrWrongCreds, "too many failed attempts, try again later")
-	}
 	var id string
 	var admin bool
 	var sealed []byte
@@ -161,7 +156,11 @@ func (c *subCtx) login() error {
 	default:
 		return subMissing("p")
 	}
+	now, key := time.Now(), loginPairKey(name, clientIP(c.r))
 	if !ok || password == "" {
+		if c.s.subsonicLogins.wait(key, now) > 0 {
+			return subFail(subErrWrongCreds, "too many failed attempts, try again later")
+		}
 		c.s.subsonicLogins.failed(key, now)
 		return subFail(subErrWrongCreds, "wrong username or app password")
 	}

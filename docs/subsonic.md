@@ -15,8 +15,8 @@ extensions, so you can listen in apps such as Feishin (desktop), Amperfy
    those three values.
 
 Apps may send the password as a token with salt (the default) or as plain
-text (`p=` or `p=enc:`). API keys (`apiKey`) aren't supported. Failed
-logins are counted per username, as on the site.
+text (`p=` or `p=enc:`). API keys (`apiKey`) aren't supported. An app left
+open with an old password doesn't keep the others from signing in.
 
 ## What apps see
 
