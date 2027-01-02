@@ -99,6 +99,16 @@ type subAlbumID3 struct {
 	Songs          []subSong      `xml:"song" json:"song,omitempty"`
 }
 
+type subAlbumDir struct {
+	subAlbumID3
+	Parent    string `xml:"parent,attr,omitempty" json:"parent,omitempty"`
+	IsDir     bool   `xml:"isDir,attr" json:"isDir"`
+	Title     string `xml:"title,attr" json:"title"`
+	Album     string `xml:"album,attr" json:"album"`
+	AlbumID   string `xml:"albumId,attr" json:"albumId"`
+	MediaType string `xml:"mediaType,attr" json:"mediaType"`
+}
+
 type subArtistID3 struct {
 	ID             string        `xml:"id,attr" json:"id"`
 	Name           string        `xml:"name,attr" json:"name"`
@@ -321,13 +331,11 @@ func (c *subCtx) album(a deezer.Album, saved map[string]time.Time) subAlbumID3 {
 	return out
 }
 
-func (c *subCtx) albumDirs(albums []deezer.Album) []subSong {
-	var out []subSong
-	for _, a := range c.albums(albums) {
-		out = append(out, subSong{
-			ID: a.ID, Parent: a.ArtistID, IsDir: true, Title: a.Name, Album: a.Name, Artist: a.Artist,
-			Year: a.Year, CoverArt: a.CoverArt, Created: a.Created, Starred: a.Starred, AlbumID: a.ID, ArtistID: a.ArtistID,
-		})
+func (c *subCtx) albumDirs(albums []deezer.Album) []subAlbumDir {
+	found := c.albums(albums)
+	out := make([]subAlbumDir, len(found))
+	for i, a := range found {
+		out[i] = subAlbumDir{subAlbumID3: a, Parent: a.ArtistID, IsDir: true, Title: a.Name, Album: a.Name, AlbumID: a.ID, MediaType: "album"}
 	}
 	return out
 }

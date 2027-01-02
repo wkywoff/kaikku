@@ -292,14 +292,15 @@ func subsonicGetSong(c *subCtx) error {
 	return c.ok("song", s)
 }
 
+type subDirectory[T any] struct {
+	ID       string `xml:"id,attr" json:"id"`
+	Parent   string `xml:"parent,attr,omitempty" json:"parent,omitempty"`
+	Name     string `xml:"name,attr" json:"name"`
+	Starred  string `xml:"starred,attr,omitempty" json:"starred,omitempty"`
+	Children []T    `xml:"child" json:"child,omitempty"`
+}
+
 func subsonicGetMusicDirectory(c *subCtx) error {
-	type directory struct {
-		ID       string    `xml:"id,attr" json:"id"`
-		Parent   string    `xml:"parent,attr,omitempty" json:"parent,omitempty"`
-		Name     string    `xml:"name,attr" json:"name"`
-		Starred  string    `xml:"starred,attr,omitempty" json:"starred,omitempty"`
-		Children []subSong `xml:"child" json:"child,omitempty"`
-	}
 	id := c.param("id")
 	switch kind, raw := parseSubID(id); {
 	case kind == subArtist && validCatalogID(raw):
@@ -308,14 +309,14 @@ func subsonicGetMusicDirectory(c *subCtx) error {
 			return err
 		}
 		a := c.artists([]deezer.Artist{p.Artist}, nil)[0]
-		return c.ok("directory", directory{ID: a.ID, Name: a.Name, Starred: a.Starred, Children: c.albumDirs(p.Albums)})
+		return c.ok("directory", subDirectory[subAlbumDir]{ID: a.ID, Name: a.Name, Starred: a.Starred, Children: c.albumDirs(p.Albums)})
 	case kind == subAlbum && validCatalogID(raw):
 		p, err := c.albumPage(raw)
 		if err != nil {
 			return err
 		}
 		a := c.albumWithSongs(p)
-		return c.ok("directory", directory{ID: a.ID, Parent: a.ArtistID, Name: a.Name, Starred: a.Starred, Children: a.Songs})
+		return c.ok("directory", subDirectory[subSong]{ID: a.ID, Parent: a.ArtistID, Name: a.Name, Starred: a.Starred, Children: a.Songs})
 	}
 	return subFail(subErrNotFound, "no such directory: "+id)
 }
@@ -435,7 +436,7 @@ func subsonicAlbumList(c *subCtx, id3 bool) error {
 		}{c.albums(albums)})
 	}
 	return c.ok("albumList", struct {
-		Albums []subSong `xml:"album" json:"album,omitempty"`
+		Albums []subAlbumDir `xml:"album" json:"album,omitempty"`
 	}{c.albumDirs(albums)})
 }
 
@@ -455,7 +456,7 @@ func subsonicStarred(c *subCtx, id3 bool) error {
 	}
 	return c.ok("starred", struct {
 		Artists []subArtistPlain `xml:"artist" json:"artist,omitempty"`
-		Albums  []subSong        `xml:"album" json:"album,omitempty"`
+		Albums  []subAlbumDir    `xml:"album" json:"album,omitempty"`
 		Songs   []subSong        `xml:"song" json:"song,omitempty"`
 	}{artistsPlain(artists), c.albumDirs(lib.albums), songs})
 }
@@ -542,7 +543,7 @@ func subsonicSearch(c *subCtx, id3 bool) error {
 	}
 	return c.ok("searchResult2", struct {
 		Artists []subArtistPlain `xml:"artist" json:"artist,omitempty"`
-		Albums  []subSong        `xml:"album" json:"album,omitempty"`
+		Albums  []subAlbumDir    `xml:"album" json:"album,omitempty"`
 		Songs   []subSong        `xml:"song" json:"song,omitempty"`
 	}{artistsPlain(a), c.albumDirs(albums), c.songs(tracks)})
 }

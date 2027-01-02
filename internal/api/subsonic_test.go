@@ -421,6 +421,49 @@ func TestSubsonicAlbumXML(t *testing.T) {
 	}
 }
 
+func TestSubsonicAlbumEntriesHaveNameSongsAndLength(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	rel := seedOwnRelease(t, db, userIDOf(t, router, token), false)
+	c.get("star", url.Values{"albumId": {subAlbum + rel.album}})
+	for _, x := range []struct {
+		method       string
+		params       url.Values
+		list, albums string
+	}{
+		{"getStarred", url.Values{}, "starred", "album"},
+		{"getAlbumList", url.Values{"type": {"starred"}}, "albumList", "album"},
+		{"search2", url.Values{"query": {""}}, "searchResult2", "album"},
+		{"getMusicDirectory", url.Values{"id": {subArtist + rel.artist}}, "directory", "child"},
+	} {
+		type entry struct {
+			Name  string `xml:"name,attr"`
+			Songs int    `xml:"songCount,attr"`
+		}
+		var doc struct {
+			List struct {
+				Entries []entry `xml:",any"`
+			} `xml:",any"`
+		}
+		if err := xml.Unmarshal(c.raw(x.method, x.params).Body.Bytes(), &doc); err != nil || !slices.Contains(doc.List.Entries, entry{"Own EP", 2}) {
+			t.Errorf("%s in XML: %v %+v", x.method, err, doc.List.Entries)
+		}
+
+		albums := jsonList(t, c.get(x.method, x.params), x.list, x.albums)
+		if len(albums) != 1 {
+			t.Fatalf("%s: %v", x.method, albums)
+		}
+		for key, want := range map[string]any{
+			"id": subAlbum + rel.album, "albumId": subAlbum + rel.album, "parent": subArtist + rel.artist, "isDir": true, "mediaType": "album",
+			"title": "Own EP", "name": "Own EP", "songCount": float64(2), "duration": float64(180), "displayArtist": "Own Artist, Test Artist",
+		} {
+			if got := albums[0][key]; got != want {
+				t.Errorf("%s: %s = %v, want %v", x.method, key, got, want)
+			}
+		}
+	}
+}
+
 func TestSubsonicStreamDownloaded(t *testing.T) {
 	srv, _, token, _ := newStreamTestServer(t)
 	db, router := srv.DB, NewRouter(srv)
