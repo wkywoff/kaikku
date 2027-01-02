@@ -3,8 +3,10 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"kaikku/internal/deezer"
 )
@@ -12,9 +14,9 @@ import (
 func init() {
 	subsonicRoute("getPlaylists", subsonicGetPlaylists)
 	subsonicRoute("getPlaylist", subsonicGetPlaylist)
-	subsonicRoute("createPlaylist", subsonicCreatePlaylist)
-	subsonicRoute("updatePlaylist", subsonicUpdatePlaylist)
-	subsonicRoute("deletePlaylist", subsonicDeletePlaylist)
+	subsonicEdit("createPlaylist", subsonicCreatePlaylist)
+	subsonicEdit("updatePlaylist", subsonicUpdatePlaylist)
+	subsonicEdit("deletePlaylist", subsonicDeletePlaylist)
 }
 
 type subPlaylistInfo struct {
@@ -140,7 +142,7 @@ func subsonicCreatePlaylist(c *subCtx) error {
 	if err != nil {
 		return err
 	}
-	var id string
+	var id, name string
 	if c.param("playlistId") != "" {
 		if id, err = c.catalogParam("playlistId", subPlaylist); err != nil {
 			return err
@@ -149,8 +151,7 @@ func subsonicCreatePlaylist(c *subCtx) error {
 			return err
 		}
 	} else {
-		name := strings.TrimSpace(c.param("name"))
-		if name == "" {
+		if name = strings.TrimSpace(c.param("name")); name == "" {
 			return subMissing("name")
 		}
 		if !validName(name) {
@@ -161,10 +162,15 @@ func subsonicCreatePlaylist(c *subCtx) error {
 		}
 	}
 	p, err := c.playlistWithSongs(id)
-	if err != nil {
-		return err
+	if err == nil {
+		return c.ok("playlist", p)
 	}
-	return c.ok("playlist", p)
+	log.Printf("subsonic createPlaylist %s: saved, but not read back: %v", id, err)
+	if name == "" {
+		return c.ok("", nil)
+	}
+	now := subTime(time.Now())
+	return c.ok("playlist", subPlaylistInfo{ID: subPlaylist + id, Name: name, Owner: c.user, SongCount: len(songs), Created: now, Changed: now})
 }
 
 func subsonicUpdatePlaylist(c *subCtx) error {

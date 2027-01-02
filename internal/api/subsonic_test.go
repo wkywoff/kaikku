@@ -973,6 +973,73 @@ func TestSubsonicUpdatePlaylist_ChangedDuringTheLookup(t *testing.T) {
 	}
 }
 
+func TestSubsonicFailedEditIsNotTakenForASavedOne(t *testing.T) {
+	_, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	id := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345"}})["playlist"].(map[string]any)["id"].(string)
+	long := strings.Repeat("x", 301)
+	for _, x := range []struct {
+		why, method  string
+		params       url.Values
+		status, code int
+	}{
+		{"Deezer fails on the song", "star", url.Values{"id": {"t999999"}}, http.StatusBadGateway, subErrGeneric},
+		{"Deezer fails on the album", "star", url.Values{"albumId": {"al999999"}}, http.StatusBadGateway, subErrGeneric},
+		{"Deezer fails on the artist", "star", url.Values{"artistId": {"ar999999"}}, http.StatusBadGateway, subErrGeneric},
+		{"Deezer fails on the played song", "scrobble", url.Values{"id": {"t999999"}}, http.StatusBadGateway, subErrGeneric},
+		{"Deezer fails on a song of a new playlist", "createPlaylist", url.Values{"name": {"New"}, "songId": {"t999999"}}, http.StatusInternalServerError, subErrGeneric},
+		{"Deezer fails on a song to add", "updatePlaylist", url.Values{"playlistId": {id}, "songIdToAdd": {"t999999"}}, http.StatusInternalServerError, subErrGeneric},
+		{"the name is too long", "updatePlaylist", url.Values{"playlistId": {id}, "name": {long}}, http.StatusBadRequest, subErrGeneric},
+		{"the name of a new playlist is too long", "createPlaylist", url.Values{"name": {long}}, http.StatusBadRequest, subErrGeneric},
+		{"the song is gone", "star", url.Values{"id": {"t404"}}, http.StatusOK, subErrNotFound},
+		{"the playlist is gone", "deletePlaylist", url.Values{"id": {"plgone"}}, http.StatusOK, subErrNotFound},
+		{"nothing to like", "star", url.Values{}, http.StatusOK, subErrMissing},
+		{"a saved edit", "star", url.Values{"id": {"t12345"}}, http.StatusOK, -1},
+		{"reading while Deezer fails", "getSong", url.Values{"id": {"t999999"}}, http.StatusOK, subErrGeneric},
+	} {
+		if rec := c.raw(x.method, x.params); rec.Code != x.status || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/xml") {
+			t.Errorf("%s, XML: HTTP %d %s, want %d", x.why, rec.Code, rec.Header().Get("Content-Type"), x.status)
+		}
+		x.params.Set("f", "json")
+		rec := c.raw(x.method, x.params)
+		if code := subErrorCode(t, rec); rec.Code != x.status || code != x.code {
+			t.Errorf("%s: HTTP %d with code %d, want %d with %d", x.why, rec.Code, code, x.status, x.code)
+		}
+	}
+
+	tooLong := httptest.NewRequest(http.MethodPost, "/rest/updatePlaylist", strings.NewReader("songIdToAdd="+strings.Repeat("1", maxJSONBody)))
+	tooLong.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, tooLong)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("an edit too long to read: HTTP %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestSubsonicNewPlaylist_IsSavedEvenWhenItCantBeReadBack(t *testing.T) {
+	db, router, token := newTestRouter(t)
+	c := newSubClient(t, router, token)
+	old := c.get("createPlaylist", url.Values{"name": {"Road"}, "songId": {"t12345"}})["playlist"].(map[string]any)["id"].(string)
+	t.Cleanup(func() { db.Exec(`ALTER TABLE playlist_collaborators RENAME COLUMN away TO added_at`) })
+	if _, err := db.Exec(`ALTER TABLE playlist_collaborators RENAME COLUMN added_at TO away`); err != nil {
+		t.Fatal(err)
+	}
+	if code := subErrorCode(t, c.raw("getPlaylist", url.Values{"f": {"json"}, "id": {old}})); code != subErrGeneric {
+		t.Fatalf("control: a playlist can still be read, code %d", code)
+	}
+
+	p := c.get("createPlaylist", url.Values{"name": {"Trip"}, "songId": {"t12345", "t888"}})["playlist"].(map[string]any)
+	if got := songsOf(playlistItems(t, db, p["id"].(string))); p["name"] != "Trip" || p["songCount"] != float64(2) || !slices.Equal(got, []string{"12345", "888"}) {
+		t.Errorf("new playlist %v with %v", p, got)
+	}
+	if answer := c.get("createPlaylist", url.Values{"playlistId": {old}, "songId": {"t888"}}); answer["playlist"] != nil {
+		t.Errorf("replaced playlist: %v, want no details that aren't known", answer["playlist"])
+	}
+	if got := songsOf(playlistItems(t, db, old)); !slices.Equal(got, []string{"888"}) {
+		t.Errorf("replaced with %v", got)
+	}
+}
+
 func TestSubsonicRadio(t *testing.T) {
 	_, router, token := newTestRouter(t)
 	c := newSubClient(t, router, token)

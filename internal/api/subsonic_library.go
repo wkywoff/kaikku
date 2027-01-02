@@ -27,8 +27,8 @@ func init() {
 	subsonicRoute("getAlbumList", func(c *subCtx) error { return subsonicAlbumList(c, false) })
 	subsonicRoute("getStarred2", func(c *subCtx) error { return subsonicStarred(c, true) })
 	subsonicRoute("getStarred", func(c *subCtx) error { return subsonicStarred(c, false) })
-	subsonicRoute("star", func(c *subCtx) error { return subsonicStar(c, true) })
-	subsonicRoute("unstar", func(c *subCtx) error { return subsonicStar(c, false) })
+	subsonicEdit("star", func(c *subCtx) error { return subsonicStar(c, true) })
+	subsonicEdit("unstar", func(c *subCtx) error { return subsonicStar(c, false) })
 	subsonicRoute("search3", func(c *subCtx) error { return subsonicSearch(c, true) })
 	subsonicRoute("search2", func(c *subCtx) error { return subsonicSearch(c, false) })
 }

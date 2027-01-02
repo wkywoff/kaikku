@@ -61,7 +61,9 @@ Answered but always empty: `getNowPlaying`, `getBookmarks`, `getShares`,
 implemented".
 
 OpenSubsonic extensions: `formPost`, `songLyrics`. Responses are XML, or
-JSON with `f=json`.
+JSON with `f=json`. Errors come with HTTP status 200, as in Subsonic, with
+one exception: a change that failed with code 0 (a like, a play, a playlist
+edit) comes with a 4xx or 5xx, because some apps take code 0 for success.
 
 ## Artwork
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -40,6 +41,7 @@ const (
 type subsonicError struct {
 	Code    int    `xml:"code,attr" json:"code"`
 	Message string `xml:"message,attr" json:"message"`
+	status  int
 }
 
 func (e *subsonicError) Error() string { return e.Message }
@@ -55,6 +57,7 @@ type subCtx struct {
 	w      http.ResponseWriter
 	r      *http.Request
 	json   bool
+	edits  bool
 	userID string
 	user   string
 	admin  bool
@@ -67,12 +70,17 @@ func (c *subCtx) params(name string) []string { return c.r.Form[name] }
 type subsonicMethod struct {
 	run    func(*subCtx) error
 	public bool
+	edits  bool
 }
 
 var subsonicMethods = map[string]subsonicMethod{}
 
 func subsonicRoute(name string, run func(*subCtx) error) {
 	subsonicMethods[name] = subsonicMethod{run: run}
+}
+
+func subsonicEdit(name string, run func(*subCtx) error) {
+	subsonicMethods[name] = subsonicMethod{run: run, edits: true}
 }
 
 func (s *Server) handleSubsonic(w http.ResponseWriter, r *http.Request) {
@@ -83,13 +91,13 @@ func (s *Server) handleSubsonic(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	c := &subCtx{s: s, w: w, r: r}
+	m, ok := subsonicMethods[strings.TrimSuffix(r.PathValue("method"), ".view")]
+	c := &subCtx{s: s, w: w, r: r, edits: m.edits}
 	if err := r.ParseForm(); err != nil {
 		c.fail(subFail(subErrGeneric, "could not read the parameters"))
 		return
 	}
 	c.json = c.param("f") == "json"
-	m, ok := subsonicMethods[strings.TrimSuffix(r.PathValue("method"), ".view")]
 	if !ok {
 		c.fail(subFail(subErrGeneric, "not implemented"))
 		return
@@ -259,7 +267,7 @@ func (s *Server) handleDisableSubsonic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *subCtx) ok(key string, payload any) error {
-	c.write("ok", key, payload)
+	c.write(http.StatusOK, "ok", key, payload)
 	return nil
 }
 
@@ -270,12 +278,19 @@ func (c *subCtx) fail(err error) {
 	var se *subsonicError
 	if !errors.As(err, &se) {
 		log.Printf("subsonic %s: %v", c.r.PathValue("method"), err)
-		se = &subsonicError{Code: subErrGeneric, Message: "internal error"}
+		se = &subsonicError{Code: subErrGeneric, Message: "internal error", status: http.StatusInternalServerError}
 	}
-	c.write("failed", "error", se)
+	c.write(c.httpStatus(se), "failed", "error", se)
 }
 
-func (c *subCtx) write(status, key string, payload any) {
+func (c *subCtx) httpStatus(e *subsonicError) int {
+	if c.edits && e.Code == subErrGeneric {
+		return cmp.Or(e.status, http.StatusBadRequest)
+	}
+	return http.StatusOK
+}
+
+func (c *subCtx) write(code int, status, key string, payload any) {
 	if c.json {
 		body := map[string]any{
 			"status": status, "version": subsonicVersion, "type": "kaikku",
@@ -284,11 +299,11 @@ func (c *subCtx) write(status, key string, payload any) {
 		if key != "" {
 			body[key] = payload
 		}
-		writeJSON(c.w, http.StatusOK, map[string]any{"subsonic-response": body})
+		writeJSON(c.w, code, map[string]any{"subsonic-response": body})
 		return
 	}
 	c.w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	c.w.WriteHeader(http.StatusOK)
+	c.w.WriteHeader(code)
 	io.WriteString(c.w, xml.Header)
 	enc := xml.NewEncoder(c.w)
 	attr := func(name, value string) xml.Attr { return xml.Attr{Name: xml.Name{Local: name}, Value: value} }
@@ -387,7 +402,7 @@ func (c *subCtx) call(h http.HandlerFunc, method, target string, vals map[string
 		case http.StatusForbidden:
 			return subFail(subErrForbidden, e.Error)
 		default:
-			return subFail(subErrGeneric, e.Error)
+			return &subsonicError{Code: subErrGeneric, Message: e.Error, status: rec.code}
 		}
 	}
 	if out != nil && rec.body.Len() > 0 {

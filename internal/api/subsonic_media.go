@@ -26,7 +26,7 @@ func init() {
 	subsonicRoute("stream", subsonicStream)
 	subsonicRoute("download", subsonicStream)
 	subsonicRoute("getCoverArt", subsonicCoverArt)
-	subsonicRoute("scrobble", subsonicScrobble)
+	subsonicEdit("scrobble", subsonicScrobble)
 	subsonicRoute("getLyricsBySongId", subsonicLyricsBySongID)
 	subsonicRoute("getLyrics", subsonicLyrics)
 }
