@@ -120,3 +120,19 @@ func TestNginxLetsUploadsThrough(t *testing.T) {
 		}
 	}
 }
+
+func TestNginxLetsPlayersOnOtherSitesReadAudio(t *testing.T) {
+	conf, err := os.ReadFile("../../docker/nginx.conf.template")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := regexp.MustCompile(`(?m)^map \$uri \$kaikku_allow_origin \{\n  default +"";\n  ~(\S+) +"\*";\n\}$`).FindSubmatch(conf)
+	if allowed == nil || !bytes.Contains(conf, []byte("\n  add_header Access-Control-Allow-Origin $kaikku_allow_origin always;\n")) {
+		t.Fatal("nginx doesn't say which answers other sites may read")
+	}
+	for path, want := range map[string]bool{"/media/a.m4a": true, "/media/uploads/a.m4a": true, "/": false, "/index.html": false, "/api/me": false} {
+		if got := regexp.MustCompile(string(allowed[1])).MatchString(path); got != want {
+			t.Errorf("%s: open to other sites %v, want %v", path, got, want)
+		}
+	}
+}

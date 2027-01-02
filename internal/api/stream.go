@@ -546,6 +546,7 @@ func (s *Server) sameRecordingURL(deezerID string) (map[string]any, error) {
 }
 
 func (s *Server) handleDeezerStream(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	deezerID := r.PathValue("id")
 	if s.Streams == nil || !validDeezerID(deezerID) {
 		http.NotFound(w, r)

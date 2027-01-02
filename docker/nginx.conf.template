@@ -8,6 +8,11 @@ log_format kaikku '$remote_addr - [$time_local] "$request_method $uri $server_pr
 limit_req_zone $binary_remote_addr zone=kaikku_login:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=kaikku_og:10m rate=10r/m;
 
+map $uri $kaikku_allow_origin {
+  default   "";
+  ~^/media/ "*";
+}
+
 resolver 127.0.0.11 valid=10s ipv6=off;
 upstream kaikku_api {
   zone kaikku_api 64k;
@@ -26,6 +31,8 @@ server {
   add_header Referrer-Policy        "strict-origin-when-cross-origin" always;
 
   add_header X-Robots-Tag           "noindex"                         always;
+
+  add_header Access-Control-Allow-Origin $kaikku_allow_origin always;
 
   add_header Cross-Origin-Opener-Policy "same-origin" always;
   add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), browsing-topics=()" always;

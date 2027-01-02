@@ -321,6 +321,35 @@ func TestDeezerStream_SignedLinkRequired(t *testing.T) {
 	}
 }
 
+func TestDeezerStream_PlayersOnOtherSitesMayReadEveryAnswer(t *testing.T) {
+	srv, ts, token, src := newStreamTestServer(t)
+	_, link := getStreamURL(t, ts, token, "12345")
+	go func() {
+		<-src.ready
+		src.pipe.Write([]byte("audio"))
+		src.pipe.Close()
+	}()
+	if _, err := srv.DB.Exec(`INSERT INTO tracks (title, duration_ms, storage_key, deezer_id) VALUES ('Album Track One', 180000, 'b.m4a', '501')`); err != nil {
+		t.Fatal(err)
+	}
+	onDisk, _ := srv.MediaSigner.PathURL(streamPath("501"))
+	notQueued, _ := srv.MediaSigner.PathURL(streamPath("888"))
+	for _, c := range []struct {
+		what, url string
+		status    int
+	}{
+		{"the audio", link.URL, http.StatusOK},
+		{"the way to the file on disk", onDisk, http.StatusFound},
+		{"a song nobody asked for", notQueued, http.StatusNotFound},
+		{"a link that isn't ours", streamPath("12345") + "?st=x&e=1", http.StatusForbidden},
+	} {
+		res := getAudio(t, ts.URL+c.url, "")
+		if got := res.Header.Get("Access-Control-Allow-Origin"); res.StatusCode != c.status || got != "*" {
+			t.Errorf("%s: status %d, want %d, allowed origin %q, want *", c.what, res.StatusCode, c.status, got)
+		}
+	}
+}
+
 func TestDeezerStream_LibraryTrackUsesMedia(t *testing.T) {
 	srv, ts, token, src := newStreamTestServer(t)
 	var artistID, albumID, trackID string
