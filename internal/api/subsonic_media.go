@@ -20,6 +20,7 @@ import (
 
 	"kaikku/internal/deezer"
 	"kaikku/internal/lyrics"
+	"kaikku/internal/media"
 )
 
 func init() {
@@ -45,8 +46,20 @@ func subsonicStream(c *subCtx) error {
 	if link.URL == "" {
 		return subFail(subErrGeneric, "no audio")
 	}
-	http.Redirect(c.w, c.r, link.URL, http.StatusFound)
+	http.Redirect(c.w, c.r, c.s.appLink(link.URL), http.StatusFound)
 	return nil
+}
+
+const appFileLinkTTL = 24 * time.Hour
+
+func (s *Server) appLink(link string) string {
+	path, _, _ := strings.Cut(link, "?")
+	if !strings.HasPrefix(path, "/media/") {
+		return link
+	}
+	signer := media.Signer{Secret: s.MediaSigner.Secret, TTL: max(appFileLinkTTL, s.MediaSigner.TTL)}
+	link, _ = signer.PathURL(path)
+	return link
 }
 
 func subsonicCoverArt(c *subCtx) error {

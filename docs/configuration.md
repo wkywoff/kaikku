@@ -26,7 +26,7 @@ reads from the repository folder. Start from
 | `DEEZER_PROXY` | off | A second way to Deezer, e.g. Cloudflare WARP as a SOCKS5 proxy. Another IP doubles Deezer's per-IP limit. It is also required if Deezer does not serve the country of the server's IP (`https://api.deezer.com/infos` says `"open":false`). A proxy on the host is `socks5://host.docker.internal:40000`; it must listen on the Docker bridge (172.17.0.1) or 0.0.0.0, not only on 127.0.0.1. |
 | `YTDLP_PROXY` | off | A proxy for everything that goes to YouTube: searches, finding the audio and the audio itself. Needed when YouTube refuses the server's IP and every download fails with "Sign in to confirm you're not a bot"; YouTube does this to many data-center addresses. The same proxy as `DEEZER_PROXY` works, e.g. Cloudflare WARP: `socks5://host.docker.internal:40000`. `socks5://`, `socks5h://` and `http://` proxies work. Without a proxy, YouTube cookies uploaded on the admin's "Not found" page usually help too. |
 | `SPOTIFY_PROXY` | off | A proxy for Spotify, for when Spotify refuses the server's IP. The same proxy as `DEEZER_PROXY` works. |
-| `MEDIA_TTL_SECONDS` | `600` | How long a link to an audio file works. The player renews it. |
+| `MEDIA_TTL_SECONDS` | `600` | How long a link to an audio file works. The player renews it; apps don't, so their links to files on disk work for at least a day. |
 | `UPLOAD_QUOTA_MB` | `5120` | Own uploads per user, in MB; `0` means no limit. The admin has no limit. |
 
 ## Docker

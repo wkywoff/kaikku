@@ -253,7 +253,8 @@ derived from `JWT_SECRET`, not hashed. Details: [subsonic.md](subsonic.md).
 ## Audio links
 
 Downloaded files are served by nginx, not the API. The API hands out links
-signed with `MEDIA_SECRET` that expire after `MEDIA_TTL_SECONDS`; nginx's
-`secure_link` checks them, so a link can't be guessed or reused for long.
+signed with `MEDIA_SECRET` that expire after `MEDIA_TTL_SECONDS` (after a
+day for apps, which don't renew them); nginx's `secure_link` checks them, so
+a link can't be guessed or reused for long.
 The links are relative, so a track plays at whatever address the site is
 opened at.

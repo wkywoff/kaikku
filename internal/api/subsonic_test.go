@@ -537,6 +537,38 @@ func TestSubsonicStreamNotDownloaded(t *testing.T) {
 	}
 }
 
+func TestSubsonicStreamLinkOutlivesALongPause(t *testing.T) {
+	srv, _, token, _ := newStreamTestServer(t)
+	if _, err := srv.DB.Exec(`INSERT INTO tracks (title, duration_ms, storage_key, deezer_id) VALUES ('Album Track One', 180000, 'b.m4a', '501')`); err != nil {
+		t.Fatal(err)
+	}
+	c := newSubClient(t, NewRouter(srv), token)
+	for _, x := range []struct {
+		what, id, path string
+		longest        time.Duration
+	}{
+		{"a file on disk", "t501", "/media/b.m4a", 24 * time.Hour},
+		{"a song still downloading", "t12345", streamPath("12345"), srv.MediaSigner.TTL},
+	} {
+		link, err := url.Parse(c.raw("stream", url.Values{"id": {x.id}}).Header().Get("Location"))
+		if err != nil || link.Path != x.path {
+			t.Fatalf("%s: link %v %v", x.what, link, err)
+		}
+		if err := srv.MediaSigner.Verify(link.Path, link.Query().Get("st"), link.Query().Get("e")); err != nil {
+			t.Errorf("%s: %v", x.what, err)
+		}
+		expires, _ := strconv.ParseInt(link.Query().Get("e"), 10, 64)
+		if lives := time.Until(time.Unix(expires, 0)); lives > x.longest || lives < x.longest-time.Minute {
+			t.Errorf("%s: the link lives %v, want %v", x.what, lives, x.longest)
+		}
+	}
+	srv.MediaSigner.TTL = 7 * 24 * time.Hour
+	link, _ := url.Parse(c.raw("stream", url.Values{"id": {"t501"}}).Header().Get("Location"))
+	if expires, _ := strconv.ParseInt(link.Query().Get("e"), 10, 64); time.Until(time.Unix(expires, 0)) < 6*24*time.Hour {
+		t.Errorf("links set to live a week expire on %v", time.Unix(expires, 0))
+	}
+}
+
 func TestSubsonicCoverArt(t *testing.T) {
 	db, router, token, srv := newTestServer(t)
 	srv.StorageDir = t.TempDir()
