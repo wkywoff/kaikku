@@ -129,7 +129,9 @@ the admin and needs no invite. Invite everyone else from the account menu.
 
   With nginx: `proxy_pass http://127.0.0.1:8080;` with the `Host`,
   `X-Forwarded-For` and `X-Forwarded-Proto` headers, plus
-  `client_max_body_size 200m` and `proxy_read_timeout 420s` for uploads.
+  `client_max_body_size 200m` and `proxy_read_timeout 420s` for uploads,
+  and `large_client_header_buffers 4 64k` in the `server` block for long
+  playlists from apps.
 
 ## Updating, backups, logs
 

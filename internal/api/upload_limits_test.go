@@ -136,3 +136,22 @@ func TestNginxLetsPlayersOnOtherSitesReadAudio(t *testing.T) {
 		}
 	}
 }
+
+func TestNginxLetsAppsReorderLongPlaylists(t *testing.T) {
+	conf, err := os.ReadFile("../../docker/nginx.conf.template")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buffer := regexp.MustCompile(`(?m)^  large_client_header_buffers \d+ (\d+)k;$`).FindSubmatch(conf)
+	if buffer == nil {
+		t.Fatal("nginx cuts addresses at 8 KB")
+	}
+	limit, _ := strconv.Atoi(string(buffer[1]))
+	address := "GET /rest/updatePlaylist.view?" + strings.Repeat("x", 300)
+	for i := range 1000 {
+		address += "&songIndexToRemove=" + strconv.Itoa(i) + "&songIdToAdd=t" + strconv.Itoa(3_000_000_000+i)
+	}
+	if len(address) > limit<<10 {
+		t.Errorf("moving a song in a playlist of 1000 takes %d bytes, nginx allows %d", len(address), limit<<10)
+	}
+}
